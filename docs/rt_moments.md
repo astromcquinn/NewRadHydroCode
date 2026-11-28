@@ -1108,7 +1108,8 @@ common way to cut M1's diffusion) are not implemented.
 ## 10. The sources' first cell of travel (`moment_inject = 2`)
 
 *2026-11-28, on the user's decision ("treat the first cell analytically").
-Serial solver only; the default stays `moment_inject = 1`.*
+The serial solver and `rt_backend = amrex` (§10.1); the default stays
+`moment_inject = 1`.*
 
 **Why.** A substep is one cell of light travel. The chemistry sees a cell's
 photon density once per substep, so the solver has to say where the photons
@@ -1148,7 +1149,8 @@ end of it, the sphere of radius one cell evenly in radius. `moment_inject =
   is bit-identical.
 - The recombination photons of `recomb_rad = 1` are injected as with
   `moment_inject = 1`.
-- `rt_backend = amrex` refuses the mode (not implemented there).
+- `rt_backend = amrex` has the mode too (§10.1). `otvet_background = ga01`
+  stays a serial-only field, with any injection.
 
 **Results** (`rt_driver`, 32³, ĉ = 0.1c; the rays with `ray_rotate = 3`).
 
@@ -1236,6 +1238,78 @@ steady stream's own cell averages.
 (the weights; one substep of one source), `thread_rt_{m1,otvet}_inject2_lognormal_16src`,
 `restart_smoke_{m1,otvet}_inject2`.
 
-**Not done:** a reionization run (klone); the AMReX levels; the screen and
-cone closures beyond what the shared injection gives them; the
-recombination photons; a second-order transport with it.
+**Not done:** a reionization run (klone); the screen and cone closures
+beyond what the shared injection gives them; the recombination photons; a
+second-order transport with it.
+
+### 10.1 On `rt_backend = amrex`
+
+*2026-11-28, asked by the user for the klone runs.*
+`MomentLevel::build_first_cell_list` and `inject_first_cell` in
+`src/amrex/moment_level.cpp`.
+
+**The difficulty.** A source's 27 cells can belong to other MPI ranks, and
+two neighbouring sources share cells. A cell's moments are floats, each
+share is added with a rounding and followed by the realizability clamp, so
+the result depends on the order of the shares.
+
+**What is done.**
+
+- Once per hydro step every rank gathers the other ranks' sources that
+  sit next to a box boundary (one `MPI_Allgatherv` of cell index and
+  `Luv`) and keeps those with a cell among its own.
+- Each substep a rank goes through its own and those sources **in
+  ascending cell index**, each group, each of the 27 offsets, and adds only
+  the shares of its own cells. Every cell then takes its shares in the
+  serial order, whichever rank has the source.
+- No ghost cell and no message per substep is involved.
+- **The injected total.** The serial solver summed it source by source,
+  which no split over ranks can reproduce in floating point. It is now
+  summed by the z plane of the receiving cell and then over the planes
+  (`inject_first_cell`'s `plane`, as the recombination photons already
+  were). The fields are unchanged by this, bit for bit; the logged
+  `injected` of a serial `moment_inject = 2` run can differ from PR #46's
+  in the last digits.
+
+**Slabs (`amrex_max_level = 0`): bitwise identical to the serial solver**,
+fields, statistics and `ray.log`, for any rank count, slab thickness and
+thread count.
+
+**Refined levels (`amrex_max_level > 0`).** Each level injects its own
+sources over its own cells (a level-l source: 27 cells of that level).
+A share whose cell the level does not evolve, because it lies outside the
+level's grids or under a finer level, **stays in the source cell**,
+isotropic (`mk::first_cell_keep`). It is not handed to the coarser or
+finer level. Reasons: the photons are conserved exactly, nothing lands in
+a covered cell (which the average-down would overwrite), and the result
+does not depend on the rank count. The cost: a source on a refinement
+boundary keeps more of its photons in its own cell for the substep (the 9
+cells beyond one face missing: 0.61 + 0.08 = 0.69; at a corner of the
+level, 19 cells missing: 0.82).
+The budget sums are in fixed point there, as the levels' other sums.
+
+**Checks** (AMReX 26.10, OpenMPI, gcc 13, in a cloud container; none of
+this runs in CI, which has no AMReX):
+
+| test | what | result |
+|---|---|---|
+| `amrex_moment_{m1inj2,otvetinj2,m1recombinj2}_lognormal_16src_*` | 14 configurations, 1–4 ranks, 1–2 threads, slabs of 2–32 planes, against the serial run | bitwise |
+| by hand: 1477 sources in 32³ (random, and whole columns of adjacent sources through every slab boundary), M1 and OTVET | 1–4 ranks, slabs of 2, 4, 8, 16 planes | bitwise, `ray.log` included |
+| `amrex_moment_amr_ranks_inject2` | 9 sources on both sides of the faces and at a corner of the refined box, one level, 1, 2, 3 ranks, with checkpoints | 84 files identical |
+| the same by hand with two levels | 1, 2, 3 ranks | 84 files identical |
+| the budget on those (`RADRAY_MOMENT_AMR_DEBUG`) | photons added by the injection against `injected`, every substep | equal; 38 shares kept in source cells (one level) |
+
+- The remaining budget residual of the refined runs is the reflux's
+  realizability clamp, as before: −1.1 × 10⁻³ of 0.53 injected with one
+  level (−1.8 × 10⁻³ with `moment_inject = 1`), −1.7 × 10⁻² with two
+  (−2.8 × 10⁻² with 1). This test puts sources on the level boundary on
+  purpose.
+- The existing AMReX moment slab tests with `moment_inject = 0` and `1`
+  (`ctest -L amrex_moments` without the refined, full-loop and restart
+  ones): 88 of 88 pass. The stock refined smoke and restart tests were not
+  run (over an hour each in the container).
+
+**Limits.** `otvet_background = ga01` and `moment_order = 2` are still
+serial only, so an OTVET run with the `ga01` background cannot use the
+backend with any injection. No GPU path for the injection (a host loop
+over the sources, as the other modes).

@@ -2160,3 +2160,14 @@ Thread prompt of 2026-11-23:
   (build from the branch of PR #46; a check that the new binary with
   `moment_inject = 1` reproduces the start of `reion512late_m1`; `Luv`
   added to the snapshot fields; the 256³ convergence sibling beside it).
+
+## The first-cell injection on the AMReX backend (2026-11-28)
+
+* **User request:** make `moment_inject = 2` work with `rt_backend =
+  amrex`, for the klone runs.
+* Done on slabs (bitwise identical to the serial solver) and on refined
+  levels (`docs/rt_moments.md` §10.1).
+* **Open for the user:** on refined levels a share whose cell the source's
+  level does not evolve stays in the source cell. Handing it to the
+  neighbouring level instead is possible and not done; say so if the
+  refined runs should have it.

@@ -3771,8 +3771,8 @@ clear of PR #44's edits of the top of this file.)
   substep's source photons spread over their first cell of travel, as the
   rays deposit theirs: 0.6107 in the source cell, the rest in its 26
   neighbours with an outward flux (`mk::first_cell_weights`,
-  `mk::inject_first_cell`). Serial solver only; `rt_backend = amrex`
-  refuses it.
+  `mk::inject_first_cell`). Serial solver only at first; on
+  `rt_backend = amrex` since the same evening (the section above).
 - **Byte-identical to `main`** with the key at 0 or 1.
 - **Measured against the rays** (`rt_driver`, 32³): Γ in the source cells
   1.00–1.16 of the rays' (1.5–1.8 with `moment_inject = 1`, 0.01–0.2 with
@@ -3786,8 +3786,55 @@ clear of PR #44's edits of the top of this file.)
   r = 1, and holding it one substep to spread it over the second cell
   (table in §10).
 - **Next (klone):** the 256³ convergence pair (rays f = 120 against M1 and
-  OTVET with `moment_inject = 2`) for P_Γ, then the suite if it helps; the
-  mode on the AMReX levels.
+  OTVET with `moment_inject = 2`) for P_Γ, then the suite if it helps.
+
+## Done 2026-11-28 (evening): `moment_inject = 2` on `rt_backend = amrex` (branch `claude/great-hypatia-stoo2m`, restarted from `main` after PR #46)
+
+Asked by the user: the klone runs use the AMReX backend, which refused
+the mode. `docs/rt_moments.md` §10.1.
+
+- **Slabs (`amrex_max_level = 0`): bitwise identical to the serial
+  solver**, fields, statistics and `ray.log`, for any rank count, slab
+  thickness and thread count. A rank adds only the shares of its own
+  cells, going through its own sources and the other ranks' sources next
+  to a box boundary in ascending cell index, so every cell takes its
+  shares in the serial order. The boundary sources are gathered once per
+  hydro step; nothing is exchanged per substep.
+- **One change of the serial solver:** the injected total of
+  `moment_inject = 2` is summed by the z plane of the receiving cell, then
+  over the planes (a sum that a split over ranks can reproduce). The
+  fields are unchanged bit for bit (the uniform-test tool reproduces this
+  morning's output); the logged `injected` can differ from PR #46's in the
+  last digits. Modes 0 and 1 are untouched.
+- **Refined levels (`amrex_max_level > 0`):** each level injects its
+  sources over its own cells; a share whose cell the level does not
+  evolve (outside its grids, or under a finer level) stays in the source
+  cell. Photons conserved exactly, rank-count independent. This is a
+  choice, not the only possible one: handing those shares to the coarser
+  or finer level would be closer to the uniform-grid scheme and is not
+  done.
+- **Tests** (run in a cloud container with AMReX 26.10 and OpenMPI; CI has
+  no AMReX, so none of the `amrex_*` tests run there):
+  - new `amrex_moment_{m1inj2,otvetinj2,m1recombinj2}_lognormal_16src_*`
+    (14 configurations against the serial run): pass, bitwise;
+  - by hand, 1477 sources in 32³ with columns of adjacent sources through
+    every slab boundary, M1 and OTVET, 1–4 ranks, slabs of 2–16 planes:
+    bitwise;
+  - new `amrex_moment_amr_ranks_inject2` (9 sources at the faces and a
+    corner of the refined box, `tests/problems_full/edge_sources`; 1, 2, 3
+    ranks, checkpoints included): identical; the same by hand with two
+    levels: identical; the photons added equal `injected` every substep;
+  - the existing `amrex_moments` slab tests (`moment_inject` 0 and 1):
+    88 of 88 pass;
+  - the plain build: `test_moments` (extended: the per-plane sums, the kept
+    share), the fast suite: 185 of 185 pass.
+- **Not run here:** the stock `amrex_moment_amr_ranks_smoke*` and restart
+  tests (over an hour each in this container, and one source), the GPU
+  build, anything on klone. The first klone build should run
+  `ctest -L amrex_moments`.
+- **Still serial only:** `otvet_background = ga01` and `moment_order = 2`.
+  So `reion512late_otvet_ga01_fc` cannot run on the AMReX backend whatever
+  the injection; `reion512late_m1_fc` can.
 
 ## 2026-11-23: assessment of the open PRs, the branches, the runs on klone and the next runs (branch `claude/great-hypatia-stoo2m`)
 

@@ -742,6 +742,9 @@ void moment_step_1(Simulation& s) {
   auto inject = [&]() {
     // Sources: the photons ray_source emits, into the source cell, isotropic
     double inj = 0;
+    // moment_inject = 2: the photons added by z plane, summed in plane order
+    // (the AMReX level has the same sum on any number of ranks)
+    std::vector<double> part(s.cfg.moment_inject == 2 ? static_cast<std::size_t>(Nrt) : 0, 0.0);
     for (std::int64_t c = 0; c < nc; ++c) {
       if (!(static_cast<double>(G.sfr[c]) > u.sfr_min)) continue;
       double add[kNfreq];
@@ -753,8 +756,7 @@ void moment_step_1(Simulation& s) {
         for (int g = 0; g < kNfreq; ++g) {
           const double q = mk::source_photons_group(static_cast<double>(G.Luv[c]), s.clk.dtsec_rt, u, g);
           add[g] = mk::inject_first_cell(W, Nrt, ci, cj, ck, q, freq_init[g], &M.n[g * nc], &M.fx[g * nc],
-                                         &M.fy[g * nc], &M.fz[g * nc], &M.e[g * nc]);
-          inj += add[g];
+                                         &M.fy[g * nc], &M.fz[g * nc], &M.e[g * nc], part.data());
         }
       } else {
         mk::inject_cell(static_cast<double>(G.Luv[c]), s.clk.dtsec_rt, u, &M.n[c], &M.e[c], nc, inj,
@@ -763,6 +765,7 @@ void moment_step_1(Simulation& s) {
       if (ga01)
         for (int g = 0; g < kNfreq; ++g) sg[g] += add[g];
     }
+    for (double p : part) inj = inj + p;
     M.injected += inj / s.cfg.nrtcr;
 
     // recomb_rad = 1 (recomb_rad.hpp): the ground-state recombination photons

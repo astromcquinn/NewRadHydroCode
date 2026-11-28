@@ -496,26 +496,52 @@ inline double source_photons_group(double Luv, double dtsec_rt, const radray::Un
   return ngam;
 }
 
-// The q photons of one group, of energy nu each, that the source in cell
-// (i, j, k) of the periodic N^3 grid emits in a substep, added by W; n ..
-// e: the group's fields. Returns the photons added (float-rounded).
+// One cell of the first-cell injection: the share of offset o (FirstCell's
+// index) of the q photons of a source, into a cell's moments; the photons
+// added as the float stores them. The flux is outward, and the cell is made
+// realizable (o = 13, the source cell: no flux).
+inline double first_cell_add(const FirstCell& W, int o, double q, double nu, float& n, float& fx, float& fy,
+                             float& fz, float& e) {
+  const double a = W.w[o] * q;
+  const float n0 = n;
+  n = static_cast<float>(static_cast<double>(n0) + a);
+  e = static_cast<float>(static_cast<double>(e) + a * nu);
+  if (o != 13) {
+    fx = static_cast<float>(static_cast<double>(fx) + W.m[o][0] * q);
+    fy = static_cast<float>(static_cast<double>(fy) + W.m[o][1] * q);
+    fz = static_cast<float>(static_cast<double>(fz) + W.m[o][2] * q);
+    realizable_cell(n, fx, fy, fz, e);
+  }
+  return static_cast<double>(n) - static_cast<double>(n0);
+}
+
+// The share of offset o kept in the source cell, isotropic: for a share
+// whose cell is not a cell the source's level evolves (a refined hierarchy:
+// outside the level's grids, or under a finer level)
+inline double first_cell_keep(const FirstCell& W, int o, double q, double nu, float& n, float& e) {
+  const double a = W.w[o] * q;
+  const float n0 = n;
+  n = static_cast<float>(static_cast<double>(n0) + a);
+  e = static_cast<float>(static_cast<double>(e) + a * nu);
+  return static_cast<double>(n) - static_cast<double>(n0);
+}
+
+// moment_inject = 2: the q photons of energy nu each that the source in cell
+// (i, j, k) of a periodic N^3 grid emits in a substep, into the source cell
+// and its 26 neighbours (one group's arrays). Returns the photons added.
+// plane (optional, N values): the photons added to each z plane are added
+// to plane[kk]. A sum over the planes is then the same for any split of the
+// planes over MPI ranks that applies the sources in cell order (the budget
+// of moment_step_1 and of the AMReX level).
 inline double inject_first_cell(const FirstCell& W, int N, int i, int j, int k, double q, double nu, float* n,
-                                float* fx, float* fy, float* fz, float* e) {
+                                float* fx, float* fy, float* fz, float* e, double* plane = nullptr) {
   double t = 0;
   for (int o = 0; o < 27; ++o) {
     const int ii = (i + (o % 3 - 1) + N) % N, jj = (j + ((o / 3) % 3 - 1) + N) % N, kk = (k + (o / 9 - 1) + N) % N;
     const std::int64_t c = ii + static_cast<std::int64_t>(N) * (jj + static_cast<std::int64_t>(N) * kk);
-    const double a = W.w[o] * q;
-    const float n0 = n[c];
-    n[c] = static_cast<float>(static_cast<double>(n0) + a);
-    e[c] = static_cast<float>(static_cast<double>(e[c]) + a * nu);
-    if (o != 13) {
-      fx[c] = static_cast<float>(static_cast<double>(fx[c]) + W.m[o][0] * q);
-      fy[c] = static_cast<float>(static_cast<double>(fy[c]) + W.m[o][1] * q);
-      fz[c] = static_cast<float>(static_cast<double>(fz[c]) + W.m[o][2] * q);
-      realizable_cell(n[c], fx[c], fy[c], fz[c], e[c]);
-    }
-    t += static_cast<double>(n[c]) - static_cast<double>(n0);
+    const double d = first_cell_add(W, o, q, nu, n[c], fx[c], fy[c], fz[c], e[c]);
+    if (plane) plane[kk] += d;
+    t += d;
   }
   return t;
 }
