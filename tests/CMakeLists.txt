@@ -838,6 +838,17 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(thread_rt_${m}_lognormal_16src PROPERTIES TIMEOUT 1800
                          LABELS "threads;moments" ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
   endforeach()
+  # moment_inject = 2: the sources' first cell of travel (docs/rt_moments.md
+  # section 10); neighbouring sources share cells, so the injection is serial
+  foreach(m m1 otvet)
+    add_test(NAME thread_rt_${m}_inject2_lognormal_16src
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/thread_check.py
+                     ${CMAKE_CURRENT_BINARY_DIR}/thread_runs/rt_${m}_inject2 $<TARGET_FILE:rt_driver>
+                     ${CMAKE_CURRENT_SOURCE_DIR}/problems/lognormal_16src --set nsteps=3
+                     --set rt_method=${m} --set legacy_physics=0 --set moment_inject=2)
+    set_tests_properties(thread_rt_${m}_inject2_lognormal_16src PROPERTIES TIMEOUT 1800
+                         LABELS "threads;moments" ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
+  endforeach()
   # the alternative OTVET tensors (otvet_closure.hpp, docs/otvet_closure.md)
   foreach(cl split screen_split cone ga01)
     if(cl STREQUAL "split")
@@ -1139,6 +1150,16 @@ if(Python3_Interpreter_FOUND)
                      ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/m1_inject0 13 --set rt_method=m1
                      --set recomb_case=A --set recomb_rad=1 --set moment_inject=0)
     set_tests_properties(restart_smoke_m1_inject0 PROPERTIES TIMEOUT 600 LABELS "restart;recomb;moments")
+    # moment_inject = 2: the sources' first cell of travel (docs/rt_moments.md
+    # section 10); no state besides the moments
+    foreach(m m1 otvet)
+      add_test(NAME restart_smoke_${m}_inject2
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
+                       $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
+                       ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/${m}_inject2 13 --set rt_method=${m}
+                       --set moment_inject=2)
+      set_tests_properties(restart_smoke_${m}_inject2 PROPERTIES TIMEOUT 600 LABELS "restart;moments")
+    endforeach()
     # moment_order = 2: the second-order transport in the full loop, both
     # closures (docs/rt_moments.md section 9)
     foreach(m m1 otvet)
@@ -1367,6 +1388,8 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
   foreach(mcase "m1;lognormal_16src;rt_method=m1,nsteps=4;all"
                 "m1;uniform_8src;rt_method=m1,nsteps=4;all"
                 "m1inj0;lognormal_16src;rt_method=m1,nsteps=4,moment_inject=0,moment_nsub=4;all"
+                "m1inj2;lognormal_16src;rt_method=m1,nsteps=4,moment_inject=2;all"
+                "otvetinj2;lognormal_16src;rt_method=otvet,nsteps=4,moment_inject=2;few"
                 "otvet;lognormal_16src;rt_method=otvet,nsteps=4;all"
                 "otvetfft;lognormal_16src;rt_method=otvet,nsteps=4,otvet_tensor=fft;few"
                 "split;lognormal_16src;rt_method=otvet,nsteps=4,otvet_split=1;few"
@@ -1379,6 +1402,7 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                 "conelamx;lognormal_16src;rt_method=otvet,otvet_closure=cone,otvet_cone_rc=1,otvet_cone_coarse=2;cone2"
                 "m1recomb;lognormal_16src;rt_method=m1,nsteps=4,recomb_case=A,recomb_rad=1,recomb_rad_lines=1;few"
                 "m1recombinj0;lognormal_16src;rt_method=m1,nsteps=4,moment_inject=0,recomb_case=A,recomb_rad=1;few"
+                "m1recombinj2;lognormal_16src;rt_method=m1,nsteps=4,moment_inject=2,recomb_case=A,recomb_rad=1;few"
                 "conerecomb;uniform_8src;rt_method=otvet,otvet_closure=cone,recomb_case=A,recomb_rad=1;cone")
     list(GET mcase 0 mtag)
     list(GET mcase 1 prob)
@@ -2209,6 +2233,30 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
     set_tests_properties(amrex_moment_amr_restart_smoke PROPERTIES TIMEOUT 2400
                          LABELS "amrex;amrex_state;moments;amrex_moments;amr;restart" ENVIRONMENT OMP_NUM_THREADS=1
                          PROCESSORS 2)
+    # moment_inject = 2 on the levels (the sources' first cell of travel; a
+    # share whose cell the source's level does not evolve stays in the
+    # source cell): 9 sources in uniform gas on both sides of the faces and
+    # at a corner of the refined box, an adjacent pair inside it and two at
+    # the periodic corners (problems_full/edge_sources), one refined level,
+    # byte-identical over 1, 2 and 3 ranks with the checkpoints
+    add_test(NAME amrex_moment_amr_inject2_problem
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                     ${amrex_runs}/moment_amr_inject2_problem --N 16
+                     --sources ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/edge_sources/sources.txt)
+    set_tests_properties(amrex_moment_amr_inject2_problem PROPERTIES FIXTURES_SETUP moment_amr_inject2_problem
+                         LABELS "amrex;amrex_state;moments;amrex_moments;amr" TIMEOUT 600)
+    add_test(NAME amrex_moment_amr_ranks_inject2
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rank_check.py
+                     ${amrex_runs}/moment_amr_ranks_inject2 "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                     ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro>
+                     ${amrex_runs}/moment_amr_inject2_problem --quiet --set run_steps=6
+                     --set rt_method=m1 --set moment_inject=2 --set amrex_slab=0 --set amrex_max_grid_size=8
+                     --set amrex_max_level=1 --set amrex_refine_mass=1e9 --set amrex_refine_box=4,4,4,11,11,11
+                     --set amrex_n_error_buf=0 --set fields=fHI,temp,gammaHI
+                     --set restart_every=1 --set restart_keep_latest=0)
+    set_tests_properties(amrex_moment_amr_ranks_inject2 PROPERTIES TIMEOUT 1800
+                         FIXTURES_REQUIRED moment_amr_inject2_problem
+                         LABELS "amrex;amrex_state;moments;amrex_moments;amr" ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
     # the same with the OTVET cone tensor (the tensor on the slab shadow of
     # level 0, prolonged onto the levels)
     set(mamr_cone_sets --set rt_method=otvet --set otvet_closure=cone --set otvet_cone_nside=2 --set amrex_slab_planes=4
