@@ -3887,6 +3887,14 @@ tables and two figures.
 - **Not done:** the refined pair (the user's instruction); the fix of the
   schedule broadcast; the default is unchanged (`moment_inject = 1`): the
   decision is the user's.
+- **Decided by the user afterwards (2026-11-29, `docs/PLAN.md`):** the
+  paper's fixed-mesh moment runs use `moment_inject = 2`; the screen and
+  the no-blend cone are rerun with it (`reion512late_otvet_screen_fc`,
+  `reion512late_otvet_conenb_fc`, jobs 43617921 and 43617923, about 13 h
+  each); the refined pair keeps `moment_inject = 1`. Before the launch:
+  `rt_driver` on `lognormal_16src` with the screen and the cone, Γ in the
+  brightest cells over the rays' 1.60 → 1.06–1.07, as with the thin
+  tensor. The code's default is unchanged.
 
 ## 2026-11-23: assessment of the open PRs, the branches, the runs on klone and the next runs (branch `claude/great-hypatia-stoo2m`)
 

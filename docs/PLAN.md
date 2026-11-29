@@ -2171,3 +2171,22 @@ Thread prompt of 2026-11-23:
   level does not evolve stays in the source cell. Handing it to the
   neighbouring level instead is possible and not done; say so if the
   refined runs should have it.
+
+## The paper's fixed-mesh moment runs use `moment_inject = 2` (2026-11-29)
+
+* **User decision**, after the comparison of `docs/rt_moments.md` §10.3:
+  "let's switch to inject 2 and run cone and screen on the fixed mesh."
+  The late-end 512³ suite's moment runs of the paper are the
+  `moment_inject = 2` ones: `reion512late_m1_fc`,
+  `reion512late_otvet_ga01_fc` (done) and, launched the same day,
+  `reion512late_otvet_screen_fc` and `reion512late_otvet_conenb_fc` (the
+  no-blend cone, the paper's cone).
+* **User decision:** "for the amr run, let's keep inject 1." The refined
+  rays + M1 pair is not rerun.
+* **Not decided:** the code's default (`moment_inject = 1` still); the
+  split run (not drawn in the paper's figures; its data rows and the
+  statement that it follows OTVET are from the `moment_inject = 1` runs).
+* **The convergence appendix** needs no production run: the uniform mean
+  free path test with `moment_inject = 2` at 32³–256³ (run on klone,
+  `runs/inj2_suite/unif`), and the ionization-front and shadow tests
+  redone with it.
