@@ -671,6 +671,50 @@ void test_order2_advect() {
 }
 
 // thread independence of the second-order transport
+// moment_order = 2 with moment_inject = 2: two adjacent sources into an
+// empty grid; nothing absorbs in moment_step_1, so the photons in the grid
+// are the injected ones; thread-count independent
+void test_order2_first_cell(RTMethod m) {
+  std::vector<float> ref;
+  for (int nt : {1, 3}) {
+    par::set_threads(nt);
+    auto sp = make_sim(16, m);
+    Simulation& s = *sp;
+    s.cfg.moment_order = 2;
+    s.cfg.moment_nsub = 6;
+    s.cfg.moment_inject = 2;
+    MomentState& M = *s.moments;
+    for (int i : {7, 8}) {
+      s.rt.sfr[s.rt.cell(i, 8, 8)] = 1;
+      s.rt.Luv[s.rt.cell(i, 8, 8)] = 1;
+    }
+    moment_prep(s);
+    for (int it = 0; it < 3; ++it) moment_step_1(s);
+    // (cells at the float denormals excepted: the mean of the two stages is
+    // rounded there, e.g. n = 8 denormal steps with |F| 6 % above it)
+    for (std::size_t i = 0; i < M.n.size(); ++i) {
+      const double f = std::sqrt(double(M.fx[i]) * M.fx[i] + double(M.fy[i]) * M.fy[i] + double(M.fz[i]) * M.fz[i]);
+      CHECK(M.n[i] >= 0 && M.e[i] >= 0);
+      CHECK(M.n[i] < 1e-30f || f <= 1.000001 * M.n[i]);
+    }
+    const double tot = total(M.n);
+    CHECK(tot > 0);
+    CHECK_CLOSE(tot, M.injected * s.cfg.nrtcr, 2e-6);
+    // the photons have left the two source cells and their neighbours
+    CHECK(M.n[s.rt.cell(11, 8, 8)] > 0 && M.n[s.rt.cell(4, 8, 8)] > 0);
+    std::vector<float> all = M.n;
+    all.insert(all.end(), M.fx.begin(), M.fx.end());
+    all.insert(all.end(), M.fy.begin(), M.fy.end());
+    all.insert(all.end(), M.fz.begin(), M.fz.end());
+    all.insert(all.end(), M.e.begin(), M.e.end());
+    if (ref.empty())
+      ref = all;
+    else
+      CHECK(all == ref);
+  }
+  par::set_threads(1);
+}
+
 void test_order2_threads(RTMethod m) {
   std::vector<float> ref;
   for (int nt : {1, 3}) {
@@ -834,6 +878,8 @@ int main() {
   test_order2_advect();
   test_order2_threads(RTMethod::M1);
   test_order2_threads(RTMethod::OTVET);
+  test_order2_first_cell(RTMethod::M1);
+  test_order2_first_cell(RTMethod::OTVET);
   test_first_cell_weights();
   test_first_cell_inject(RTMethod::M1);
   test_first_cell_inject(RTMethod::OTVET);
