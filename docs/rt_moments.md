@@ -1371,45 +1371,56 @@ has every bin). Both orders with the first-cell injection, 128³, λ = L/4:
 | 2.06 | 32.0 | 30.4 | 0.96 | 0.91 | 2.29 | 2.35 | 1.02 | 1.04 |
 | 2.78 | 49.9 | 51.4 | 1.11 | 1.14 | 2.58 | 2.71 | 1.12 | 1.18 |
 
-64³, λ = L (128³ at λ = L: see the note at the end):
+128³, λ = L:
 
 | kΔx | M1 / its continuum: order 1 | order 2 | M1 / exact: order 1 | order 2 | OTVET / its continuum: order 1 | order 2 | OTVET / exact: order 1 | order 2 |
 |---|---|---|---|---|---|---|---|---|
-| 0.10 | 1.25 | 1.08 | 0.39 | 0.34 | 0.80 | 0.80 | 1.61 | 1.60 |
-| 0.18 | 1.89 | 1.28 | 0.33 | 0.22 | 1.08 | 1.07 | 2.02 | 2.01 |
-| 0.30 | 3.62 | 1.90 | 0.37 | 0.19 | 1.08 | 1.07 | 1.93 | 1.90 |
-| 0.64 | 11.2 | 5.28 | 0.54 | 0.26 | 1.03 | 1.06 | 1.76 | 1.81 |
-| 1.05 | 24.0 | 14.2 | 0.70 | 0.42 | 0.92 | 1.06 | 1.55 | 1.78 |
-| 2.20 | 71.8 | 70.1 | 0.99 | 0.97 | 0.71 | 0.87 | 1.18 | 1.45 |
-| 2.83 | 104 | 107 | 1.12 | 1.16 | 0.71 | 0.79 | 1.17 | 1.30 |
+| 0.11 | 1.66 | 1.19 | 0.24 | 0.17 | 0.93 | 0.92 | 1.71 | 1.69 |
+| 0.19 | 3.14 | 1.68 | 0.26 | 0.14 | 1.05 | 1.02 | 1.84 | 1.79 |
+| 0.34 | 7.70 | 3.30 | 0.35 | 0.15 | 1.08 | 1.04 | 1.84 | 1.78 |
+| 0.63 | 21.2 | 9.29 | 0.52 | 0.23 | 1.06 | 1.07 | 1.77 | 1.79 |
+| 1.14 | 54.1 | 33.3 | 0.73 | 0.45 | 0.91 | 1.06 | 1.51 | 1.76 |
+| 2.06 | 129 | 122 | 0.96 | 0.91 | 0.73 | 0.91 | 1.20 | 1.50 |
+| 2.78 | 202 | 208 | 1.11 | 1.15 | 0.71 | 0.80 | 1.18 | 1.32 |
+
+At fixed kλ, M1 over its continuum solution:
+
+| | 32³ | 64³ | 128³ | 256³ |
+|---|---|---|---|---|
+| λ = L/4, kλ = 10: order 1 | 3.9 | 3.1 | 2.2 | 1.7 |
+| order 2 | 3.1 | 1.9 | 1.45 | not run |
+| λ = L, kλ = 30: order 1 | 10.4 | 6.9 | 4.2 | 2.6 |
+| order 2 | 6.1 | 3.3 | 2.1 | not run |
 
 - **M1 stays on its continuum solution to about twice the wavenumber.**
   At λ = L/4 it is within 15 % of it up to kΔx ≈ 0.2 (first order: 0.12),
-  and 1.6–2.1 times below the first-order run at kΔx = 0.3–0.8 for both λ.
-  Second order at N³ is at or slightly below first order at (2N)³ at fixed
-  kλ (λ = L/4, kλ = 10: 1.95 times the continuum at 64³ against 2.2 for
-  first order at 128³). Compared with §9 (the same scheme
+  and 1.6–2.4 times below the first-order run at kΔx = 0.3–0.8 for both λ.
+  Second order at N³ is at or below first order at (2N)³ at fixed kλ (the
+  second table), and its excess over the continuum halves per doubling of
+  N (first order: a factor 1.5–1.9). That is still first-order
+  convergence; see the limiter below. Compared with §9 (the same scheme
   with `moment_inject = 1`: 1.06, 1.28, 1.96, 4.38, 13.3 times the
   continuum at the first five rows) the first-cell injection removes a
   further 5–35 %.
-- **So M1 is further from the exact solution**, 0.2–0.3 of it at
-  kΔx = 0.3–0.6 against 0.4–0.6 at first order: the first-order diffusion
+- **So M1 is further from the exact solution**, 0.15–0.3 of it at
+  kΔx = 0.3–0.6 against 0.35–0.6 at first order: the first-order diffusion
   was hiding part of the closure's deficit (§7).
 - **The grid scale is the injection's**, as at first order: T is
   1.14–1.17 (M1) times the exact solution in the last bin and M1 crosses
   it at kΔx ≈ 2.3, for either order and every resolution.
 - **OTVET, λ = L/4:** 0.8–0.93 of its first-order T at kΔx = 0.2–1.1,
   closer to its continuum solution.
-- **OTVET, λ = L:** on its continuum solution to 7 % for kΔx = 0.18–1.3
-  (the two bins below have few modes and are the same at both orders),
-  where the first-order run falls to 0.84 of it; so it is *further* from the
-  exact solution at high k (1.8 against 1.4–1.6 times). The first-order
+- **OTVET, λ = L:** on its continuum solution to 8 % for kΔx = 0.15–1.5
+  (the bins below have few modes and are the same at both orders), where
+  the first-order run falls to 0.8–0.9 of it; so it is *further* from the
+  exact solution at high k (1.7–1.8 against 1.3–1.5 times at
+  kΔx = 1.1–1.5). The first-order
   diffusion pulled OTVET toward the exact curve there, the mirror image of
-  M1. The last two bins are 1.3–1.45 times the exact solution against
-  1.17–1.18.
+  M1. The last two bins are 1.3–1.5 times the exact solution against
+  1.2.
 - **Against the limiter-off linear solution** the code is within 2 % in
-  the last bin and, for λ = L/4, at kΔx ≤ 0.1 (6–10 % above it there for
-  λ = L), and above it in between: by up to 1.5–1.9 for M1 (the peak at
+  the last bin and, for λ = L/4, at kΔx ≤ 0.1 (3–10 % above it there for
+  λ = L), and above it in between: by up to 1.5–2.1 for M1 (the peak at
   kΔx ≈ 0.6–0.8, growing with λ/Δx) and 1.08–1.21 for OTVET. The limiter is active: the sources are white noise, so the
   injected field has an extremum in most cells, where the
   monotonized-central slope is zero and the scheme is locally first order
@@ -1423,5 +1434,5 @@ has every bin). Both orders with the first-cell injection, 128³, λ = L/4:
 breakdown). 128³ takes 30 min per 400 substeps here; 256³ would be 5 h at
 λ = L/4 and 20 h at λ = L in this container and was not run.
 
-**Not done:** 256³; a reionization run with the pair; the limiter's effect
+**Not done:** 256³ (klone); a reionization run with the pair; the limiter's effect
 with sparse sources; AMReX.

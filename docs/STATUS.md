@@ -3851,17 +3851,18 @@ appendix. `docs/rt_moments.md` §10.2.
   unchanged.
 - **The uniform test, 32³–128³** (`docs/figures/moment_transfer_inject2_order2.txt`):
   - M1 follows its continuum solution to about twice the wavenumber and is
-    1.6–2.1 times below the first-order run at kΔx = 0.3–0.8, so further
-    from the exact solution (0.2–0.3 of it against 0.4–0.6).
+    1.6–2.4 times below the first-order run at kΔx = 0.3–0.8, so further
+    from the exact solution (0.15–0.3 of it against 0.35–0.6). Second order
+    at 128³ is closer to the closure than first order at 256³.
   - The grid scale is unchanged (the injection's): 1.14–1.17 times the
     exact solution in the last bin, M1 crossing it at kΔx ≈ 2.3.
-  - OTVET at λ = L stays on its continuum solution to kΔx ≈ 1.3 and is
+  - OTVET at λ = L stays on its continuum solution to kΔx ≈ 1.5 and is
     therefore further above the exact one at high k than first order.
-  - The code is above the limiter-off linear solution by up to 1.5–1.9
+  - The code is above the limiter-off linear solution by up to 1.5–2.1
     (M1) at kΔx ≈ 0.6–0.8: the limiter acts on the white-noise sources.
     That solution is a lower bound here, not a prediction.
 - **Not run:** 256³ (5 h and 20 h per run in the cloud container; a klone
-  job if the paper wants it). 128³ at λ = L: see §10.2.
+  job if the paper wants it).
 - The figure for the paper is on the `RT_closure` branch of the same name
   (`fig_app_convergence_inject2_o2`); the paper's text is not changed.
 
