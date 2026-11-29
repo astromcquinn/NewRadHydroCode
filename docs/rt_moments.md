@@ -897,7 +897,7 @@ P_Γ/P_Γ(rays) at k = 1, 2, 4, 8, 16 h/Mpc, x_V ≈ 0.57–0.59:
 | M1, `moment_inject = 0` | 0.76 0.60 0.38 0.09 0.01 | 0.79 0.74 0.54 0.31 0.08 | 0.69 0.62 0.53 0.50 0.31 |
 | OTVET | 1.20 1.50 2.08 2.56 3.64 | 1.06 1.27 1.50 1.96 2.47 | 0.86 0.99 1.18 1.73 2.14 |
 | M1, `moment_order = 2` | 0.94 1.14 1.47 1.91 3.29 | 1.00 1.18 1.40 1.56 1.90 | – |
-| OTVET, `moment_order = 2` | 1.04 1.21 1.64 2.47 4.19 | running | – |
+| OTVET, `moment_order = 2` | 1.04 1.21 1.64 2.47 4.19 | 1.08 1.33 1.72 2.38 3.07 | – |
 
 After overlap (z ≈ 4.95; λ = 38 pMpc at 128³ and 15 pMpc at 256³, 7.7 and
 3.2 box lengths):
@@ -908,7 +908,7 @@ After overlap (z ≈ 4.95; λ = 38 pMpc at 128³ and 15 pMpc at 256³, 7.7 and
 | M1, `moment_inject = 0` | 0.06 0.13 0.17 0.05 0.01 | 0.07 0.16 0.24 0.17 0.05 |
 | OTVET | 35 34 26 12 3.7 | 9.2 9.2 8.4 7.3 4.6 |
 | M1, `moment_order = 2` | 0.15 0.33 0.65 1.35 2.95 | 0.30 0.55 0.83 1.07 1.41 |
-| OTVET, `moment_order = 2` | 36 36 34 24 7.0 | running |
+| OTVET, `moment_order = 2` | 36 36 34 24 7.0 | 9.0 9.0 8.2 7.7 6.4 |
 
 - **The prediction of §7 holds after overlap**: M1 overtakes the rays at
   kΔx = 1.08 (128³) and 1.28 (256³), and its ratio to the rays at fixed
@@ -954,10 +954,14 @@ After overlap (z ≈ 4.95; λ = 38 pMpc at 128³ and 15 pMpc at 256³, 7.7 and
   0.86–0.95 to 0.75–0.84 (256³). After overlap at 256³ it has more power
   at every k (0.30 of the rays at k = 1 h/Mpc against 0.16), again with
   lower r. **The cause is not known.**
-- **`moment_order = 2` with OTVET (128³)** lowers the excess at
-  k ≤ 8 h/Mpc during reionization and raises it at k = 16 h/Mpc; after
-  overlap it raises it at k = 4–16 h/Mpc (34, 24, 7.0 against 26, 12,
-  3.7). The 256³ run is not finished.
+- **`moment_order = 2` with OTVET does not reduce its excess either.**
+  During reionization it lowers the excess at k ≤ 8 h/Mpc at 128³ and
+  raises it at k = 16 h/Mpc; at 256³ it raises it at every k ≥ 1 h/Mpc
+  (k = 2–16 h/Mpc: 1.33, 1.72, 2.38, 3.07 against 1.27, 1.50, 1.96, 2.47). After
+  overlap it raises it at k = 4–16 h/Mpc at 128³ (34, 24, 7.0 against 26,
+  12, 3.7) and at k = 8–16 h/Mpc at 256³ (7.7, 6.4 against 7.3, 4.6).
+  At the two epochs of the tables r_Γ with the rays is unchanged to 0.01
+  at both N, unlike for M1.
 
 ### 8.4 The uniform test of §7 with the rays
 
@@ -1503,3 +1507,460 @@ closure evaluation per cell would cut most of this; not done.
 **Not done:** no production run yet with `moment_order = 2`; no AMReX
 levels; the limiter is fixed (monotonized central); HLL fluxes (the other
 common way to cut M1's diffusion) are not implemented.
+
+## 10. The sources' first cell of travel (`moment_inject = 2`)
+
+*2026-11-28, on the user's decision ("treat the first cell analytically").
+The serial solver and `rt_backend = amrex` (§10.1); the default stays
+`moment_inject = 1`.*
+
+**Why.** A substep is one cell of light travel. The chemistry sees a cell's
+photon density once per substep, so the solver has to say where the photons
+emitted during the substep are at that moment:
+
+- `moment_inject = 0` (before the transport): they are diffused away by the
+  four subcycles first, and the source cell sees almost none of them (§5a).
+- `moment_inject = 1` (after it): all of them count in the source cell for
+  the substep. This is the white floor of §7, and it makes the source cells
+  too bright.
+- **The rays** have neither problem. A ray starts at the cell centre, is
+  cast one cell in the substep of its emission and shares its photons among
+  the cells it crosses by its path length in each
+  (`rrk::cast_1`). Averaged over directions the source cell gets
+  **0.6107** of them: the mean distance from the centre of a cube to its
+  faces, which is also the cell average of 1/(4πr²).
+
+**The scheme.** The photons a steady source emits in a substep fill, at the
+end of it, the sphere of radius one cell evenly in radius. `moment_inject =
+2` injects them after the transport as the cell averages of that sphere
+(`mk::first_cell_weights`, `mk::inject_first_cell` in
+`kernels/moment_cell.hpp`):
+
+| cells | share of the photons (all cells of the class) | reduced flux |
+|---|---|---|
+| the source cell | 0.6107 | 0 |
+| 6 face neighbours | 0.3196 | outward |
+| 12 edge neighbours | 0.0684 | outward |
+| 8 corner neighbours | 0.0013 | outward |
+
+- The share is the part of the path r ∈ [0, 1] that lies in the cell,
+  averaged over directions; the flux is the same average of the share times
+  the direction. The weights come from a midpoint rule over 6 × 512²
+  directions (only +, ×, ÷ and √, so the same bits everywhere).
+- Nothing else changes: the same photons are injected (the budget is
+  closed as before), there is no state besides the moments, and a restart
+  is bit-identical.
+- The recombination photons of `recomb_rad = 1` are injected as with
+  `moment_inject = 1`.
+- `rt_backend = amrex` has the mode too (§10.1). `otvet_background = ga01`
+  stays a serial-only field, with any injection.
+
+**Results** (`rt_driver`, 32³, ĉ = 0.1c; the rays with `ray_rotate = 3`).
+
+*One source in a uniform medium:* Γ_HI over the rays', mean of steps 8–15,
+by distance from the source cell.
+
+| | M1, 0 | M1, 1 | **M1, 2** | OTVET, 0 | OTVET, 1 | **OTVET, 2** |
+|---|---|---|---|---|---|---|
+| source cell | 0.08 | 1.72 | **1.05** | 0.20 | 1.84 | **1.16** |
+| face neighbours (r = 1) | 0.47 | 0.47 | **0.97** | 0.96 | 0.95 | **1.41** |
+| edge neighbours (1.41) | 0.73 | 0.73 | **0.69** | 1.33 | 1.32 | **1.22** |
+| corner neighbours (1.73) | 0.81 | 0.81 | **0.68** | 1.37 | 1.36 | **1.18** |
+| r = 2 | 1.20 | 1.20 | **0.98** | 1.42 | 1.41 | **1.19** |
+| r = 2.2–2.5 | 1.03 | 1.03 | **0.93** | 1.21 | 1.21 | **1.12** |
+| r = 3 | 1.03 | 1.02 | **1.01** | 1.06 | 1.05 | **1.05** |
+| r = 4–4.5 | 1.02 | 1.01 | **1.00** | 0.92 | 0.91 | **0.91** |
+
+The front's radius over the rays' minus 1, at steps 1, 2, 5, 15 (ĉt = 2, 4,
+10, 30 cells):
+
+| | step 1 | 2 | 5 | 15 |
+|---|---|---|---|---|
+| M1, 0 | +0.58 | +0.14 | +0.056 | +0.015 |
+| M1, 1 | +0.34 | +0.023 | +0.013 | +0.002 |
+| **M1, 2** | +0.35 | +0.078 | +0.032 | +0.008 |
+| OTVET, 0 | +0.58 | +0.13 | +0.042 | +0.007 |
+| OTVET, 1 | +0.33 | +0.019 | −0.001 | −0.007 |
+| **OTVET, 2** | +0.34 | +0.071 | +0.020 | −0.001 |
+
+*16 sources in the lognormal density* (`lognormal_16src`, the source cells
+at 31–140 times the mean density), at steps 20 / 40 / 60:
+
+| | M1, 0 | M1, 1 | **M1, 2** | OTVET, 0 | OTVET, 1 | **OTVET, 2** |
+|---|---|---|---|---|---|---|
+| Γ in the source cells over the rays' | 0.01 / 0.03 / 0.04 | 1.49 / 1.50 / 1.49 | **1.00 / 1.00 / 1.00** | 0.03 / 0.18 / 0.23 | 1.54 / 1.61 / 1.62 | **1.04 / 1.10 / 1.11** |
+| ⟨x_HII⟩ over the rays' − 1, step 60 | +0.165 | +0.059 | **+0.069** | +0.112 | +0.030 | **+0.042** |
+| cells with \|x_HII − rays\| > 0.1, step 60 | 0.233 | 0.194 | **0.197** | 0.202 | 0.179 | **0.178** |
+
+*The uniform mean free path test of §7* (`moment_transfer`, inject = 2;
+64³, every cell a source): T over the exact arctan(kλ)/(kλ).
+
+| λ | kΔx | M1, 0 | M1, 1 | **M1, 2** | OTVET, 1 | **OTVET, 2** |
+|---|---|---|---|---|---|---|
+| L/4 | 1.3 | 0.19 | 1.02 | **0.80** | 1.16 | **0.94** |
+| L/4 | 2.2 | 0.05 | 1.39 | **0.99** | 1.44 | **1.03** |
+| L/4 | 2.8 | 0.03 | 1.76 | **1.11** | 1.77 | **1.12** |
+| L | 1.7 | 0.10 | 1.17 | **0.88** | 1.56 | **1.27** |
+| L | 2.2 | 0.05 | 1.41 | **0.99** | 1.60 | **1.18** |
+| L | 2.8 | 0.03 | 1.78 | **1.12** | 1.83 | **1.17** |
+
+- **The source cell is right:** Γ within 5 % of the rays' for M1 (16 % for
+  OTVET with one source, 4–11 % in the box), against 1.5–1.8 times with
+  `moment_inject = 1` and a few per cent of it with 0.
+- **The white floor falls by the same 0.61:** at the grid scale T is
+  1.1–1.2 times the exact solution instead of 1.8, and M1 crosses above
+  it at kΔx ≈ 2.3 instead of 1.3. Part of the floor is physical: the exact field
+  averaged over a cell has the self term 0.61 (1 − e^(−Δx/λ)).
+- **The global ionization is that of `moment_inject = 1`** to 1 % (the box:
+  +6.9 against +5.9 % for M1, +4.2 against +3.0 % for OTVET).
+- **What it does not fix.** The first cells beyond the source are the
+  transport's: M1's edge and corner neighbours have 0.7 of the rays' Γ, and
+  OTVET is 1.2–1.4 times the rays' out to r ≈ 2.5, as with the other modes.
+  The front runs 3–8 % ahead of the rays' while it is under 10 cells
+  (`moment_inject = 1` holds a substep's photons back in the source cell,
+  which happens to cancel the first-order scheme's lead; 2 does not).
+
+**Two other hand-offs to the transport were tried and dropped** (same
+single-source test; M1 / OTVET):
+
+| | source cell | face | edge | r = 2 | r = 3 | front, step 2 |
+|---|---|---|---|---|---|---|
+| kept (the photons stay where they are injected) | 1.05 / 1.16 | 0.97 / 1.41 | 0.69 / 1.22 | 0.98 / 1.19 | 1.01 / 1.05 | +0.08 / +0.07 |
+| what the absorption leaves is moved to the sphere r = 1 with its flux, as a ray's packet ends its first substep | 1.01 / 1.08 | 0.74 / 1.06 | 0.38 / 0.78 | 0.52 / 0.73 | 0.93 / 1.00 | +0.16 / +0.16 |
+| it is held out of the next transport and then spread over r ∈ [1, 2] | 1.00 / 1.06 | 1.06 / 1.32 | 1.14 / 1.47 | 0.92 / 1.13 | 0.82 / 0.89 | +0.05 / +0.05 |
+
+The second treats the emission as a packet at the end of its path, but the
+chemistry sees one moment per substep, so the cells between the packets
+are missed. The third needs state across substeps (and in the checkpoint)
+and dims r = 2–3. The kept form is the one consistent with a snapshot: the
+steady stream's own cell averages.
+
+**Checks.** With the key at 0 or 1 the outputs are byte-identical to
+`main` (rays, M1, OTVET, `moment_inject = 0`, `otvet_background = ga01`,
+`moment_order = 2`; `lognormal_16src`, 6 steps). New: `test_moments`
+(the weights; one substep of one source), `thread_rt_{m1,otvet}_inject2_lognormal_16src`,
+`restart_smoke_{m1,otvet}_inject2`.
+
+**Not done:** (the reionization runs on klone are in §10.3;) the screen and cone closures
+beyond what the shared injection gives them; the recombination photons; a
+second-order transport with it.
+
+### 10.1 On `rt_backend = amrex`
+
+*2026-11-28, asked by the user for the klone runs.*
+`MomentLevel::build_first_cell_list` and `inject_first_cell` in
+`src/amrex/moment_level.cpp`.
+
+**The difficulty.** A source's 27 cells can belong to other MPI ranks, and
+two neighbouring sources share cells. A cell's moments are floats, each
+share is added with a rounding and followed by the realizability clamp, so
+the result depends on the order of the shares.
+
+**What is done.**
+
+- Once per hydro step every rank gathers the other ranks' sources that
+  sit next to a box boundary (one `MPI_Allgatherv` of cell index and
+  `Luv`) and keeps those with a cell among its own.
+- Each substep a rank goes through its own and those sources **in
+  ascending cell index**, each group, each of the 27 offsets, and adds only
+  the shares of its own cells. Every cell then takes its shares in the
+  serial order, whichever rank has the source.
+- No ghost cell and no message per substep is involved.
+- **The injected total.** The serial solver summed it source by source,
+  which no split over ranks can reproduce in floating point. It is now
+  summed by the z plane of the receiving cell and then over the planes
+  (`inject_first_cell`'s `plane`, as the recombination photons already
+  were). The fields are unchanged by this, bit for bit; the logged
+  `injected` of a serial `moment_inject = 2` run can differ from PR #46's
+  in the last digits.
+
+**Slabs (`amrex_max_level = 0`): bitwise identical to the serial solver**,
+fields, statistics and `ray.log`, for any rank count, slab thickness and
+thread count.
+
+**Refined levels (`amrex_max_level > 0`).** Each level injects its own
+sources over its own cells (a level-l source: 27 cells of that level).
+A share whose cell the level does not evolve, because it lies outside the
+level's grids or under a finer level, **stays in the source cell**,
+isotropic (`mk::first_cell_keep`). It is not handed to the coarser or
+finer level. Reasons: the photons are conserved exactly, nothing lands in
+a covered cell (which the average-down would overwrite), and the result
+does not depend on the rank count. The cost: a source on a refinement
+boundary keeps more of its photons in its own cell for the substep (the 9
+cells beyond one face missing: 0.61 + 0.08 = 0.69; at a corner of the
+level, 19 cells missing: 0.82).
+The budget sums are in fixed point there, as the levels' other sums.
+
+**Checks** (AMReX 26.10, OpenMPI, gcc 13, in a cloud container; none of
+this runs in CI, which has no AMReX):
+
+| test | what | result |
+|---|---|---|
+| `amrex_moment_{m1inj2,otvetinj2,m1recombinj2}_lognormal_16src_*` | 14 configurations, 1–4 ranks, 1–2 threads, slabs of 2–32 planes, against the serial run | bitwise |
+| by hand: 1477 sources in 32³ (random, and whole columns of adjacent sources through every slab boundary), M1 and OTVET | 1–4 ranks, slabs of 2, 4, 8, 16 planes | bitwise, `ray.log` included |
+| `amrex_moment_amr_ranks_inject2` | 9 sources on both sides of the faces and at a corner of the refined box, one level, 1, 2, 3 ranks, with checkpoints | 84 files identical |
+| the same by hand with two levels | 1, 2, 3 ranks | 84 files identical |
+| the budget on those (`RADRAY_MOMENT_AMR_DEBUG`) | photons added by the injection against `injected`, every substep | equal; 38 shares kept in source cells (one level) |
+
+- The remaining budget residual of the refined runs is the reflux's
+  realizability clamp, as before: −1.1 × 10⁻³ of 0.53 injected with one
+  level (−1.8 × 10⁻³ with `moment_inject = 1`), −1.7 × 10⁻² with two
+  (−2.8 × 10⁻² with 1). This test puts sources on the level boundary on
+  purpose.
+- The existing AMReX moment slab tests with `moment_inject = 0` and `1`
+  (`ctest -L amrex_moments` without the refined, full-loop and restart
+  ones): 88 of 88 pass. The stock refined smoke and restart tests were not
+  run (over an hour each in the container).
+
+**Limits.** `otvet_background = ga01` and `moment_order = 2` are still
+serial only, so an OTVET run with the `ga01` background cannot use the
+backend with any injection. No GPU path for the injection (a host loop
+over the sources, as the other modes).
+
+### 10.3 The late-end suite with `moment_inject = 2` (klone)
+
+*2026-11-29, asked by the user: should `moment_inject = 2` be the default
+of the paper's moment runs? Commit 6906bc5 (branch
+`claude/great-hypatia-stoo2m`; §10.2 is that branch's later section on the
+second-order transport). `moment_inject`: 0 = before the transport,
+1 = after it (the default), 2 = the first cell of travel.*
+
+**Runs.**
+
+| run | what | solver | wall time |
+|---|---|---|---|
+| `reion512late_m1_fc` | the late-end suite's M1 with `moment_inject = 2` | serial, 1 rank × 192 threads | 12:16 h (original 9:10 h) |
+| `reion512late_otvet_ga01_fc` | the suite's OTVET (`otvet_background = ga01`) with `moment_inject = 2` | serial, 1 rank × 192 threads | 13:03 h (original 10:06 h) |
+| `rtconv_N256_rays_{m1,otvet}_inj2` | 256³ siblings in the configuration of `tools/hyak/rt_convergence.sh` | serial | 1:13 h each |
+
+- The only other changes: `Luv` among the snapshot fields; the OTVET run
+  also writes step 84 (the original's cubes there are read through
+  `paper_view`).
+- **Both originals ran on the serial solver** (no `rt_backend` key; one
+  rank, 192 threads), M1 included. So both new runs do too, and no AMReX
+  production run belongs to this comparison.
+- **Cost:** 30–45 % more wall time per step late in the run (the serial
+  loop over ~5 × 10⁵ sources × 27 cells × groups each substep), +34 % and
+  +29 % over the whole run.
+
+**Checks before the runs** (klone, gcc 13, AMReX build with OpenMPI).
+
+| check | result |
+|---|---|
+| plain build, fast suite | 183 of 183 pass |
+| `ctest -L amrex_moments` | 128 of 128 pass, including the 14 `amrex_moment_{m1inj2,otvetinj2,m1recombinj2}_lognormal_16src_*`, `amrex_moment_amr_ranks_inject2` and `amrex_moment_amr_inject2_problem` |
+| 30 steps of each original with the new executable, parameters unchanged | `stats.txt` of every step (1054 values) and the 7 cubes of step 23 identical |
+| full loop at 256³, M1, `moment_inject = 2`, 38 steps (the sources turn on at step 19; 19 000–33 000 sources): serial RT against `rt_backend = amrex` slabs on 4 ranks × 48 threads | 112 fields and 1326 statistics identical (`compare.py --rtol 0 --atol-frac 0`); 161 of 162 files byte-identical, `ray.log` included (the other is `timing.txt`) |
+
+The last check uses the criterion of the `amrex_moment_full_pair_*` tests,
+byte identity, and their pairing: both runs with the AMReX executable,
+`hydro_backend = amrex` and `pm_backend = amrex`; the reference with
+`rt_backend = serial`, `amrex_state = 0`, the other with `amrex_state = 1`,
+`amrex_slab = 1`. **The reference ran on one MPI rank**, for the reason
+below.
+
+**A defect found on the way (not fixed here).** With host state
+(`amrex_state = 0`) on more than one rank, `update_sched_x` in
+`apps/radhydro.cpp` broadcasts the x_HII,V of the ĉ schedule only when
+the state is on the levels. Ranks ≥ 1 then keep ĉ at the schedule's first
+value, their redundant serial RT differs once `c_reduced_schedule` moves,
+and the hydro's copy-in mixes the ranks' gas.
+
+- Seen as: the 4-rank reference left the slab run at step 29 (the
+  schedule first moves at step 28) and was 1.8 % off in x_HII,V by step
+  32; the plain serial sibling stayed within 0.03 % of the slab run.
+- Restarts from step 28 agree bitwise for one step on 1, 2 and 4 ranks
+  with `moment_inject` 0, 1 and 2, and part at the second: neither the
+  injection nor the slab backend.
+- The repository's pair tests do not combine the schedule with host state
+  on several ranks. Production runs are not affected (one rank, or state
+  on the levels). The fix is to broadcast whenever there is more than one
+  rank.
+
+**Results at 512³** (40 Mpc/h; the rays are `reion512late`; snapshots at
+steps 69, 84, 93, 99; Γ is `gammaHI_avg`).
+
+*Source cells* (cells with `Luv` > 0 in the new run, 4.8–5.0 × 10⁵): Γ
+over the rays' in the same cell, median [ratio of the sums], and the mean
+neutral fraction of those cells.
+
+| z (rays' x_HII,V) | M1, 1 | **M1, 2** | OTVET, 1 | **OTVET, 2** |
+|---|---|---|---|---|
+| 6.48 (0.54) | 1.09 [1.25] | **0.89 [0.92]** | 1.06 [1.26] | **0.88 [0.94]** |
+| 5.70 (0.80) | 0.97 [1.18] | **0.83 [0.88]** | 0.98 [1.24] | **0.85 [0.93]** |
+| 5.24 (0.96) | 0.96 [1.11] | **0.85 [0.87]** | 1.05 [1.28] | **0.97 [1.04]** |
+| 4.99 (1.00) | 1.06 [1.13] | **0.96 [0.93]** | 1.18 [1.40] | **1.10 [1.22]** |
+
+| mean x_HI of the source cells | rays | M1, 1 | **M1, 2** | OTVET, 1 | **OTVET, 2** |
+|---|---|---|---|---|---|
+| z = 6.48 | 2.93 × 10⁻² | 2.85 × 10⁻² | **4.00 × 10⁻²** | 2.69 × 10⁻² | **3.80 × 10⁻²** |
+| 5.70 | 1.48 × 10⁻² | 1.35 × 10⁻² | **1.88 × 10⁻²** | 1.21 × 10⁻² | **1.71 × 10⁻²** |
+| 5.24 | 2.96 × 10⁻³ | 1.81 × 10⁻³ | **2.50 × 10⁻³** | 1.37 × 10⁻³ | **1.98 × 10⁻³** |
+| 4.99 | 4.6 × 10⁻⁴ | 7.0 × 10⁻⁴ | **7.3 × 10⁻⁴** | 2.1 × 10⁻⁴ | **2.3 × 10⁻⁴** |
+| fraction with x_HI > 0.5, z = 6.48 | 2.31 % | 2.15 % | **3.29 %** | 2.03 % | **3.13 %** |
+
+*Around the 2000 brightest source cells at z = 5.70* (shell mean Γ over
+the rays', median over the sources):
+
+| distance [cells] | M1, 1 | **M1, 2** | OTVET, 1 | **OTVET, 2** |
+|---|---|---|---|---|
+| 0 (the source cell) | 1.67 | **1.02** | 1.72 | **1.06** |
+| 1 (face neighbours) | 0.34 | **0.86** | 0.56 | **1.04** |
+| 1.41, 1.73 | 0.64, 0.71 | **0.60, 0.58** | 0.91, 0.96 | **0.84, 0.81** |
+| 2 | 0.84 | **0.72** | 0.99 | **0.88** |
+| 3–8 | 0.75–0.72 | **0.70–0.69** | 0.88–0.81 | **0.84–0.78** |
+
+![source cells](figures/moment_inject2_sources_512.png)
+
+*Source cells of the 512³ suite at z = 5.70. Columns: the distribution of
+Γ/Γ_rays over all source cells; the same by the cell's luminosity; the
+shell means around the 2000 brightest; the neutral fraction of the source
+cells. The 256³ counterpart with `moment_inject = 0`:
+[`figures/moment_inject2_sources_256.png`](figures/moment_inject2_sources_256.png);
+numbers: [`figures/moment_inject2_512.txt`](figures/moment_inject2_512.txt),
+[`figures/moment_inject2_256.txt`](figures/moment_inject2_256.txt).*
+
+- With `moment_inject = 1` the excess grows with the cell's luminosity
+  (about 1.5 for the brightest twelfth, 0.85 for the faintest; read from
+  the figure). With 2 the brightest are at the rays' value (about 0.96
+  M1, 1.00 OTVET) and the faintest at about 0.8: a faint source cell
+  shows the surrounding field, which both closures have 10–30 % below
+  the rays' within 8 cells of bright sources, with either injection.
+- So the median of `moment_inject = 1` near 1 is two errors cancelling
+  (the own cell too bright, the surroundings too faint).
+
+*Γ fluctuations:* P_Γ over the rays' and the correlation coefficient r
+with the rays, `rt_suite_figures.py`'s spectra at k = 0.3, 0.5, 1, 2, 5,
+8 h/Mpc.
+
+| z | run | P_Γ / rays | r |
+|---|---|---|---|
+| 6.48 | M1, 1 | 0.93 0.64 0.76 0.80 1.01 1.09 | 0.977 0.858 0.694 0.840 0.966 0.985 |
+| | **M1, 2** | 0.95 0.63 0.75 0.75 0.86 0.87 | 0.977 0.853 0.681 0.826 0.963 0.986 |
+| | OTVET, 1 | 0.78 0.76 0.84 1.00 1.52 1.93 | 0.991 0.984 0.963 0.969 0.979 0.985 |
+| | **OTVET, 2** | 0.79 0.76 0.78 0.88 1.23 1.47 | 0.992 0.984 0.961 0.968 0.981 0.987 |
+| 5.70 | M1, 1 | 0.88 0.61 0.81 0.79 1.07 1.16 | 0.782 0.631 0.605 0.796 0.962 0.982 |
+| | **M1, 2** | 0.91 0.66 0.85 0.79 0.98 0.99 | 0.791 0.643 0.601 0.785 0.960 0.984 |
+| | OTVET, 1 | 0.89 0.83 1.03 1.15 1.61 2.00 | 0.985 0.957 0.945 0.949 0.968 0.971 |
+| | **OTVET, 2** | 0.92 0.87 1.03 1.10 1.41 1.65 | 0.986 0.959 0.949 0.954 0.976 0.985 |
+| 5.24 | M1, 1 | 0.25 0.37 0.43 0.46 0.86 0.98 | 0.677 0.299 0.461 0.754 0.955 0.979 |
+| | **M1, 2** | 0.30 0.44 0.50 0.50 0.83 0.88 | 0.733 0.345 0.473 0.742 0.952 0.980 |
+| | OTVET, 1 | 1.34 1.18 1.45 1.64 1.93 2.16 | 0.775 0.864 0.877 0.912 0.962 0.977 |
+| | **OTVET, 2** | 1.36 1.21 1.45 1.58 1.71 1.82 | 0.794 0.875 0.883 0.918 0.965 0.979 |
+| 4.99 | M1, 1 | 1.01 0.29 0.11 0.18 0.60 0.80 | 0.421 0.062 0.636 0.869 0.958 0.976 |
+| | **M1, 2** | 0.52 0.28 0.12 0.18 0.57 0.70 | 0.470 0.335 0.622 0.845 0.953 0.974 |
+| | OTVET, 1 | 7.22 3.64 4.03 4.03 3.79 3.62 | 0.853 0.834 0.910 0.939 0.958 0.963 |
+| | **OTVET, 2** | 7.44 3.59 3.92 3.84 3.42 3.13 | 0.838 0.811 0.902 0.939 0.957 0.959 |
+
+![power](figures/moment_inject2_power_512.png)
+
+*P_Γ over the rays' and r(k) to the Nyquist wavenumber (40 h/Mpc), 512³.*
+
+- **The gain is at the grid scale.** Above k ≈ 10 h/Mpc
+  `moment_inject = 1` rises to 2.6–3.6 (M1) and 3.1–4.9 (OTVET) times the
+  rays' power at the Nyquist wavenumber; with 2 it is 1.2–1.6 and
+  1.3–2.1.
+- **M1 at k = 5–8 h/Mpc is not closer.** At z = 6.48 and 5.70 it goes
+  from 1–16 % above the rays to 1–14 % below; at k ≤ 2 it is unchanged
+  before overlap (within 0.07). The excess that put `moment_inject = 1`
+  near 1 there was the source cells'.
+- **OTVET is closer at k = 5 and 8 at every epoch** (1.5–2.2 → 1.2–1.8
+  before overlap), and at k = 2 except at z = 6.48 (1.00 → 0.88).
+- **r:** M1 lower by up to 0.014 at k = 1–2 and equal or higher at the
+  other k, before overlap; OTVET equal or higher (0.971 → 0.985 at
+  k = 8, z = 5.70; its fall above k ≈ 10 at that epoch is gone).
+- P_xHII and its r change by under 0.03 at x_HII,V ≈ 0.54 and 0.80. At
+  z = 5.24 the runs with 2 are closer to the rays (P_xHII at k = 1: M1
+  0.44 → 0.57, OTVET 0.54 → 0.63), as their x_HII,V is (below).
+
+*History* (z at which x_HII,V is reached):
+
+| x_HII,V | rays | M1, 1 | **M1, 2** | OTVET, 1 | **OTVET, 2** |
+|---|---|---|---|---|---|
+| 0.5 | 6.619 | 6.638 | **6.631** | 6.625 | **6.620** |
+| 0.9 | 5.440 | 5.496 | **5.477** | 5.486 | **5.473** |
+| 0.99 | 5.105 | 5.212 | **5.196** | 5.176 | **5.165** |
+| 0.999 | 4.992 | 5.138 | **5.123** | 5.075 | **5.062** |
+
+The shift from 1 to 2 is at most 0.019 in z for M1 and 0.014 for OTVET
+(0.0074 and 0.0058 in x_HII,V), towards the rays.
+
+*The ionised gas* (`igm_stats.py`: median Γ over x_HI < 0.01 in
+10⁻¹² s⁻¹; 1/e mean free path from ionised starts in pMpc):
+
+| z | | rays | M1, 1 | **M1, 2** | OTVET, 1 | **OTVET, 2** |
+|---|---|---|---|---|---|---|
+| 6.48 | Γ | 0.109 | 0.105 | **0.103** | 0.089 | **0.090** |
+| | λ | 0.85 | 0.84 | **0.84** | 0.84 | **0.85** |
+| 5.70 | Γ | 0.099 | 0.090 | **0.086** | 0.079 | **0.077** |
+| | λ | 1.95 | 1.95 | **1.93** | 1.96 | **1.88** |
+| 5.24 | Γ | 0.178 | 0.175 | **0.163** | 0.165 | **0.159** |
+| | λ | 6.36 | 7.35 | **6.80** | 7.75 | **7.36** |
+| 4.99 | Γ | 0.311 | 0.335 | **0.317** | 0.318 | **0.310** |
+| | λ | 17.6 | 19.1 | **18.3** | 21.8 | **21.2** |
+
+*The Γ PDF at z = 4.99* (fraction of the volume, Γ over its mean):
+
+| | rays | M1, 1 | **M1, 2** | OTVET, 1 | **OTVET, 2** |
+|---|---|---|---|---|---|
+| below 10^-0.3 | 3.3 × 10⁻³ | 6 × 10⁻⁵ | **5 × 10⁻⁵** | 1 × 10⁻⁵ | **1 × 10⁻⁵** |
+| above 10^0.5 | 5.3 × 10⁻⁴ | 2.5 × 10⁻⁴ | **2.4 × 10⁻⁴** | 2.4 × 10⁻³ | **2.4 × 10⁻³** |
+| above 10^1.5 | 8.2 × 10⁻⁶ | 9.4 × 10⁻⁶ | **7.5 × 10⁻⁶** | 2.0 × 10⁻⁵ | **1.8 × 10⁻⁵** |
+
+The injection moves neither tail by more than 20 %; the differences from
+the rays are the closures'.
+
+*τ_eff* (84 % − 16 % width over 50 Mpc/h at the observed mean flux):
+5.70: rays 1.68, M1 1.75 → 1.78, OTVET 1.44 → 1.46; 4.99: rays 0.65, M1
+0.68 → 0.71, OTVET 0.60 → 0.61. Changes of 1–4 %.
+
+**Results at 256³** (20 Mpc/h, against the rays with f = 120; the rows of
+`rt_convergence_cmp.py --ref256-f120`, k = 0.3, 0.5, 1, 2, 4, 8,
+16 h/Mpc, at z = 5.74, the rays' x_HII,V = 0.79).
+
+| run | P_Γ / rays | r | Γ in the source cells, median [sums] | mean x_HI of the source cells | x_HI of cells above 100 × the mean density |
+|---|---|---|---|---|---|
+| rays, f = 120 | 1 | 1 | 1 | 2.25 × 10⁻² | 0.199 |
+| M1, 0 | 0.92 0.33 0.55 0.53 0.48 0.29 0.07 | 0.96 0.85 0.83 0.82 0.93 0.98 0.97 | 0.61 [0.32] | 8.07 × 10⁻² | 0.448 |
+| M1, 1 | 1.01 0.45 0.71 0.80 0.94 1.03 1.28 | 0.97 0.89 0.86 0.87 0.96 0.99 0.99 | 1.13 [1.40] | 2.05 × 10⁻² | 0.284 |
+| **M1, 2** | 1.05 0.48 0.71 0.79 0.87 0.87 0.93 | 0.97 0.90 0.85 0.86 0.96 0.99 1.00 | **0.90 [0.96]** | 2.78 × 10⁻² | 0.253 |
+| OTVET, 0 | 0.83 0.89 1.00 0.98 0.95 0.83 0.41 | 0.99 1.00 0.99 0.98 0.98 0.99 0.98 | 0.73 [0.40] | 7.37 × 10⁻² | 0.355 |
+| OTVET, 1 | 0.86 1.00 1.17 1.33 1.61 2.09 2.71 | 1.00 1.00 0.99 0.98 0.98 0.99 0.99 | 1.19 [1.49] | 1.81 × 10⁻² | 0.224 |
+| **OTVET, 2** | 0.88 1.02 1.16 1.26 1.43 1.72 1.96 | 1.00 1.00 0.99 0.98 0.99 0.99 1.00 | **0.97 [1.04]** | 2.49 × 10⁻² | 0.207 |
+
+- The same picture as at 512³ at the three other epochs
+  (`moment_inject2_256.txt`). The source cells with 2: median 0.85–0.99
+  and sums 0.92–0.98 for M1, median 0.97–0.99 and sums 1.04–1.09 for
+  OTVET before overlap (1.25 [1.50] after it).
+- The history moves by at most 0.019 (M1) and 0.011 (OTVET) in z.
+- Two opposite signs in the neutral gas: until overlap the **source
+  cells** are 35–45 % more neutral in the mean than with
+  `moment_inject = 1`, while the **cells above 100 times the mean
+  density** are 5–15 % less neutral (and 1.7–2 times less than with 0).
+  For M1 that is closer to the rays at every epoch (z = 6.40: rays 0.147,
+  M1 0.249 → 0.211).
+
+**The four criteria of the decision.**
+
+| criterion | M1 | OTVET |
+|---|---|---|
+| Γ in the source cells within about 10 % of the rays' | **Partly.** The brightest cells and the sums of the 256³ run: yes (sums 0.92–0.98). At 512³ the sums are 7–13 % low and the median 4–17 % low; `moment_inject = 1` has the median within 9 % and the sums 11–25 % high. | **Partly.** Sums within 7 % before overlap at both resolutions (1.22 after it at 512³; 1.40 with 1). The 512³ median is 12–15 % low at z ≥ 5.7. |
+| P_Γ at k of a few h/Mpc closer to the rays', r no lower | **No.** k = 5–8 at z ≥ 5.7: from 1–16 % above to 1–14 % below; k ≤ 2 unchanged; r lower by up to 0.014 at k = 1–2. The gain is above k ≈ 10 h/Mpc. | **Yes** at k = 5 and 8 (and at k = 2 except at z = 6.48); r equal or higher before overlap. |
+| history shifted by less than about 0.05 in z | **Yes** (≤ 0.019, towards the rays). | **Yes** (≤ 0.014, towards the rays). |
+| the source cells' neutral fractions no higher than with `moment_inject = 1` | **No.** About 40 % higher in the mean until overlap (512³: 4.0 against 2.8 × 10⁻² at z = 6.48), and 27–37 % above the rays' at z ≥ 5.7. | **No.** About 40 % higher (3.8 against 2.7 × 10⁻²), 15–30 % above the rays' at z ≥ 5.7. |
+
+**Not done:**
+
+- The refined pair (`reion512late_amr_*`): left out on the user's
+  instruction.
+- An AMReX production run: none of the originals used the backend.
+- A 512³ run with `moment_inject = 0` in this suite: none exists (the
+  256³ series has it; `rtconv_N512_rays_m1_inj0` is the 20 Mpc/h box).
+- The fix of the schedule broadcast above.
+- The run logs are written with `--quiet`, so the moment-RT summary line
+  is not in them; `moment_inject = 2` was confirmed from a separate
+  non-quiet start of each parameter file.
+- The source cells are those of the new runs' `Luv` (only they wrote it);
+  the other runs' halos are found on nearly the same dark matter (their
+  `Nsource` agree to 10⁻⁴). The `Luv`-weighted mean of the cell ratios is
+  dominated by a few cells where the rays' Γ is small and is not used.

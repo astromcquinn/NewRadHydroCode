@@ -14,9 +14,10 @@ their reionization history, between resolutions by a lot); after overlap
 Groups: for each N the runs rtconv_N<N>_rays (reference), _rays_m1,
 _rays_m1_inj0, _rays_otvet, and _rays_m1_o2 and _rays_otvet_o2
 (moment_order = 2), _rays_cone (otvet_cone_blend = 0), _rays_screen,
-_rays_m1_o2_inj0 and _rays_otvet_inj0 (docs/rt_moments.md 8.6); with --ref-f120
-the reference at 256^3 is also rtconv_N256_rays_f120 (as at 128^3 always);
-the ray budgets rtconv_N256_rays_f<f> (reference: the largest
+_rays_m1_o2_inj0 and _rays_otvet_inj0 (docs/rt_moments.md 8.6), and _rays_m1_inj2
+and _rays_otvet_inj2 (moment_inject = 2, section 10.3); with --ref-f120 (also
+spelled --ref256-f120) the reference at 256^3 is also rtconv_N256_rays_f120 (as
+at 128^3 always); the ray budgets rtconv_N256_rays_f<f> (reference: the largest
 f present; f = 15 is rtconv_N256_rays), with --merge4 also the nside_merge = 4
 runs rtconv_N256_rays_f<f>_m4 (label f<f>_m4).
 
@@ -137,8 +138,8 @@ def main():
     ap.add_argument("--box", type=float, default=20.0)
     ap.add_argument("--field", default="gammaHI_avg")
     ap.add_argument("--zmax", type=float, default=7.5)
-    ap.add_argument("--workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", "1")))
-    ap.add_argument("--ref-f120", action="store_true", help="the f = 120 rays as the reference at 256^3 too")
+    ap.add_argument("--ref-f120", "--ref256-f120", dest="ref_f120", action="store_true",
+                    help="the f = 120 rays as the reference at 256^3 too")
     ap.add_argument("--merge4", action="store_true", help="add the nside_merge = 4 ray runs to the group 'rays'")
     a = ap.parse_args()
     kf = 2 * np.pi / a.box
@@ -151,7 +152,8 @@ def main():
         runs = [("rays", b), ("M1", b + "_m1"), ("M1_inject0", b + "_m1_inj0"), ("OTVET", b + "_otvet"),
                 ("M1_order2", b + "_m1_o2"), ("OTVET_order2", b + "_otvet_o2"),
                 ("cone", b + "_cone"), ("screen", b + "_screen"),
-                ("M1_order2_inject0", b + "_m1_o2_inj0"), ("OTVET_inject0", b + "_otvet_inj0")]
+                ("M1_order2_inject0", b + "_m1_o2_inj0"), ("OTVET_inject0", b + "_otvet_inj0"),
+                ("M1_inject2", b + "_m1_inj2"), ("OTVET_inject2", b + "_otvet_inj2")]
         # a finished run with the largest ray pool is the reference where the
         # series' f = 15 pool was full (128^3; at 256^3 see the group "rays")
         if (n != 256 or a.ref_f120) and os.path.exists(os.path.join(b + "_f120", "run", "DONE")):

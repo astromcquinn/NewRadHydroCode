@@ -51,6 +51,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <ostream>
 #include <stdexcept>
@@ -139,6 +140,23 @@ struct MomentLevel : CellLevel {
     float Luv, sfr;
   };
   std::vector<Src> src;
+  // moment_inject = 2 (mk::first_cell_add): the sources whose 27 cells of
+  // first travel include cells of this rank, in ascending cell index: the
+  // local ones, and the other ranks' sources next to a box boundary
+  // (gathered once per hydro step). Per source and offset, fc_tgt has the
+  // local box of the cell, kFcSkip (another rank's cell: that rank adds the
+  // share) or kFcKeep (a local source's share whose cell the level does not
+  // evolve, outside its grids or under a finer level: it stays in the
+  // source cell).
+  struct FcSrc {
+    std::int64_t gc;
+    int i, j, k;
+    float Luv;
+    int li;  // the local box of the source, -1: another rank's
+  };
+  std::vector<FcSrc> fc;
+  std::vector<int> fc_tgt;  // 27 per source
+  static constexpr int kFcSkip = -1, kFcKeep = -2;
   // OTVET: the tensor h (6) and the split's ndir (1), one ghost layer
   ax::FabArray<ax::BaseFab<float>> H, Nd;
   bool split = false;      // otvet_split = 1 (Nd defined)
@@ -540,8 +558,108 @@ struct MomentLevel : CellLevel {
             }
       }
     }
+    if (s.cfg.moment_inject == 2) build_first_cell_list();
     T.prep += now() - t0;
     s.timers.prep += now() - t0;
+  }
+
+  // moment_inject = 2: fc and fc_tgt from src (every rank calls it)
+  void build_first_cell_list() {
+    const int nloc = static_cast<int>(C.local_size());
+    const int me = ax::ParallelDescriptor::MyProc(), np = ax::ParallelDescriptor::NProcs();
+    const int NN = N;
+    std::vector<ax::Box> lbox(static_cast<std::size_t>(nloc));
+    for (int li = 0; li < nloc; ++li) lbox[static_cast<std::size_t>(li)] = local_box(li);
+    auto wrap = [NN](int a) { return a < 0 ? a + NN : a >= NN ? a - NN : a; };
+    // the local box of a cell, -1 if it is not this rank's (hint: tried first)
+    auto find = [&](const ax::IntVect& iv, int hint) {
+      if (hint >= 0 && lbox[static_cast<std::size_t>(hint)].contains(iv)) return hint;
+      for (int li = 0; li < nloc; ++li)
+        if (lbox[static_cast<std::size_t>(li)].contains(iv)) return li;
+      return -1;
+    };
+    auto target = [&](int i, int j, int k, int o) {
+      return ax::IntVect(wrap(i + (o % 3 - 1)), wrap(j + ((o / 3) % 3 - 1)), wrap(k + (o / 9 - 1)));
+    };
+    struct Edge {
+      std::int64_t gc;
+      float Luv;
+      int rank;
+    };
+    static_assert(sizeof(Edge) == 16, "Edge is sent as bytes");
+    fc.clear();
+    std::vector<Edge> mine;
+    for (const Src& q : src) {
+      const std::int64_t gc = q.i + static_cast<std::int64_t>(NN) * (q.j + static_cast<std::int64_t>(NN) * q.k);
+      fc.push_back({gc, q.i, q.j, q.k, q.Luv, q.li});
+      if (np == 1) continue;
+      const ax::Box& bx = lbox[static_cast<std::size_t>(q.li)];
+      for (int o = 0; o < 27; ++o)
+        if (!bx.contains(target(q.i, q.j, q.k, o))) {
+          mine.push_back({gc, q.Luv, me});
+          break;
+        }
+    }
+    if (np > 1) {
+      int cnt = static_cast<int>(mine.size() * sizeof(Edge));
+      std::vector<int> cnts(static_cast<std::size_t>(np)), displ(static_cast<std::size_t>(np));
+      MPI_Allgather(&cnt, 1, MPI_INT, cnts.data(), 1, MPI_INT, comm());
+      long long tot = 0;
+      for (int r = 0; r < np; ++r) {
+        displ[static_cast<std::size_t>(r)] = static_cast<int>(tot);
+        tot += cnts[static_cast<std::size_t>(r)];
+      }
+      if (tot > std::numeric_limits<int>::max())
+        throw std::runtime_error("moment_inject = 2: too many sources at the box boundaries for one gather");
+      std::vector<Edge> all(static_cast<std::size_t>(tot) / sizeof(Edge));
+      MPI_Allgatherv(mine.data(), cnt, MPI_BYTE, all.data(), cnts.data(), displ.data(), MPI_BYTE, comm());
+      for (const Edge& e : all) {
+        if (e.rank == me) continue;
+        const int i = static_cast<int>(e.gc % NN), j = static_cast<int>((e.gc / NN) % NN),
+                  k = static_cast<int>(e.gc / (static_cast<std::int64_t>(NN) * NN));
+        for (int o = 0; o < 27; ++o)
+          if (find(target(i, j, k, o), -1) >= 0) {
+            fc.push_back({e.gc, i, j, k, e.Luv, -1});
+            break;
+          }
+      }
+    }
+    std::sort(fc.begin(), fc.end(), [](const FcSrc& a, const FcSrc& b) { return a.gc < b.gc; });
+    fc_tgt.assign(27 * fc.size(), kFcSkip);
+    for (std::size_t n = 0; n < fc.size(); ++n) {
+      const FcSrc& q = fc[n];
+      ax::Array4<int const> cov, inp;
+      if (q.li >= 0) {
+        if (covered) cov = covered->atLocalIdx(q.li).const_array();
+        if (in_patch) inp = in_patch->atLocalIdx(q.li).const_array();
+      }
+      for (int o = 0; o < 27; ++o) {
+        const ax::IntVect iv = target(q.i, q.j, q.k, o);
+        const int lt = find(iv, q.li);
+        int& t = fc_tgt[27 * n + static_cast<std::size_t>(o)];
+        if (q.li >= 0) {
+          // (the masks have a ghost layer: the cell at its unwrapped place)
+          const int ti = q.i + (o % 3 - 1), tj = q.j + ((o / 3) % 3 - 1), tk = q.k + (o / 9 - 1);
+          const bool evolved = !(in_patch && inp(ti, tj, tk) == 0) && !(covered && cov(ti, tj, tk) != 0);
+          t = !evolved ? kFcKeep : lt;  // (lt = -1 = kFcSkip: another rank's cell)
+        } else if (lt >= 0) {
+          // another rank's source: its share, unless that rank keeps it
+          t = (covered && covered->atLocalIdx(lt).const_array()(iv[0], iv[1], iv[2]) != 0) ? kFcSkip : lt;
+        }
+      }
+    }
+    if (std::getenv("RADRAY_MOMENT_AMR_DEBUG")) {
+      Long cnt[2] = {0, 0};  // the level's sources, their shares kept in the source cell
+      for (std::size_t n = 0; n < fc.size(); ++n) {
+        if (fc[n].li < 0) continue;
+        ++cnt[0];
+        for (int o = 0; o < 27; ++o) cnt[1] += fc_tgt[27 * n + static_cast<std::size_t>(o)] == kFcKeep;
+      }
+      ax::ParallelDescriptor::ReduceLongSum(cnt, 2);
+      if (ax::ParallelDescriptor::IOProcessor())
+        std::fprintf(stderr, "moment_inject = 2: level %d sources %lld, shares kept in the source cell %lld\n", lev,
+                     static_cast<long long>(cnt[0]), static_cast<long long>(cnt[1]));
+    }
   }
 
   // gamma_avg_add on the cells: each cell its own sum (rank and thread
@@ -1251,9 +1369,10 @@ struct MomentLevel : CellLevel {
   // the injected total in cell order (the addends gathered on rank 0)
   void inject(Simulation& s) {
     const double t0 = now();
-    std::vector<double> rec(src.size() * kNfreq);
+    const bool first = s.cfg.moment_inject == 2;
+    std::vector<double> rec(first ? 0 : src.size() * kNfreq);
     double dummy = 0;
-    for (std::size_t n = 0; n < src.size(); ++n) {
+    for (std::size_t n = 0; !first && n < src.size(); ++n) {
       const Src& q = src[n];
       auto m = M.atLocalIdx(q.li).array();
       const std::int64_t gs_ = 5 * comp_stride(m);  // between groups
@@ -1264,7 +1383,9 @@ struct MomentLevel : CellLevel {
     // refined level: in fixed point, order independent)
     const int np = ax::ParallelDescriptor::NProcs(), me = ax::ParallelDescriptor::MyProc();
     double inj = 0;
-    if (!exact) {
+    if (first) {
+      inj = inject_first_cell(s);
+    } else if (!exact) {
       i128 fx = 0;
       for (double a : rec) fx += to_fx128(a, kBudgetBits);
       allreduce_i128(&fx, 1);
@@ -1324,6 +1445,54 @@ struct MomentLevel : CellLevel {
       launched += rec / nrtcr_l;
     }
     T.inject += now() - t0;
+  }
+
+  // moment_inject = 2 (moment_step_1's inject with mk::inject_first_cell):
+  // the sources of fc in ascending cell index, each group, each of the 27
+  // offsets, into this rank's cells. Every cell then takes its shares in the
+  // serial order, whichever rank has the source. The photons added: by z
+  // plane, summed in plane order (slabs: the serial sum), or in fixed point.
+  double inject_first_cell(const Simulation& s) {
+    static const mk::FirstCell W = mk::first_cell_weights();
+    const Units& u = units_of(s);
+    const int nloc = static_cast<int>(C.local_size());
+    const int NN = N;
+    std::vector<ax::Array4<float>> ma(static_cast<std::size_t>(nloc));
+    for (int li = 0; li < nloc; ++li) ma[static_cast<std::size_t>(li)] = M.atLocalIdx(li).array();
+    std::vector<double> part(exact ? static_cast<std::size_t>(N) : 0, 0.0);
+    i128 fx = 0;
+    auto wrap = [NN](int a) { return a < 0 ? a + NN : a >= NN ? a - NN : a; };
+    for (std::size_t n = 0; n < fc.size(); ++n) {
+      const FcSrc& q = fc[n];
+      const int* tg = &fc_tgt[27 * n];
+      for (int g = 0; g < kNfreq; ++g) {
+        const double qg = mk::source_photons_group(static_cast<double>(q.Luv), s.clk.dtsec_rt, u, g);
+        const double nu = cp::freq_init[g];
+        for (int o = 0; o < 27; ++o) {
+          const int t = tg[o];
+          if (t == kFcSkip) continue;
+          double d;
+          int kk = q.k;
+          if (t == kFcKeep) {
+            auto const& m = ma[static_cast<std::size_t>(q.li)];
+            d = mk::first_cell_keep(W, o, qg, nu, m(q.i, q.j, q.k, 5 * g), m(q.i, q.j, q.k, 5 * g + 4));
+          } else {
+            const int ii = wrap(q.i + (o % 3 - 1)), jj = wrap(q.j + ((o / 3) % 3 - 1));
+            kk = wrap(q.k + (o / 9 - 1));
+            auto const& m = ma[static_cast<std::size_t>(t)];
+            d = mk::first_cell_add(W, o, qg, nu, m(ii, jj, kk, 5 * g), m(ii, jj, kk, 5 * g + 1),
+                                   m(ii, jj, kk, 5 * g + 2), m(ii, jj, kk, 5 * g + 3), m(ii, jj, kk, 5 * g + 4));
+          }
+          if (exact)
+            part[static_cast<std::size_t>(kk)] += d;
+          else
+            fx += to_fx128(d, kBudgetBits);
+        }
+      }
+    }
+    if (exact) return plane_total(part);
+    allreduce_i128(&fx, 1);
+    return from_fx128(fx, kBudgetBits);
   }
 
   // One GLF subcycle of group g (rt_moments transport_group): the face
@@ -1608,10 +1777,11 @@ struct MomentLevel : CellLevel {
     stat_reset(s);
     phase_rt1(s);
     // the sources (moment_inject = 0: before the transport), the transport,
-    // the sources after it (moment_inject = 1)
+    // the sources after it (moment_inject = 1, or 2: over their first cell
+    // of travel)
     if (s.cfg.moment_inject == 0) inject(s);
     phase_transport(s);
-    if (s.cfg.moment_inject == 1) inject(s);
+    if (s.cfg.moment_inject >= 1) inject(s);
     phase_physics(s);
     publish_stats(s);
     accumulate_rt_stats(s);
@@ -2378,7 +2548,7 @@ struct MomentHierarchy : LevelBase {
       average_down_moments(l);
     }
     double n2 = dg ? photons_all() : 0;
-    if (cfg.moment_inject == 1)
+    if (cfg.moment_inject >= 1)
       for (auto& l : levels) l->inject(s);
     double n3 = dg ? photons_all() : 0;
     for (auto& l : levels) l->phase_physics(s);

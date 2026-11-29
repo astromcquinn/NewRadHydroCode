@@ -77,7 +77,9 @@ for l = finest .. 1:  reflux: RF of level l-1 += RFup of level l; the
         level's flux instead of their own; realizability enforced);
         average_down_moments(l): the level's moments onto the covered
         parent cells
-inject (moment_inject = 1)
+inject (moment_inject = 1; 2: over the sources' first cell of travel on
+        the source's own level, a share whose cell that level does not
+        evolve staying in the source cell, docs/rt_moments.md section 10.1)
 deposit N, E, sum F into every level's cells; physics on every level's
         uncovered cells (the level's units, X.cells = 2^l so Gamma = n sigma c_hat);
         fgam scaling of each level's M (absorbed, uncovered cells only)
