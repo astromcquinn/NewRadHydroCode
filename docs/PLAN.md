@@ -2182,4 +2182,10 @@ Thread prompt of 2026-11-23:
   resolution (user request); the limiter-off linear curves are to be left
   out of the final figure (agreed "eventually").
 * **Open for the user:** 256³ needs klone.
-
+* **User decisions (2026-11-29):** open a pull request for the AMReX
+  first-cell injection and this second-order work; **the default stays
+  `moment_inject = 1`, on the AMReX backend as on the serial solver**
+  (`moment_inject = 2` is opt-in). The paper's appendix is being edited on
+  another branch of `RT_closure` by the user, so the figure and tables of
+  this work stay on that repository's `claude/great-hypatia-stoo2m` branch
+  and its text is not touched from here.

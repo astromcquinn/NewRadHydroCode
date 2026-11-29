@@ -3865,6 +3865,8 @@ appendix. `docs/rt_moments.md` §10.2.
   job if the paper wants it).
 - The figure for the paper is on the `RT_closure` branch of the same name
   (`fig_app_convergence_inject2_o2`); the paper's text is not changed.
+- **User decision (2026-11-29):** the default stays `moment_inject = 1`
+  on every backend; this branch goes in as a pull request.
 
 ## 2026-11-23: assessment of the open PRs, the branches, the runs on klone and the next runs (branch `claude/great-hypatia-stoo2m`)
 
