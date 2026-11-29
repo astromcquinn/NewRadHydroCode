@@ -4,6 +4,7 @@ docs/rt_moments.md section 8) at matched ionised fraction.
 
 usage: rt_convergence_cmp.py --runs DIR --out FILE.json [--res 128,256,512]
                              [--rayf 8,15,32,64,120] [--box 20] [--workers 16]
+                             [--ref256-f120]
 
 gamma_power.py pairs snapshots by redshift; here every run's snapshot is
 paired with the reference's snapshot nearest in x_HII,V (the runs differ in
@@ -11,8 +12,10 @@ their reionization history, between resolutions by a lot); after overlap
 (x_HII,V > 0.995 in both) with the one nearest in redshift.
 
 Groups: for each N the runs rtconv_N<N>_rays (reference), _rays_m1,
-_rays_m1_inj0, _rays_otvet, and _rays_m1_o2 and _rays_otvet_o2
-(moment_order = 2); the ray budgets rtconv_N256_rays_f<f> (reference: the largest
+_rays_m1_inj0, _rays_otvet, _rays_m1_o2 and _rays_otvet_o2
+(moment_order = 2), _rays_otvet_inj0, and _rays_m1_inj2 and _rays_otvet_inj2
+(moment_inject = 2, section 10.3; with --ref256-f120 the 256^3 group's reference is
+rtconv_N256_rays_f120 instead of the f = 15 run); the ray budgets rtconv_N256_rays_f<f> (reference: the largest
 f present; f = 15 is rtconv_N256_rays).
 
 Per snapshot (step_NNNN with gammaHI_avg.bin, fHI.bin, rhog.bin; z < 7.5):
@@ -132,6 +135,8 @@ def main():
     ap.add_argument("--box", type=float, default=20.0)
     ap.add_argument("--field", default="gammaHI_avg")
     ap.add_argument("--zmax", type=float, default=7.5)
+    ap.add_argument("--ref256-f120", action="store_true",
+                    help="the 256^3 group against rtconv_N256_rays_f120 (default: the f = 15 run)")
     ap.add_argument("--workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", "1")))
     a = ap.parse_args()
     kf = 2 * np.pi / a.box
@@ -142,10 +147,12 @@ def main():
     for n in [int(t) for t in a.res.split(",") if t]:
         b = os.path.join(a.runs, "rtconv_N%d_rays" % n)
         runs = [("rays", b), ("M1", b + "_m1"), ("M1_inject0", b + "_m1_inj0"), ("OTVET", b + "_otvet"),
-                ("M1_order2", b + "_m1_o2"), ("OTVET_order2", b + "_otvet_o2")]
+                ("M1_order2", b + "_m1_o2"), ("OTVET_order2", b + "_otvet_o2"),
+                ("M1_inject2", b + "_m1_inj2"), ("OTVET_inject0", b + "_otvet_inj0"),
+                ("OTVET_inject2", b + "_otvet_inj2")]
         # a finished run with the largest ray pool is the reference where the
         # series' f = 15 pool was full (128^3; at 256^3 see the group "rays")
-        if n != 256 and os.path.exists(os.path.join(b + "_f120", "run", "DONE")):
+        if (n != 256 or a.ref256_f120) and os.path.exists(os.path.join(b + "_f120", "run", "DONE")):
             runs.insert(0, ("rays_f120", b + "_f120"))
         groups.append(("N%d" % n, runs))
     fs = sorted([int(t) for t in a.rayf.split(",") if t], reverse=True)

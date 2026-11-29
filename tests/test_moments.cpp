@@ -741,6 +741,21 @@ void test_first_cell_weights() {
   // converged in the quadrature
   const radray::mk::FirstCell W2 = radray::mk::first_cell_weights(256);
   for (int o = 0; o < 27; ++o) CHECK(std::fabs(W2.w[o] - W.w[o]) < 1e-5);
+  // the kernel's per-plane sums (the budget of moment_step_1 and of the
+  // AMReX level) add up to its return value; first_cell_keep adds the
+  // photons of first_cell_add, without a flux
+  {
+    std::vector<float> a(5 * 27, 0.0f);
+    std::vector<double> plane(3, 0.0);
+    const double t = radray::mk::inject_first_cell(W, 3, 1, 1, 1, 2.5, 1.5, &a[0], &a[27], &a[54], &a[81], &a[108],
+                                                   plane.data());
+    CHECK_CLOSE(plane[0] + plane[1] + plane[2], t, 1e-12);
+    CHECK(plane[0] == plane[2] && plane[1] > plane[0]);
+    float n1 = 0, f1 = 0, f2 = 0, f3 = 0, e1 = 0, n2 = 0, e2 = 0;
+    const double d1 = radray::mk::first_cell_add(W, 14, 2.5, 1.5, n1, f1, f2, f3, e1);
+    const double d2 = radray::mk::first_cell_keep(W, 14, 2.5, 1.5, n2, e2);
+    CHECK(d1 == d2 && n1 == n2 && e1 == e2 && f1 > 0 && std::fabs(f2) < 1e-12 && std::fabs(f3) < 1e-12);
+  }
 }
 
 // moment_inject = 2 in the solver: one source, one substep. The photons

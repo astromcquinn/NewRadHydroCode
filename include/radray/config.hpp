@@ -312,8 +312,9 @@ struct Config {
   //                rays treat it: the photons enter shared among the source
   //                cell (0.61) and its 26 neighbours by path length, with
   //                the outward flux in the neighbours (docs/rt_moments.md
-  //                section 10; serial solver only, the recombination
-  //                photons as with 1).
+  //                section 10; the recombination photons as with 1; on
+  //                rt_backend = amrex too, where a share whose cell the
+  //                source's level does not evolve stays in the source cell).
   //   moment_order: 1 = the first-order GLF transport (default, the first
   //                implementation); 2 = second order: slope-limited linear
   //                reconstruction (monotonized central) of N, F, E, the GLF
