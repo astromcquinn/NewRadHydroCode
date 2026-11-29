@@ -2183,9 +2183,13 @@ Thread prompt of 2026-11-23:
   out of the final figure (agreed "eventually").
 * **Open for the user:** 256³ needs klone.
 * **User decisions (2026-11-29):** open a pull request for the AMReX
-  first-cell injection and this second-order work; **the default stays
-  `moment_inject = 1`, on the AMReX backend as on the serial solver**
-  (`moment_inject = 2` is opt-in). The paper's appendix is being edited on
+  first-cell injection and this second-order work; "let's keep the
+  default as inject=1 for AMReX". The code has one default for every
+  backend and it is unchanged, `moment_inject = 1`; `moment_inject = 2` is
+  opt-in. (The klone thread, branch `inject2-suite-runs`, records the
+  same day that the paper's fixed-mesh moment runs use
+  `moment_inject = 2`, that the refined run keeps 1, and that the code's
+  default for fixed-mesh runs is not decided.) The paper's appendix is being edited on
   another branch of `RT_closure` by the user, so the figure and tables of
   this work stay on that repository's `claude/great-hypatia-stoo2m` branch
   and its text is not touched from here.
