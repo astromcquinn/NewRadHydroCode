@@ -1238,7 +1238,7 @@ steady stream's own cell averages.
 (the weights; one substep of one source), `thread_rt_{m1,otvet}_inject2_lognormal_16src`,
 `restart_smoke_{m1,otvet}_inject2`.
 
-**Not done:** (the reionization runs on klone are in §10.2;) the screen and cone closures
+**Not done:** (the reionization runs on klone are in §10.3;) the screen and cone closures
 beyond what the shared injection gives them; the recombination photons; a
 second-order transport with it.
 
@@ -1314,11 +1314,12 @@ serial only, so an OTVET run with the `ga01` background cannot use the
 backend with any injection. No GPU path for the injection (a host loop
 over the sources, as the other modes).
 
-### 10.2 The late-end suite with `moment_inject = 2` (klone)
+### 10.3 The late-end suite with `moment_inject = 2` (klone)
 
 *2026-11-29, asked by the user: should `moment_inject = 2` be the default
 of the paper's moment runs? Commit 6906bc5 (branch
-`claude/great-hypatia-stoo2m`). `moment_inject`: 0 = before the transport,
+`claude/great-hypatia-stoo2m`; §10.2 is that branch's later section on the
+second-order transport). `moment_inject`: 0 = before the transport,
 1 = after it (the default), 2 = the first cell of travel.*
 
 **Runs.**

@@ -14,7 +14,7 @@ their reionization history, between resolutions by a lot); after overlap
 Groups: for each N the runs rtconv_N<N>_rays (reference), _rays_m1,
 _rays_m1_inj0, _rays_otvet, _rays_m1_o2 and _rays_otvet_o2
 (moment_order = 2), _rays_otvet_inj0, and _rays_m1_inj2 and _rays_otvet_inj2
-(moment_inject = 2, section 10.2; with --ref256-f120 the 256^3 group's reference is
+(moment_inject = 2, section 10.3; with --ref256-f120 the 256^3 group's reference is
 rtconv_N256_rays_f120 instead of the f = 15 run); the ray budgets rtconv_N256_rays_f<f> (reference: the largest
 f present; f = 15 is rtconv_N256_rays).
 
