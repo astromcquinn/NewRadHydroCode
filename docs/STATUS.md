@@ -1,12 +1,12 @@
 # Project status
 
-*Last updated: 2026-11-21: second-order moment transport `moment_order = 2` (`docs/rt_moments.md` §9). Before that, 2026-11-20: the M1/OTVET check against Gnedin 2025 (constant-opacity transfer function, `docs/rt_moments.md` §7). Before that, 2026-11-15: the near-vacuum blowups of the refined late-end 512³ pair and their safeguards (`sf_max_fraction`, `floor_rho_reset`, `T_max` on the AMReX levels with a refusal below z = 4, the runaway-substep stop, the `RADRAY_HYDRO_SCAN` diagnostic), the moment levels' `PhysCtx` fix and the `add_stars` hand-off (branch `moment-amr-physctx`, below). Before that, 2026-11-10: `moment_inject = 1` the default (user decision); the rays of the moment-RT comparison (`docs/rt_moments.md` §4) rerun with the frame rotation `ray_rotate = 3`, the numbers refreshed for B17, P11 and the new injection default, and why the moment fronts run ahead early (branch `claude/trusting-feynman-2w7i8q`, below). Before that, 2026-11-09: repository cleanup (reading guides at the top of the RT sources, comments in the under-documented files, `docs/REVIEW_GUIDE.md`, the CMake configure without FFTW fixed, the stray klone build logs untracked; branch `claude/kind-cerf-9y6xp2`, below). Before that, 2026-11-08: `otvet_background = ga01`, the isotropic background of Gnedin & Abel 2001 as a second moment field, implemented and validated at 256³: thin OTVET bit for bit before overlap, then it removes thin OTVET's P_Γ excess, but only by z ≈ 4.9, about 1 in z later than the split and the cone (`docs/otvet_background.md` §9, branch `otvet-background`, below). Before that, 2026-11-07: the design and the implementation. Before that, 2026-11-06: why the closures do not change the mean Γ_HI after overlap: the photon sink by density of the 512³ suite, the single-absorber test (M1 2×, the cone 1.4× the rays' recombinations in a resolved absorber) and the 256³ P11 on/off set (P11 a 10–25 % effect on the IGM for every method, the closure difference 2–3 %) (`docs/absorbers_closures.md`, branch `absorbers-wu21`, PRs #27 and #29, below). Also 2026-11-06: the τ_eff distribution over 50 Mpc/h in every run (against z, λ_mfp, raw and normalised to the mean flux) and 21cmFAST's excursion set against the RT methods, the paper's Figures 7 and 8 (`docs/taueff_21cmfast.md`, branch `taueff-21cmfast`, PR #28, below). Before that, 2026-11-02: the user's decisions on `pm_level_subcycle` (4 FFTs, no corrector until Z1) and the corrector diagnostic. Also 2026-10-31: the AMReX RT across levels rank-independent through a regrid that rechops a refined level (branch `claude/elegant-volta-wekhho`, on `stage-g-subcycle`, below). 2026-10-31: Stage G follow-up, the refined levels' gravity on their own timescale, `pm_level_subcycle` (branch `stage-g-subcycle`, `docs/stage_g.md` §6, below); the user's decision of rectangular zoom levels (`docs/PLAN.md`). Before that, 2026-10-29: the AMReX RT's checkpoints with a partial refined region made rank-independent and its restarts through an RT step bit-identical (the refined levels' ray order, `dr`, the uninitialised `TF`; checkpoint version 9; branch `claude/modest-mendel-8k29sb`, below); the user's zoom decisions (about 10 rays per fine cell; fine-level gravity on its own timescale, `docs/PLAN.md`). Also 2026-10-29: linear growth of DM and gas from MUSIC ICs against CAMB, and `recfast_table` (branch `music-linear-growth`, below). Also 2026-10-28: `photon_consume_dense` (P11) part of `legacy_physics = 0` (branch `photon-consume-legacy`, below). Also 2026-10-28: the plane-parallel turn-on step, `plane_turnon_cfl` (branch `plane-turnon-step`, below). Also 2026-10-29: rank 0 without the full grid copy under `amrex_state = 1` (branch `rank0-no-mirror`, below). Before that, 2026-10-29: the plane-parallel problems' floor 0.1 K (below); the preheating floor `T_min`/`z_floor` extended to the hydro (below); `photon_consume_dense = 1` confirmed for the plane-parallel problems; PR #9 merged; the runtime cosmology, z_init and the preheating floor (PR #8, branch `claude/vibrant-albattani-8xnpwa`, below) merged with `main`. Before that, 2026-10-27: the unsplit hydro's over-cooling of the cold IGM found and fixed behind `dual_e_self` (U7, branch `claude/beautiful-dirac-8omh78`, below); the plane-parallel RT-domain mode (rays and the sweep transport), its tests, the T4 step caps and the C1 ladder scripts (branch `claude/eager-sagan-h6a0tu`, below). Before that, 2026-10-26: `thermal_init = recfast` and `thermal_floor` (below); the thermal history before heating checked against RECFAST (T1, below); X-ray preheating behind `xray_heating` (branch `xray-preheating`, below); `gammaHI_avg` for the moment RT on `rt_backend = amrex` (branch `gamma-avg-amrex`, below); the Fortran split for a public repository (below). Before that, 2026-10-22/24: Stage G, the level Poisson solve on the hierarchy, `pm_level_solve` (branch `claude/modest-mendel-8k29sb`, `docs/stage_g.md`, below; the klone profile 2026-10-24). Before that, 2026-10-23: zoom ICs from MUSIC, thread D (branch `zoom-ics`, below); MUSIC installed on klone (below). Before that, 2026-10-22: the uniform 512³ suite of every RT method run and reported (`docs/rt_suite_512.md`; the Sheth–Tormen sources, f6 = 0.11, the continuous ĉ schedule `c_reduced_schedule_interp`; branch `rt-suite-512`, below). Before that, 2026-10-22: the refined 512³ run against its control (branch `amr512-analysis`, below); the zoom-in turbulence plan and a PR audit (below). Before that, 2026-10-18: the substep-averaged Γ_HI (`gammaHI_avg`), the launch script of the uniform 512³ suite (`tools/hyak/rt_suite512.sh`) and the suite's decisions; before that the assessment and plan for the unified RT-methods suite (`docs/PLAN.md`, "Unified RT-methods suite", with the thread prompts; branch `claude/sleepy-feynman-dx6ic2`, below). Before that, 2026-10-17: ĉ by ionisation state, `c_reduced_schedule` (branch `c-schedule`, below); a falling escape fraction (branch `fesc-evolution`, PR #45, below). Before that, 2026-10-14 (evening): Stage F3, the 8 sources of `uniform_8src` with one and two refined levels, three fixes of the RT across levels (branch `stage-f3-8src`, below). Before that, 2026-10-15: Stage F3, the RT across refinement levels (branch `stage-f3`, below). Before that, 2026-10-14: Stage F decisions, B17 under `legacy_physics = 0`, Stage F1 (the gas hierarchy) and F2 (refined hydro validated, `cool_suppress_overdensity`, the star-formation sink), `srun --mpi=pmix` (branch `stage-f-decisions`, PR #40, below). Also 2026-10-13: Stage E2 on klone, the PM backend validated and scaled (PR #38, below). Before that, 2026-10-13: Stage E4, load balancing (`amrex_balance = 1`) and production runs on the backend (`make_production.py --backend amrex`, `reion_production.slurm` over several nodes), 512³ on 5 nodes, the SIGTERM backtraces (branch `stage-e-balance`, PR #37, below); Stage E3, the state on the levels, `amrex_state = 1` (PR #34 merged, `docs/stage_e_state.md`, below): 512³ runs on one node, bitwise identical to the 2-node host-state run; PR #32 (Stage E1 + the klone runs) and PR #33 (Stage E2) merged into `main`. Also 2026-10-13: OTVET closures merged (PR #35); faster OTVET tensor (branch `otvet-fft-speed`); OTVET closures implemented behind flags (`otvet_closure`, `otvet_split`) and validated at 256³ and 512³: the split and the cone remove OTVET's after-overlap P_Γ excess, and the cone also matches the rays' overlap era best; 512³ runs done (branch `otvet-closure`, PR #35, below, `docs/otvet_closure.md`). Also 2026-10-13: Stage E3, the state on the levels, `amrex_state = 1` (branch `stage-e-state`, `docs/stage_e_state.md`, below): 512³ runs on one node; PR #32 (Stage E1 + the klone runs) and PR #33 (Stage E2) merged into `main`. Before that, 2026-10-12 (evening): Stage E2, the PM gravity on AMReX behind `pm_backend = amrex` (branch `stage-e-pm`, below, `docs/stage_e_pm.md`); Stage E prerequisites on klone, the AMReX backend built, tested (81/81) and timed at 256³ and 512³ on 1–4 nodes, and the multi-node hydro slowdown found to be the UCX transport (`UCX_RNDV_THRESH=8m UCX_ZCOPY_THRESH=inf` in `env.sh`, also 10–15 % off the RT), box size 32³ (branch `claude/clever-fermi-aa4km4`, `docs/stage_d.md` §4.4, `docs/stage_e_hydro.md` §4.1/§5, below); Stage E1, the unsplit hydro on AMReX, `hydro_backend = amrex`, bitwise identical to the serial step (`docs/stage_e_hydro.md`); M1's neutral source cells, `moment_inject` (branch `m1-clumps`, below); what's next (Stage E, MPI, then AMR), the production default back to case B, the Hyak module-load fix (branch `claude/clever-fermi-aa4km4`, below); `pm_refine` (PM mesh finer than the gas grid), FoF cadence option and the Sheth–Tormen abundance matching (branch `pm-refine`, below); the nightly workflow fixed (branch `claude/new-session-knktw3`, below). Also 2026-10-12: rays vs M1 vs OTVET at 40 Mpc/h, 512³ with case A + recombination radiation, and the Γ_HI comparison (branch `rt-methods-512`, `docs/rt_methods_512.md`). Also 2026-10-12: the stored RT references that differ on klone are skipped there (label `platform_ref`); OTVET kept as implemented. Also 2026-10-12: rays crossing k cells per substep, `rt_cells_per_substep` with `photon_conserve` (B17) and `ray_deposit = exposure` (branch `rt-multicell`, PR #27, `docs/rt_multicell.md`, merged into `main`). Before that, 2026-10-11: production runs use `hydro_scheme = unsplit` and `redshift_per_distance = 1` (user decisions, now the `make_production.py` defaults); Stage D, the ray-tracing RT on AMReX (branch `stage-d-amrex`, PR #24, `docs/stage_d.md`, merged into `main`); the 256³ production run (branch `production-256`, PR #23, below) and slab-only movie frames `movie_slab`, the movie-reader speed fix and `POST=sbatch` (branch `movie-slab`, merged into `main`). Before that, 2026-10-10: `redshift_per_distance` (branch `redshift-per-distance`, merged); IGM diagnostics (branch `igm-diagnostics`, merged); recombination radiation with the moment RT and helium lines (branch `recomb-moments`, merged into `main`); status assessment and the Hyak production and Stage D prompts ("Threads to launch"); B16 fix `ray_rotate` merged into `main` (branch `claude/exciting-clarke-zn62ih`; production uses `ray_rotate = 3`). The same day: the framework-spike Hyak CPU and GPU benchmarks (PR #19, branch `spike-hyak-bench`: AMReX approved, no ACCESS proposal for now), case A recombination and recombination radiation (branch `recomb-radiation`), and moment RT (M1, OTVET) with its 256³ klone comparison (branch `claude/elegant-bell-rqd3l1`). Before that, 2026-10-09: the survey (PR #16), `hyak-setup` (PR #17), `movies` (PR #12) and `production-run` (PR #7).*
+*Last updated: 2026-11-29: the late-end 512³ suite's M1 and OTVET rerun with `moment_inject = 2` on klone, with 256³ siblings (`docs/rt_moments.md` §10.3, branch `inject2-suite-runs`, below). Before that, 2026-11-28: `moment_inject = 2` and its AMReX backend (§10, §10.1). Before that, 2026-11-21: second-order moment transport `moment_order = 2` (`docs/rt_moments.md` §9). Before that, 2026-11-20: the M1/OTVET check against Gnedin 2025 (constant-opacity transfer function, `docs/rt_moments.md` §7). Before that, 2026-11-15: the near-vacuum blowups of the refined late-end 512³ pair and their safeguards (`sf_max_fraction`, `floor_rho_reset`, `T_max` on the AMReX levels with a refusal below z = 4, the runaway-substep stop, the `RADRAY_HYDRO_SCAN` diagnostic), the moment levels' `PhysCtx` fix and the `add_stars` hand-off (branch `moment-amr-physctx`, below). Before that, 2026-11-10: `moment_inject = 1` the default (user decision); the rays of the moment-RT comparison (`docs/rt_moments.md` §4) rerun with the frame rotation `ray_rotate = 3`, the numbers refreshed for B17, P11 and the new injection default, and why the moment fronts run ahead early (branch `claude/trusting-feynman-2w7i8q`, below). Before that, 2026-11-09: repository cleanup (reading guides at the top of the RT sources, comments in the under-documented files, `docs/REVIEW_GUIDE.md`, the CMake configure without FFTW fixed, the stray klone build logs untracked; branch `claude/kind-cerf-9y6xp2`, below). Before that, 2026-11-08: `otvet_background = ga01`, the isotropic background of Gnedin & Abel 2001 as a second moment field, implemented and validated at 256³: thin OTVET bit for bit before overlap, then it removes thin OTVET's P_Γ excess, but only by z ≈ 4.9, about 1 in z later than the split and the cone (`docs/otvet_background.md` §9, branch `otvet-background`, below). Before that, 2026-11-07: the design and the implementation. Before that, 2026-11-06: why the closures do not change the mean Γ_HI after overlap: the photon sink by density of the 512³ suite, the single-absorber test (M1 2×, the cone 1.4× the rays' recombinations in a resolved absorber) and the 256³ P11 on/off set (P11 a 10–25 % effect on the IGM for every method, the closure difference 2–3 %) (`docs/absorbers_closures.md`, branch `absorbers-wu21`, PRs #27 and #29, below). Also 2026-11-06: the τ_eff distribution over 50 Mpc/h in every run (against z, λ_mfp, raw and normalised to the mean flux) and 21cmFAST's excursion set against the RT methods, the paper's Figures 7 and 8 (`docs/taueff_21cmfast.md`, branch `taueff-21cmfast`, PR #28, below). Before that, 2026-11-02: the user's decisions on `pm_level_subcycle` (4 FFTs, no corrector until Z1) and the corrector diagnostic. Also 2026-10-31: the AMReX RT across levels rank-independent through a regrid that rechops a refined level (branch `claude/elegant-volta-wekhho`, on `stage-g-subcycle`, below). 2026-10-31: Stage G follow-up, the refined levels' gravity on their own timescale, `pm_level_subcycle` (branch `stage-g-subcycle`, `docs/stage_g.md` §6, below); the user's decision of rectangular zoom levels (`docs/PLAN.md`). Before that, 2026-10-29: the AMReX RT's checkpoints with a partial refined region made rank-independent and its restarts through an RT step bit-identical (the refined levels' ray order, `dr`, the uninitialised `TF`; checkpoint version 9; branch `claude/modest-mendel-8k29sb`, below); the user's zoom decisions (about 10 rays per fine cell; fine-level gravity on its own timescale, `docs/PLAN.md`). Also 2026-10-29: linear growth of DM and gas from MUSIC ICs against CAMB, and `recfast_table` (branch `music-linear-growth`, below). Also 2026-10-28: `photon_consume_dense` (P11) part of `legacy_physics = 0` (branch `photon-consume-legacy`, below). Also 2026-10-28: the plane-parallel turn-on step, `plane_turnon_cfl` (branch `plane-turnon-step`, below). Also 2026-10-29: rank 0 without the full grid copy under `amrex_state = 1` (branch `rank0-no-mirror`, below). Before that, 2026-10-29: the plane-parallel problems' floor 0.1 K (below); the preheating floor `T_min`/`z_floor` extended to the hydro (below); `photon_consume_dense = 1` confirmed for the plane-parallel problems; PR #9 merged; the runtime cosmology, z_init and the preheating floor (PR #8, branch `claude/vibrant-albattani-8xnpwa`, below) merged with `main`. Before that, 2026-10-27: the unsplit hydro's over-cooling of the cold IGM found and fixed behind `dual_e_self` (U7, branch `claude/beautiful-dirac-8omh78`, below); the plane-parallel RT-domain mode (rays and the sweep transport), its tests, the T4 step caps and the C1 ladder scripts (branch `claude/eager-sagan-h6a0tu`, below). Before that, 2026-10-26: `thermal_init = recfast` and `thermal_floor` (below); the thermal history before heating checked against RECFAST (T1, below); X-ray preheating behind `xray_heating` (branch `xray-preheating`, below); `gammaHI_avg` for the moment RT on `rt_backend = amrex` (branch `gamma-avg-amrex`, below); the Fortran split for a public repository (below). Before that, 2026-10-22/24: Stage G, the level Poisson solve on the hierarchy, `pm_level_solve` (branch `claude/modest-mendel-8k29sb`, `docs/stage_g.md`, below; the klone profile 2026-10-24). Before that, 2026-10-23: zoom ICs from MUSIC, thread D (branch `zoom-ics`, below); MUSIC installed on klone (below). Before that, 2026-10-22: the uniform 512³ suite of every RT method run and reported (`docs/rt_suite_512.md`; the Sheth–Tormen sources, f6 = 0.11, the continuous ĉ schedule `c_reduced_schedule_interp`; branch `rt-suite-512`, below). Before that, 2026-10-22: the refined 512³ run against its control (branch `amr512-analysis`, below); the zoom-in turbulence plan and a PR audit (below). Before that, 2026-10-18: the substep-averaged Γ_HI (`gammaHI_avg`), the launch script of the uniform 512³ suite (`tools/hyak/rt_suite512.sh`) and the suite's decisions; before that the assessment and plan for the unified RT-methods suite (`docs/PLAN.md`, "Unified RT-methods suite", with the thread prompts; branch `claude/sleepy-feynman-dx6ic2`, below). Before that, 2026-10-17: ĉ by ionisation state, `c_reduced_schedule` (branch `c-schedule`, below); a falling escape fraction (branch `fesc-evolution`, PR #45, below). Before that, 2026-10-14 (evening): Stage F3, the 8 sources of `uniform_8src` with one and two refined levels, three fixes of the RT across levels (branch `stage-f3-8src`, below). Before that, 2026-10-15: Stage F3, the RT across refinement levels (branch `stage-f3`, below). Before that, 2026-10-14: Stage F decisions, B17 under `legacy_physics = 0`, Stage F1 (the gas hierarchy) and F2 (refined hydro validated, `cool_suppress_overdensity`, the star-formation sink), `srun --mpi=pmix` (branch `stage-f-decisions`, PR #40, below). Also 2026-10-13: Stage E2 on klone, the PM backend validated and scaled (PR #38, below). Before that, 2026-10-13: Stage E4, load balancing (`amrex_balance = 1`) and production runs on the backend (`make_production.py --backend amrex`, `reion_production.slurm` over several nodes), 512³ on 5 nodes, the SIGTERM backtraces (branch `stage-e-balance`, PR #37, below); Stage E3, the state on the levels, `amrex_state = 1` (PR #34 merged, `docs/stage_e_state.md`, below): 512³ runs on one node, bitwise identical to the 2-node host-state run; PR #32 (Stage E1 + the klone runs) and PR #33 (Stage E2) merged into `main`. Also 2026-10-13: OTVET closures merged (PR #35); faster OTVET tensor (branch `otvet-fft-speed`); OTVET closures implemented behind flags (`otvet_closure`, `otvet_split`) and validated at 256³ and 512³: the split and the cone remove OTVET's after-overlap P_Γ excess, and the cone also matches the rays' overlap era best; 512³ runs done (branch `otvet-closure`, PR #35, below, `docs/otvet_closure.md`). Also 2026-10-13: Stage E3, the state on the levels, `amrex_state = 1` (branch `stage-e-state`, `docs/stage_e_state.md`, below): 512³ runs on one node; PR #32 (Stage E1 + the klone runs) and PR #33 (Stage E2) merged into `main`. Before that, 2026-10-12 (evening): Stage E2, the PM gravity on AMReX behind `pm_backend = amrex` (branch `stage-e-pm`, below, `docs/stage_e_pm.md`); Stage E prerequisites on klone, the AMReX backend built, tested (81/81) and timed at 256³ and 512³ on 1–4 nodes, and the multi-node hydro slowdown found to be the UCX transport (`UCX_RNDV_THRESH=8m UCX_ZCOPY_THRESH=inf` in `env.sh`, also 10–15 % off the RT), box size 32³ (branch `claude/clever-fermi-aa4km4`, `docs/stage_d.md` §4.4, `docs/stage_e_hydro.md` §4.1/§5, below); Stage E1, the unsplit hydro on AMReX, `hydro_backend = amrex`, bitwise identical to the serial step (`docs/stage_e_hydro.md`); M1's neutral source cells, `moment_inject` (branch `m1-clumps`, below); what's next (Stage E, MPI, then AMR), the production default back to case B, the Hyak module-load fix (branch `claude/clever-fermi-aa4km4`, below); `pm_refine` (PM mesh finer than the gas grid), FoF cadence option and the Sheth–Tormen abundance matching (branch `pm-refine`, below); the nightly workflow fixed (branch `claude/new-session-knktw3`, below). Also 2026-10-12: rays vs M1 vs OTVET at 40 Mpc/h, 512³ with case A + recombination radiation, and the Γ_HI comparison (branch `rt-methods-512`, `docs/rt_methods_512.md`). Also 2026-10-12: the stored RT references that differ on klone are skipped there (label `platform_ref`); OTVET kept as implemented. Also 2026-10-12: rays crossing k cells per substep, `rt_cells_per_substep` with `photon_conserve` (B17) and `ray_deposit = exposure` (branch `rt-multicell`, PR #27, `docs/rt_multicell.md`, merged into `main`). Before that, 2026-10-11: production runs use `hydro_scheme = unsplit` and `redshift_per_distance = 1` (user decisions, now the `make_production.py` defaults); Stage D, the ray-tracing RT on AMReX (branch `stage-d-amrex`, PR #24, `docs/stage_d.md`, merged into `main`); the 256³ production run (branch `production-256`, PR #23, below) and slab-only movie frames `movie_slab`, the movie-reader speed fix and `POST=sbatch` (branch `movie-slab`, merged into `main`). Before that, 2026-10-10: `redshift_per_distance` (branch `redshift-per-distance`, merged); IGM diagnostics (branch `igm-diagnostics`, merged); recombination radiation with the moment RT and helium lines (branch `recomb-moments`, merged into `main`); status assessment and the Hyak production and Stage D prompts ("Threads to launch"); B16 fix `ray_rotate` merged into `main` (branch `claude/exciting-clarke-zn62ih`; production uses `ray_rotate = 3`). The same day: the framework-spike Hyak CPU and GPU benchmarks (PR #19, branch `spike-hyak-bench`: AMReX approved, no ACCESS proposal for now), case A recombination and recombination radiation (branch `recomb-radiation`), and moment RT (M1, OTVET) with its 256³ klone comparison (branch `claude/elegant-bell-rqd3l1`). Before that, 2026-10-09: the survey (PR #16), `hyak-setup` (PR #17), `movies` (PR #12) and `production-run` (PR #7).*
 
 ## Index by topic (the sections below, newest first within a topic)
 
 The sections are in the order they were written. By topic:
 
-- **RT methods and closures (the paper):** τ_eff and 21cmFAST (2026-11-06, `taueff-21cmfast`, PR #28); the photon sink by density, the single absorber, P11 on/off (2026-11-06, `absorbers-wu21`, PR #29); the uniform 512³ suite (2026-10-22, `rt-suite-512`); `gammaHI_avg` and the suite's launch script (2026-10-18); the unified suite assessed (2026-10-17); the reduced speed of light by ionisation state (2026-10-17, `c-schedule`); a falling escape fraction (2026-10-17, `fesc-evolution`); a better Eddington tensor for OTVET (2026-10-13, `otvet-closure`, PR #35); the moment RT on AMReX (2026-10-14, `moments-amrex`); M1's neutral source cells (2026-10-12, `m1-clumps`); rays, M1 and OTVET at 40 Mpc/h (2026-10-12, `rt-methods-512`); rays crossing k cells per substep (2026-10-12, `rt-multicell`, PR #27); recombination radiation with the moments and helium lines, case A recombination (2026-10-10, `recomb-moments`, `recomb-radiation`); the moment RT itself (2026-10-10, `claude/elegant-bell-rqd3l1`); `gammaHI_avg` for the moments on `rt_backend = amrex` (2026-10-26). OTVET with the isotropic background of Gnedin & Abel 2001, `otvet_background = ga01` (2026-11-08, `otvet-background`, PR #32); the moment RT on the refined levels (2026-11-06/07, `moment-amr`, PR #31, merged 2026-11-09).
+- **RT methods and closures (the paper):** the late-end suite with `moment_inject = 2` on klone (2026-11-29, `inject2-suite-runs`); τ_eff and 21cmFAST (2026-11-06, `taueff-21cmfast`, PR #28); the photon sink by density, the single absorber, P11 on/off (2026-11-06, `absorbers-wu21`, PR #29); the uniform 512³ suite (2026-10-22, `rt-suite-512`); `gammaHI_avg` and the suite's launch script (2026-10-18); the unified suite assessed (2026-10-17); the reduced speed of light by ionisation state (2026-10-17, `c-schedule`); a falling escape fraction (2026-10-17, `fesc-evolution`); a better Eddington tensor for OTVET (2026-10-13, `otvet-closure`, PR #35); the moment RT on AMReX (2026-10-14, `moments-amrex`); M1's neutral source cells (2026-10-12, `m1-clumps`); rays, M1 and OTVET at 40 Mpc/h (2026-10-12, `rt-methods-512`); rays crossing k cells per substep (2026-10-12, `rt-multicell`, PR #27); recombination radiation with the moments and helium lines, case A recombination (2026-10-10, `recomb-moments`, `recomb-radiation`); the moment RT itself (2026-10-10, `claude/elegant-bell-rqd3l1`); `gammaHI_avg` for the moments on `rt_backend = amrex` (2026-10-26). OTVET with the isotropic background of Gnedin & Abel 2001, `otvet_background = ga01` (2026-11-08, `otvet-background`, PR #32); the moment RT on the refined levels (2026-11-06/07, `moment-amr`, PR #31, merged 2026-11-09).
 - **AMReX backends and AMR (Stages D to G):** the refined late-end pair's near-vacuum blowups and safeguards (2026-11-15, `moment-amr-physctx`); the RT levels through a rechopping regrid (2026-10-31); the refined levels' gravity on their own timescale (2026-10-31, `stage-g-subcycle`); rank 0 without the full grid copy (2026-10-29); the AMReX RT's checkpoints with a partial refined region (2026-10-29); Stage G, the level Poisson solve (2026-10-22); two refined levels rank-independent (2026-10-22); `fesc512_b2.5_amr` against its control (2026-10-22); rays at the refinement boundaries (2026-10-21); refined-run crash fix, `fields_levels` (2026-10-16); Stage F3 with 8 sources (2026-10-14) and Stage F3 (2026-10-15); Stage F decisions, F1 and F2 (2026-10-14, PR #40); Stage E2 on klone (2026-10-13, PR #38); Stage E4, load balancing (2026-10-13, PR #37); Stage E3, the state on the levels (2026-10-13, PR #34); Stage E2, the PM gravity on AMReX (2026-10-12); Stage E prerequisites and Stage E1, the unsplit hydro on AMReX (2026-10-12); Stage D, the ray-tracing RT on AMReX (2026-10-11, PR #24); the framework spike (Stage C, PR #11).
 - **Hydro and thermal physics:** the unsplit hydro's over-cooled cells, `dual_e_self` (2026-10-27); the preheating floor `T_min`/`z_floor` in the hydro (2026-10-29, PR #12); `thermal_init = recfast`, `thermal_floor`, the thermal history before heating, X-ray preheating (2026-10-26, `xray-preheating`); `land_outputs = 1` (2026-10-30, PR #19); dense gas consumes photons, P11 (2026-10-28, `photon-consume-legacy`).
 - **Plane-parallel RT-domain mode (the C1 ladder):** the turn-on step (2026-10-28, `plane-turnon-step`); the problems' floor 0.1 K (2026-10-29); the mode itself, rays and the sweep transport (2026-10-26, `claude/eager-sagan-h6a0tu`). the sweep's packets rescaled when dt_rt changes (2026-11-05, `claude/plane-packet-rescale`, PR #26, merged 2026-11-09); the C1 ladder from C26's ICs (`claude/wizardly-allen-b2oci5`, PR #18, merged 2026-11-09).
@@ -82,8 +82,9 @@ The user asked whether our Γ-fluctuation trends contradict arXiv:2504.10571
   - The exact linear solution of the discrete first-order scheme
     (`tools/analysis/moment_transfer_exact.py`, §7.1): the code matches it
     to 3 % in every bin at 32³–256³.
-  - Still running: OTVET with `moment_order = 2` at 256³ (one row of the
-    §8.2 tables).
+  - OTVET with `moment_order = 2` at 256³ ended 2026-11-24 and is in the
+    §8.2 tables: second order does not reduce OTVET's excess over the rays
+    either (§8.3).
 - Paper (`astromcquinn/RT_closure`, `main`): the Gnedin 2025 comparison,
   M1's numerical high-k power and the convergence caveat are in.
 - Open: a T_ΓL(k) figure of the 512³ runs against their own source field
@@ -3767,6 +3768,275 @@ Decided 2026-10-11/12 (`docs/PLAN.md`): `hydro_scheme = unsplit` and
 `redshift_per_distance = 1` for production; M1/OTVET for comparison only,
 with our explicit OTVET kept as it is; the stored RT references that
 differ on klone are skipped there (label `platform_ref`).
+
+## Done 2026-11-28: the sources' first cell of travel in the moment RT, `moment_inject = 2` (branch `claude/great-hypatia-stoo2m`)
+
+The user's decision after the question why the injection order matters for
+the moments and not for the rays: treat the first cell analytically.
+`docs/rt_moments.md` §10. (This section is here, not at the top, to stay
+clear of PR #44's edits of the top of this file.)
+
+- **New mode, default unchanged:** `moment_inject = 2` injects a
+  substep's source photons spread over their first cell of travel, as the
+  rays deposit theirs: 0.6107 in the source cell, the rest in its 26
+  neighbours with an outward flux (`mk::first_cell_weights`,
+  `mk::inject_first_cell`). Serial solver only at first; on
+  `rt_backend = amrex` since the same evening (the section above).
+- **Byte-identical to `main`** with the key at 0 or 1.
+- **Measured against the rays** (`rt_driver`, 32³): Γ in the source cells
+  1.00–1.16 of the rays' (1.5–1.8 with `moment_inject = 1`, 0.01–0.2 with
+  0); the white floor of §7 at the grid scale 1.1–1.2 times the exact
+  solution instead of 1.8; the global ionization that of `moment_inject =
+  1` to 1 %.
+- **Not fixed by it:** the cells just beyond (M1 0.7 of the rays' Γ in the
+  edge neighbours, OTVET 1.2–1.4 times out to r ≈ 2.5), and a front 3–8 %
+  ahead of the rays' while under 10 cells.
+- **Tried and dropped:** moving what the absorption leaves to the sphere
+  r = 1, and holding it one substep to spread it over the second cell
+  (table in §10).
+- **Next (klone):** the 256³ convergence pair (rays f = 120 against M1 and
+  OTVET with `moment_inject = 2`) for P_Γ, then the suite if it helps.
+
+## Done 2026-11-28 (evening): `moment_inject = 2` on `rt_backend = amrex` (branch `claude/great-hypatia-stoo2m`, restarted from `main` after PR #46)
+
+Asked by the user: the klone runs use the AMReX backend, which refused
+the mode. `docs/rt_moments.md` §10.1.
+
+- **Slabs (`amrex_max_level = 0`): bitwise identical to the serial
+  solver**, fields, statistics and `ray.log`, for any rank count, slab
+  thickness and thread count. A rank adds only the shares of its own
+  cells, going through its own sources and the other ranks' sources next
+  to a box boundary in ascending cell index, so every cell takes its
+  shares in the serial order. The boundary sources are gathered once per
+  hydro step; nothing is exchanged per substep.
+- **One change of the serial solver:** the injected total of
+  `moment_inject = 2` is summed by the z plane of the receiving cell, then
+  over the planes (a sum that a split over ranks can reproduce). The
+  fields are unchanged bit for bit (the uniform-test tool reproduces this
+  morning's output); the logged `injected` can differ from PR #46's in the
+  last digits. Modes 0 and 1 are untouched.
+- **Refined levels (`amrex_max_level > 0`):** each level injects its
+  sources over its own cells; a share whose cell the level does not
+  evolve (outside its grids, or under a finer level) stays in the source
+  cell. Photons conserved exactly, rank-count independent. This is a
+  choice, not the only possible one: handing those shares to the coarser
+  or finer level would be closer to the uniform-grid scheme and is not
+  done.
+- **Tests** (run in a cloud container with AMReX 26.10 and OpenMPI; CI has
+  no AMReX, so none of the `amrex_*` tests run there):
+  - new `amrex_moment_{m1inj2,otvetinj2,m1recombinj2}_lognormal_16src_*`
+    (14 configurations against the serial run): pass, bitwise;
+  - by hand, 1477 sources in 32³ with columns of adjacent sources through
+    every slab boundary, M1 and OTVET, 1–4 ranks, slabs of 2–16 planes:
+    bitwise;
+  - new `amrex_moment_amr_ranks_inject2` (9 sources at the faces and a
+    corner of the refined box, `tests/problems_full/edge_sources`; 1, 2, 3
+    ranks, checkpoints included): identical; the same by hand with two
+    levels: identical; the photons added equal `injected` every substep;
+  - the existing `amrex_moments` slab tests (`moment_inject` 0 and 1):
+    88 of 88 pass;
+  - the plain build: `test_moments` (extended: the per-plane sums, the kept
+    share), the fast suite: 185 of 185 pass.
+- **Not run here:** the stock `amrex_moment_amr_ranks_smoke*` and restart
+  tests (over an hour each in this container, and one source), the GPU
+  build, anything on klone. The first klone build should run
+  `ctest -L amrex_moments`.
+- **Still serial only:** `otvet_background = ga01` and `moment_order = 2`.
+  So `reion512late_otvet_ga01_fc` cannot run on the AMReX backend whatever
+  the injection; `reion512late_m1_fc` can.
+
+## Done 2026-11-29: the late-end suite's M1 and OTVET with `moment_inject = 2` on klone (branch `inject2-suite-runs`, off 6906bc5)
+
+Asked by the user, to decide whether `moment_inject = 2` becomes the
+default of the paper's moment runs. `docs/rt_moments.md` §10.3 has the
+tables and two figures.
+
+- **Runs** (all finished): `reion512late_m1_fc` (12:16 h) and
+  `reion512late_otvet_ga01_fc` (13:03 h), the suite's parameters with only
+  `moment_inject = 2` (and `Luv` among the fields); 256³ siblings
+  `rtconv_N256_rays_{m1,otvet}_inj2`. Both originals had run on the
+  **serial solver** (one rank, 192 threads), M1 included, so the new runs
+  do too; there is no AMReX production run here. The injection costs
+  about 30 % more wall time (the serial loop over the sources).
+- **Checks on klone before the runs:** fast suite 183 of 183;
+  `ctest -L amrex_moments` 128 of 128, all the `inject2` tests among them;
+  30 steps of each original reproduced bit for bit with the new
+  executable; a 256³ full-loop pair with a real halo source list (M1,
+  `moment_inject = 2`, 38 steps, serial RT against `rt_backend = amrex`
+  slabs on 4 ranks) byte-identical in 161 of 162 files (`timing.txt`).
+- **Open defect, found on the way, not fixed:** with `amrex_state = 0` on
+  more than one MPI rank and a moving `c_reduced_schedule`,
+  `update_sched_x` (`apps/radhydro.cpp`) does not broadcast the schedule's
+  x_HII,V, so ranks ≥ 1 keep the first ĉ and the run drifts (1.8 % in
+  x_HII,V after four steps at 256³). The pair check's reference therefore
+  ran on one rank. Production runs (one rank, or state on the levels) are
+  not affected. Proposed fix: broadcast whenever there is more than one
+  rank, with a pair test that has the schedule.
+- **What `moment_inject = 2` does** (512³; 256³ agrees):
+  - the source cell itself is right: Γ over the rays' around the 2000
+    brightest sources 1.67 → 1.02 (M1), 1.72 → 1.06 (OTVET), the face
+    neighbours 0.34 → 0.86 and 0.56 → 1.04;
+  - the grid-scale excess of P_Γ falls from 2.6–4.9 to 1.2–2.1 times the
+    rays' at the Nyquist wavenumber;
+  - the history moves by under 0.02 in z, towards the rays;
+  - median Γ of the ionised gas, λ_mfp, the Γ PDF's tails and the τ_eff
+    width change by a few per cent.
+- **The user's four criteria:** history shift under 0.05 in z: yes for
+  both. Γ in the source cells within 10 %: only partly (sums 7–13 % low
+  for M1, within 7 % for OTVET before overlap; the 512³ medians 11–17 %
+  low at z ≥ 5.7, because faint source cells show the surrounding field,
+  which both closures have low). P_Γ at k of a few h/Mpc closer with r no
+  lower: yes for OTVET, no for M1 (k = 5–8 goes from just above to just
+  below the rays). Source cells no more neutral than with
+  `moment_inject = 1`: no for both (about 40 % higher in the mean until
+  overlap).
+- **Tools:** `tools/analysis/moment_inject_src_cells.py`,
+  `moment_inject_plots.py`; `rt_convergence_cmp.py` knows the
+  `_m1_inj2`, `_otvet_inj0`, `_otvet_inj2` runs and has `--ref256-f120`.
+- **Not done:** the refined pair (the user's instruction); the fix of the
+  schedule broadcast; the default is unchanged (`moment_inject = 1`): the
+  decision is the user's.
+- **Decided by the user afterwards (2026-11-29, `docs/PLAN.md`):** the
+  paper's fixed-mesh moment runs use `moment_inject = 2`; the screen and
+  the no-blend cone are rerun with it (`reion512late_otvet_screen_fc`,
+  `reion512late_otvet_conenb_fc`, jobs 43617921 and 43617923, about 13 h
+  each); the refined pair keeps `moment_inject = 1`. Before the launch:
+  `rt_driver` on `lognormal_16src` with the screen and the cone, Γ in the
+  brightest cells over the rays' 1.60 → 1.06–1.07, as with the thin
+  tensor. The code's default is unchanged.
+
+## 2026-11-23: assessment of the open PRs, the branches, the runs on klone and the next runs (branch `claude/great-hypatia-stoo2m`)
+
+Asked by the user. No source changed outside the merged PRs. klone was
+not reachable from this session: the run lists are from the documents, so check the sizes with
+`du -sh $RUNS/* | sort -h` before deleting anything. The assessment of
+the paper draft (private repository `astromcquinn/RT_closure`) went to the
+user and is not recorded here.
+
+* **Corrections (2026-11-24), from the klone follow-up (PR #44,
+  `assess-followup`, which has the real sizes and the logs):**
+  - The `_z570` reruns are four, not five (184 GB, of which about 170 GB
+    can go).
+  - The earlier suite `reion512_rays*` is 32 GB in all: its checkpoints
+    and most of its fields were already gone.
+  - `rtconv_N512_*` do not set `land_outputs`: they end after the step
+    that passes z = 5. They did end normally. Their x_V at z = 5 is
+    0.826, 0.863, 0.823; the 0.84, 0.87, 0.84 below are x_M.
+  - The deletion candidates on `/gscratch/astro` add up to about 1.7 TB,
+    with 1.7 TB free on 2026-11-23. Nothing has been deleted.
+* **The four open PRs, merged on the user's instruction the same day:**
+  - **#41** (`rt-convergence-runs`) by its own klone session (81d35f9),
+    **#37** (`output-write-check`, bdb5600) and **#39**
+    (`cone-blend-test`, 0af766f) from this session. Every new run should
+    use a binary with #37 while `/gscratch/astro` is 96–99 % full (the
+    truncated outputs of 2026-11-11).
+  - **#40** (`moment-order2`): its base was `claude/dreamy-ride-nchi0z`,
+    not `main`. Retargeted to `main`, and `main` merged into its branch
+    (452f4c7). The one conflict was in `docs/rt_moments.md`, where both
+    sides appended: §8.1–8.5 kept, then §9. Merged when its CI passed
+    (833c16f).
+  - **Checked:** `main` with the four PRs (and
+    `gamma_profile.py`'s branch) builds and passes the fast suite in a
+    cloud container, 181 of 181 (4 skipped for optional Python tools).
+  - **Left open by #39:** its verdict keeps `otvet_cone_blend = 4` as the
+    default, but the paper's figures use the cone without the blend since
+    2026-11-20 (`reion512late_otvet_conenb`). Decide: change the default,
+    or state the key wherever the cone is described.
+  - **Left open by #40:** why the second order does not lower M1's excess
+    in the reionization runs (§8.3; run B2 below).
+* **Branches:** `claude/beautiful-archimedes-kcgsvx` (`gamma_profile.py`
+  and its test, no PR, merges cleanly) needs a PR. `moment-amr-physctx` is
+  merged and can be deleted, and so can `claude/dreamy-ride-nchi0z` now
+  that #40 no longer has it as its base.
+* **Missing from these documents:** the late-end suite `reion512late*`
+  (the paper's suite since 2026-11-12: f6 = 0.10, P11, no SN heating,
+  OTVET with `otvet_background = ga01`), its `_z570` reruns,
+  `$RUNS/paper_view` and the no-blend cone run are described only in the
+  paper repository's `figures/README.md`. `docs/PLAN.md` has no decision
+  after 2026-11-10.
+* **Runs that can go** (candidates; the paper's choices decide some):
+  1. **The `_z570` reruns** (five, 46 GB each): bit-for-bit copies of
+     their originals through step 85. `$RUNS/paper_view` reads only
+     `run/step_0084` and `Gas/u_gas.z=05.69*` from them; the rest can go.
+  2. **The earlier suite `reion512_rays*`** (f6 = 0.11; 1.40 TB with one
+     checkpoint each on 2026-11-05, ≈ 0.75 TB without): the checkpoints
+     now (they are at z = 5). The fields once the photon sink by density
+     (`docs/absorbers_closures.md` §3) and the Γ cap test are redone on
+     the late-end suite; the paper's earlier-suite tables are extracted.
+  3. **October's 256³ sets:** `otvcl256{,_m1,_otvet*}` (fields deleted
+     2026-11-11; the tensor dumps are superseded by `otvcl256r`'s, which
+     have P11), `otvcl256B*` and `otvcl256_otvet_{ga01,now}` (results in
+     `docs/otvet_background.md` §9), `abs256_*` (results in
+     `docs/absorbers_closures.md` §6).
+  4. **Superseded late-end runs:** `reion512late_amr` (stopped at
+     z = 6.07; `_amr_r2` replaces it). The fields of
+     `reion512late_otvet_cone` (the blended cone; its comparison with the
+     no-blend cone is in `reion512late_figures/conenb/`) and of
+     `reion512late_otvet` (equal to the `ga01` run to 10⁻⁵ in x_HII),
+     once the paper's choice of cone and of OTVET is final.
+  5. **The convergence set:** the checkpoints of `rtconv_N128*` and
+     `rtconv_N256*`; the f = 8 run and the 128³ f = 15 run once the tables
+     are final. Keep the `rtconv_N512*` checkpoints (C1 below) and the ICs
+     (`rtconv_ics_N*`, `rt512cal256/ics`).
+  6. **October's development runs**, each reported with its numbers here
+     and reproducible in a few node-hours: `reion128*`, `reion256*`,
+     `fesc256_b*`, `rt512cal256_f*` (not its `ics`), `rtm128_test*`,
+     `multicell128*`, `m1_clumps`, `recomb_*`, `rr_onspot_test`, `hmf*`,
+     `reion512_40mpc_f0.23`, `iotest_20261028`, `pm_*`, `hydro256`,
+     `hydro_conv`.
+  7. **To decide:** `reion1024_otvet_cone` (not used in the paper, user
+     2026-11-05; it has no ray twin); `fesc512_b2.5*` (the refined pair
+     before P11: keep the refined rays' fields until the late-end refined
+     pair is analysed); what the failed attempt of 2026-11-20 left under
+     `/gscratch/scrubbed`.
+  - **Keep:** `reion512late{,_caseA,_m1,_otvet_ga01,_otvet_split,_otvet_screen,_otvet_conenb}`,
+    `reion512late_amr_r2`, `reion512late_amr_m1`, `paper_view`,
+    `reion512late_figures`, `reion512late_igm`, `rt_closure_paper`,
+    `otvcl256r*` with `cone_blend_256`, `rtconv_post`.
+* **Runs to make**, cheapest first:
+  - **A. Analysis of existing outputs:**
+    1. the mask / cap test of the Γ excess at k ≈ 5 h/Mpc on the late-end
+       suite (`gamma_masked.py` of `$RUNS/cone_blend_256`);
+    2. `gamma_profile.py` on the late-end suite (the proximity zones);
+    3. the photon sink by density (`docs/absorbers_closures.md` §3) on the
+       late-end suite and on `rtconv_N512*`, which is the 39 kpc/h test
+       that §4 (b) there left unrun;
+    4. Γ and λ_mfp of the refined pair (`reion512late_amr_r2`,
+       `reion512late_amr_m1`) against their uniform twins, and the empty
+       "cone, refined" column of `docs/moment_amr.md` §6;
+    5. ~~the box size from existing runs~~ dropped (user, 2026-11-23: no
+       box-size test, the paper is a relative comparison of methods);
+    6. T_ΓL(k) of the 512³ runs against their own source field.
+  - **B. Small runs** (a few node-hours each):
+    1. the cone (`otvet_cone_blend = 0`) and the screen in the
+       convergence configuration at 128³ and 256³ against the f = 120
+       rays, then at 512³: the cone's parameters are fixed in cells and it
+       has no resolution test;
+    2. M1 with `moment_order = 2` and `moment_inject = 0` at 128³, to
+       separate the injection floor from the scheme in §8.3;
+    3. OTVET with `moment_inject = 0` at 256³ (no such reionization run
+       exists in the late-end configuration);
+    4. `nside_merge = 4` for the rays (needs a parameter key).
+  - **C. Larger runs:**
+    1. `rtconv_N512_{rays,rays_m1,rays_otvet}` continued past overlap from
+       their checkpoints (they stop at x_V = 0.84–0.87 at z = 5), for the
+       third after-overlap point of M1's large-scale deficit;
+    2. ~~a box-size test at 80 Mpc/h~~ dropped (user, 2026-11-23, as A5).
+  - **Asked for by the user (2026-11-23): A and B.** They need klone,
+    which a cloud session cannot reach, so they are a thread prompt in
+    `docs/PLAN.md` ("Assessment follow-up", 2026-11-23). A4 is already
+    under way in the klone session "Reionization rerun for closure
+    paper".
+* **Why `rtconv_N512_{rays,rays_m1,rays_otvet}` stop before overlap**
+  (user question; from the documents, to be confirmed from the logs by
+  the klone thread): nothing failed. `rt_convergence.sh` gives every run
+  the suite's outputs, `zdata1 = 15 … 5`, and `land_outputs = 1` ends a
+  run on its last output, z = 5. At 512³ in 20 Mpc/h reionization is
+  later (x_V = 0.84, 0.87, 0.84 at z = 5; `docs/rt_moments.md` §8.2),
+  while the 128³ and 256³ runs overlap between z = 5.4 and 5.0: f6 = 0.10
+  was tuned at the 256³ cell size, and the finer gas grid has more dense,
+  absorbing gas. A continuation needs outputs below z = 5 and the runs'
+  last checkpoints.
 
 ## Next
 
