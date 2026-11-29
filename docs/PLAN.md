@@ -2186,10 +2186,28 @@ Thread prompt of 2026-11-23:
   first-cell injection and this second-order work; "let's keep the
   default as inject=1 for AMReX". The code has one default for every
   backend and it is unchanged, `moment_inject = 1`; `moment_inject = 2` is
-  opt-in. (The klone thread, branch `inject2-suite-runs`, records the
-  same day that the paper's fixed-mesh moment runs use
-  `moment_inject = 2`, that the refined run keeps 1, and that the code's
-  default for fixed-mesh runs is not decided.) The paper's appendix is being edited on
+  opt-in. (The next section has the same day's decisions on the runs: the
+  paper's fixed-mesh moment runs use `moment_inject = 2`, the refined
+  run keeps 1.) The paper's appendix is being edited on
   another branch of `RT_closure` by the user, so the figure and tables of
   this work stay on that repository's `claude/great-hypatia-stoo2m` branch
   and its text is not touched from here.
+
+## The paper's fixed-mesh moment runs use `moment_inject = 2` (2026-11-29)
+
+* **User decision**, after the comparison of `docs/rt_moments.md` §10.3:
+  "let's switch to inject 2 and run cone and screen on the fixed mesh."
+  The late-end 512³ suite's moment runs of the paper are the
+  `moment_inject = 2` ones: `reion512late_m1_fc`,
+  `reion512late_otvet_ga01_fc` (done) and, launched the same day,
+  `reion512late_otvet_screen_fc` and `reion512late_otvet_conenb_fc` (the
+  no-blend cone, the paper's cone).
+* **User decision:** "for the amr run, let's keep inject 1." The refined
+  rays + M1 pair is not rerun.
+* **Not decided:** the code's default (`moment_inject = 1` still); the
+  split run (not drawn in the paper's figures; its data rows and the
+  statement that it follows OTVET are from the `moment_inject = 1` runs).
+* **The convergence appendix** needs no production run: the uniform mean
+  free path test with `moment_inject = 2` at 32³–256³ (run on klone,
+  `runs/inj2_suite/unif`), and the ionization-front and shadow tests
+  redone with it.
