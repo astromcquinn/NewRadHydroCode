@@ -2171,3 +2171,15 @@ Thread prompt of 2026-11-23:
   level does not evolve stays in the source cell. Handing it to the
   neighbouring level instead is possible and not done; say so if the
   refined runs should have it.
+
+## Second order with the first-cell injection (2026-11-29)
+
+* **User request:** the second-order transport with the first-cell
+  injection on the fixed grid, to include the uniform mean free path test
+  in the constant mean free path section of the paper's appendix.
+* Done at 32³–128³ (`docs/rt_moments.md` §10.2). The comparison figure
+  pairs each second-order run with the first-order run at the same
+  resolution (user request); the limiter-off linear curves are to be left
+  out of the final figure (agreed "eventually").
+* **Open for the user:** 256³ needs klone.
+
