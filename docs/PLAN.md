@@ -2172,6 +2172,27 @@ Thread prompt of 2026-11-23:
   neighbouring level instead is possible and not done; say so if the
   refined runs should have it.
 
+## Second order with the first-cell injection (2026-11-29)
+
+* **User request:** the second-order transport with the first-cell
+  injection on the fixed grid, to include the uniform mean free path test
+  in the constant mean free path section of the paper's appendix.
+* Done at 32³–128³ (`docs/rt_moments.md` §10.2). The comparison figure
+  pairs each second-order run with the first-order run at the same
+  resolution (user request); the limiter-off linear curves are to be left
+  out of the final figure (agreed "eventually").
+* **Open for the user:** 256³ needs klone.
+* **User decisions (2026-11-29):** open a pull request for the AMReX
+  first-cell injection and this second-order work; "let's keep the
+  default as inject=1 for AMReX". The code has one default for every
+  backend and it is unchanged, `moment_inject = 1`; `moment_inject = 2` is
+  opt-in. (The next section has the same day's decisions on the runs: the
+  paper's fixed-mesh moment runs use `moment_inject = 2`, the refined
+  run keeps 1.) The paper's appendix is being edited on
+  another branch of `RT_closure` by the user, so the figure and tables of
+  this work stay on that repository's `claude/great-hypatia-stoo2m` branch
+  and its text is not touched from here.
+
 ## The paper's fixed-mesh moment runs use `moment_inject = 2` (2026-11-29)
 
 * **User decision**, after the comparison of `docs/rt_moments.md` §10.3:

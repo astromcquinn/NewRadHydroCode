@@ -848,6 +848,15 @@ if(Python3_Interpreter_FOUND)
                      --set rt_method=${m} --set legacy_physics=0 --set moment_inject=2)
     set_tests_properties(thread_rt_${m}_inject2_lognormal_16src PROPERTIES TIMEOUT 1800
                          LABELS "threads;moments" ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
+    # the same with the second-order transport (docs/rt_moments.md section 10.2)
+    add_test(NAME thread_rt_${m}_order2_inject2_lognormal_16src
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/thread_check.py
+                     ${CMAKE_CURRENT_BINARY_DIR}/thread_runs/rt_${m}_order2_inject2 $<TARGET_FILE:rt_driver>
+                     ${CMAKE_CURRENT_SOURCE_DIR}/problems/lognormal_16src --set nsteps=2
+                     --set rt_method=${m} --set legacy_physics=0 --set moment_inject=2
+                     --set moment_order=2 --set moment_nsub=6)
+    set_tests_properties(thread_rt_${m}_order2_inject2_lognormal_16src PROPERTIES TIMEOUT 1800
+                         LABELS "threads;moments" ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
   endforeach()
   # the alternative OTVET tensors (otvet_closure.hpp, docs/otvet_closure.md)
   foreach(cl split screen_split cone ga01)
@@ -1169,6 +1178,12 @@ if(Python3_Interpreter_FOUND)
                        ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/${m}_order2 13 --set rt_method=${m}
                        --set moment_order=2 --set moment_nsub=6)
       set_tests_properties(restart_smoke_${m}_order2 PROPERTIES TIMEOUT 600 LABELS "restart;moments")
+      add_test(NAME restart_smoke_${m}_order2_inject2
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
+                       $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
+                       ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/${m}_order2_inject2 13 --set rt_method=${m}
+                       --set moment_order=2 --set moment_nsub=6 --set moment_inject=2)
+      set_tests_properties(restart_smoke_${m}_order2_inject2 PROPERTIES TIMEOUT 600 LABELS "restart;moments")
     endforeach()
     # the alternative OTVET tensors (otvet_closure.hpp): the split and the
     # cone's photon budget read the checkpointed N

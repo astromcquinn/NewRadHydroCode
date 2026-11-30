@@ -765,7 +765,7 @@ differ.
   nonlinear enters.
 - Reproduce: `moment_transfer.py N λ <prefixes> > code.txt`, then
   `moment_transfer_exact.py N N/λ --code code.txt`.
-- Not covered: `moment_order = 2` (PR #40).
+- `moment_order = 2`: `--order 2`, with the limiter inactive (§10.2).
 
 ## 8. Convergence runs for the Γ fluctuations
 
@@ -1644,8 +1644,8 @@ steady stream's own cell averages.
 `restart_smoke_{m1,otvet}_inject2`.
 
 **Not done:** (the reionization runs on klone are in §10.3;) the screen and cone closures
-beyond what the shared injection gives them; the recombination photons; a
-second-order transport with it.
+beyond what the shared injection gives them; the recombination photons.
+The second-order transport with it is §10.2.
 
 ### 10.1 On `rt_backend = amrex`
 
@@ -1718,6 +1718,129 @@ this runs in CI, which has no AMReX):
 serial only, so an OTVET run with the `ga01` background cannot use the
 backend with any injection. No GPU path for the injection (a host loop
 over the sources, as the other modes).
+
+### 10.2 With the second-order transport (`moment_order = 2`)
+
+*2026-11-29, asked by the user: the second-order transport with the
+first-cell injection on the fixed grid, for the uniform mean free path
+test.*
+
+**The solver needed no change.** The injection follows the transport in
+either order and the two do not share state, so `moment_order = 2` with
+`moment_inject = 2` already ran; it was untested. Serial solver and uniform
+grid only, as `moment_order = 2` itself (`rt_backend = amrex` refuses it).
+
+**Tests** (label `moments`; all pass):
+
+| test | what |
+|---|---|
+| `test_moments`: `test_order2_first_cell` (M1, OTVET) | two adjacent sources, 16³, 3 substeps: photons conserved to float rounding, realizable, identical on 1 and 3 threads |
+| `thread_rt_{m1,otvet}_order2_inject2_lognormal_16src` | `rt_driver` output identical for 1, 2, 4 threads |
+| `restart_smoke_{m1,otvet}_order2_inject2` | the full loop restarts bit-identically |
+
+The realizability check skips cells with N below 10⁻³⁰: at float denormals
+the Heun average of two realizable stages can round to |F|/N − 1 of a few
+per cent (seen at N = 10⁻⁴⁴). That is the existing second-order scheme, with
+any injection; the solver is unchanged.
+
+**The linear solution of the second-order scheme**
+(`moment_transfer_exact.py --order 2`, default `moment_nsub = 6`), with the
+limiter inactive (central slopes). In cell units, with c_d = cos k_d,
+s_d = sin k_d and C = 1/`moment_nsub`:
+
+- the centred part of the face flux has the gradient s̃_d = s_d (3 − c_d)/2
+  and the dissipation of a stage is Σ_d (1 − c_d)²/2 (first order: s_d and
+  Σ_d (1 − c_d));
+- one stage maps (δN, s̃·δF) by E = [[a₂, −iC], [−iC |s̃|²/3, a₂]] with
+  a₂ = 1 − C Σ_d (1 − c_d)²/2, plus OTVET's tensor source with
+  w̃ = s̃_j s_d δh_jd in place of §7.1's w;
+- the Heun step is m = (1 + E²)/2, its source (1 + E) b/2;
+- the first-cell injection enters as in §7.1, its flux projected on s̃.
+
+Checked mode by mode against a direct iteration of the linearised update in
+numpy: 5 × 10⁻¹³. The first-order output of the script is unchanged.
+
+**The uniform mean free path test** (`moment_transfer N λ 0 {m1,otvet}
+steps prefix 1 2 6 2`; every cell a source; 32³, 64³ and 128³; steps = 20 λ
+at 32³ and 64³, 8 λ at 128³, at least 400;
+[`figures/moment_transfer_inject2_order2.txt`](figures/moment_transfer_inject2_order2.txt)
+has every bin). Both orders with the first-cell injection, 128³, λ = L/4:
+
+| kΔx | M1 / its continuum: order 1 | order 2 | M1 / exact: order 1 | order 2 | OTVET / its continuum: order 1 | order 2 | OTVET / exact: order 1 | order 2 |
+|---|---|---|---|---|---|---|---|---|
+| 0.11 | 1.08 | 1.01 | 0.59 | 0.55 | 0.97 | 0.95 | 0.92 | 0.90 |
+| 0.19 | 1.43 | 1.14 | 0.47 | 0.38 | 1.12 | 1.04 | 0.84 | 0.78 |
+| 0.34 | 2.48 | 1.53 | 0.46 | 0.28 | 1.34 | 1.12 | 0.81 | 0.68 |
+| 0.63 | 5.64 | 2.98 | 0.57 | 0.30 | 1.66 | 1.30 | 0.86 | 0.68 |
+| 1.14 | 13.5 | 8.79 | 0.74 | 0.48 | 1.96 | 1.67 | 0.93 | 0.79 |
+| 2.06 | 32.0 | 30.4 | 0.96 | 0.91 | 2.29 | 2.35 | 1.02 | 1.04 |
+| 2.78 | 49.9 | 51.4 | 1.11 | 1.14 | 2.58 | 2.71 | 1.12 | 1.18 |
+
+128³, λ = L:
+
+| kΔx | M1 / its continuum: order 1 | order 2 | M1 / exact: order 1 | order 2 | OTVET / its continuum: order 1 | order 2 | OTVET / exact: order 1 | order 2 |
+|---|---|---|---|---|---|---|---|---|
+| 0.11 | 1.66 | 1.19 | 0.24 | 0.17 | 0.93 | 0.92 | 1.71 | 1.69 |
+| 0.19 | 3.14 | 1.68 | 0.26 | 0.14 | 1.05 | 1.02 | 1.84 | 1.79 |
+| 0.34 | 7.70 | 3.30 | 0.35 | 0.15 | 1.08 | 1.04 | 1.84 | 1.78 |
+| 0.63 | 21.2 | 9.29 | 0.52 | 0.23 | 1.06 | 1.07 | 1.77 | 1.79 |
+| 1.14 | 54.1 | 33.3 | 0.73 | 0.45 | 0.91 | 1.06 | 1.51 | 1.76 |
+| 2.06 | 129 | 122 | 0.96 | 0.91 | 0.73 | 0.91 | 1.20 | 1.50 |
+| 2.78 | 202 | 208 | 1.11 | 1.15 | 0.71 | 0.80 | 1.18 | 1.32 |
+
+At fixed kλ, M1 over its continuum solution:
+
+| | 32³ | 64³ | 128³ | 256³ |
+|---|---|---|---|---|
+| λ = L/4, kλ = 10: order 1 | 3.9 | 3.1 | 2.2 | 1.7 |
+| order 2 | 3.1 | 1.9 | 1.45 | not run |
+| λ = L, kλ = 30: order 1 | 10.4 | 6.9 | 4.2 | 2.6 |
+| order 2 | 6.1 | 3.3 | 2.1 | not run |
+
+- **M1 stays on its continuum solution to about twice the wavenumber.**
+  At λ = L/4 it is within 15 % of it up to kΔx ≈ 0.2 (first order: 0.12),
+  and 1.6–2.4 times below the first-order run at kΔx = 0.3–0.8 for both λ.
+  Second order at N³ is at or below first order at (2N)³ at fixed kλ (the
+  second table), and its excess over the continuum halves per doubling of
+  N (first order: a factor 1.5–1.9). That is still first-order
+  convergence; see the limiter below. Compared with §9 (the same scheme
+  with `moment_inject = 1`: 1.06, 1.28, 1.96, 4.38, 13.3 times the
+  continuum at the first five rows) the first-cell injection removes a
+  further 5–35 %.
+- **So M1 is further from the exact solution**, 0.15–0.3 of it at
+  kΔx = 0.3–0.6 against 0.35–0.6 at first order: the first-order diffusion
+  was hiding part of the closure's deficit (§7).
+- **The grid scale is the injection's**, as at first order: T is
+  1.14–1.17 (M1) times the exact solution in the last bin and M1 crosses
+  it at kΔx ≈ 2.3, for either order and every resolution.
+- **OTVET, λ = L/4:** 0.8–0.93 of its first-order T at kΔx = 0.2–1.1,
+  closer to its continuum solution.
+- **OTVET, λ = L:** on its continuum solution to 8 % for kΔx = 0.15–1.5
+  (the bins below have few modes and are the same at both orders), where
+  the first-order run falls to 0.8–0.9 of it; so it is *further* from the
+  exact solution at high k (1.7–1.8 against 1.3–1.5 times at
+  kΔx = 1.1–1.5). The first-order
+  diffusion pulled OTVET toward the exact curve there, the mirror image of
+  M1. The last two bins are 1.3–1.5 times the exact solution against
+  1.2.
+- **Against the limiter-off linear solution** the code is within 2 % in
+  the last bin and, for λ = L/4, at kΔx ≤ 0.1 (3–10 % above it there for
+  λ = L), and above it in between: by up to 1.5–2.1 for M1 (the peak at
+  kΔx ≈ 0.6–0.8, growing with λ/Δx) and 1.08–1.21 for OTVET. The limiter is active: the sources are white noise, so the
+  injected field has an extremum in most cells, where the
+  monotonized-central slope is zero and the scheme is locally first order
+  (Godunov 1959; van Leer 1977). The limiter-off solution is therefore a
+  lower bound in this test, not a prediction, unlike §7.1's for the
+  first-order scheme. A field of sparse or smooth sources would sit closer
+  to it; not tested.
+
+**Cost.** The uniform test is 18 times slower than first order per substep
+(64³, 400 substeps: 3 min 45 s against 12 s on 4 threads; §9 has the
+breakdown). 128³ takes 30 min per 400 substeps here; 256³ would be 5 h at
+λ = L/4 and 20 h at λ = L in this container and was not run.
+
+**Not done:** 256³ (klone); a reionization run with the pair; the limiter's effect
+with sparse sources; AMReX.
 
 ### 10.3 The late-end suite with `moment_inject = 2` (klone)
 
