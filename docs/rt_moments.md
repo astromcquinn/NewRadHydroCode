@@ -1643,8 +1643,8 @@ steady stream's own cell averages.
 (the weights; one substep of one source), `thread_rt_{m1,otvet}_inject2_lognormal_16src`,
 `restart_smoke_{m1,otvet}_inject2`.
 
-**Not done:** (the reionization runs on klone are in §10.3;) the screen and cone closures
-beyond what the shared injection gives them; the recombination photons.
+**Not done:** (the reionization runs on klone are in §10.3, those of the screen and the
+cone in §10.4;) the recombination photons.
 The second-order transport with it is §10.2.
 
 ### 10.1 On `rt_backend = amrex`
@@ -2089,3 +2089,118 @@ the rays are the closures'.
   the other runs' halos are found on nearly the same dark matter (their
   `Nsource` agree to 10⁻⁴). The `Luv`-weighted mean of the cell ratios is
   dominated by a few cells where the rays' Γ is small and is not used.
+
+### 10.4 The screen and the cone with `moment_inject = 2`, and the paper's tests (klone)
+
+*2026-11-30. After §10.3 the user decided that the paper's fixed-mesh moment
+runs use `moment_inject = 2` and asked for the screen and the cone with it
+(`docs/PLAN.md`). The refined pair keeps `moment_inject = 1`.*
+
+**Runs** (the serial solver, one cpu-g2 node, 192 threads, commit 6532483):
+
+| run | original (`moment_inject = 1`) | wall time |
+|---|---|---|
+| `reion512late_otvet_screen_fc` | `reion512late_otvet_screen` | 12:36 h |
+| `reion512late_otvet_conenb_fc` | `reion512late_otvet_conenb` (`otvet_cone_blend = 0`, the paper's cone) | 12:19 h |
+
+- Before the launch each original was reproduced for 30 steps with the new
+  binary: statistics and the step-23 cubes bit-identical.
+- A non-quiet start of each parameter file prints `moment_inject = 2` with
+  `otvet_closure = screen` and `cone (… blend 0)`.
+- Snapshots as the rays' (cubes at steps 62, 69, 74, 79, 84, 88, 93, 99), so
+  the comparison at z = 5.70 needs no `_z570` rerun.
+
+**P_Γ over the rays' at k = 5 and 8 h/Mpc** (injection 1 → 2; `tables.txt`):
+
+| z | screen k = 5 | screen k = 8 | cone k = 5 | cone k = 8 |
+|---|---|---|---|---|
+| 6.48 | 2.94 → 2.59 | 3.28 → 2.73 | 2.03 → 1.85 | 2.24 → 1.91 |
+| 5.70 | 3.24 → 2.89 | 3.52 → 2.95 | 2.13 → 1.93 | 2.27 → 1.93 |
+| 5.24 | 2.43 → 2.25 | 2.58 → 2.26 | 2.02 → 1.85 | 2.10 → 1.82 |
+| 4.99 | 2.08 → 1.91 | 2.17 → 1.89 | 1.93 → 1.77 | 2.00 → 1.73 |
+
+- At k ≤ 2 h/Mpc the ratios change by at most 5 %. r(k) with the rays is
+  equal within 0.001 or higher (by up to 0.014, at k = 8), except the
+  screen's k = 0.3 bin after overlap (0.904 → 0.881).
+- So the excess of the thin-tensor closures falls by 7–12 % at k = 5 and
+  12–17 % at k = 8 h/Mpc, and most of it remains: it is not the source
+  cells' own light.
+- P of x_HII: within 0.02 of injection 1 at z ≥ 5.7; at z = 5.24 the
+  screen's r at k = 1 goes from 0.63 to 0.69 and the cone's from 0.93 to
+  0.94 (both runs are 0.002 less ionised there, nearer the rays).
+
+**History, Γ, λ, τ_eff.**
+
+| | screen | cone |
+|---|---|---|
+| shift of z(x_HII,V) at 0.25–0.999 | −0.005 … −0.009 | −0.003 … −0.007 |
+| largest change of x_HII,V | 0.0035 (z = 5.54) | 0.0031 (z = 5.64) |
+| largest distance from the rays in x_HII,V | 0.027 → 0.024 | 0.016 → 0.013 |
+| median Γ of the ionised gas | −3.4 % … +1.2 % | −3.4 % … 0 |
+| λ_mfp (1/e, random starts), z ≤ 6 | −1.5 … −3.5 % | −1.2 … −2.9 % |
+| 84–16 % width of τ_eff (joined 50 Mpc/h, ⟨F⟩ matched) | +1.4 % … −0.4 % | +0.8 % … −0.5 % |
+
+The history, λ_mfp and the τ_eff widths move towards the rays, as for M1
+and OTVET; the median Γ falls by up to 3.4 %.
+
+**Source cells** (cells with `Luv` > 0; Γ over the rays' cell by cell;
+z = 6.48, 5.70, 5.24, 4.99; `src_cells_{screen,cone}.txt`):
+
+| | screen, 1 | screen, 2 | cone, 1 | cone, 2 |
+|---|---|---|---|---|
+| median Γ / rays | 1.25, 1.11, 1.08, 1.15 | 1.01, 0.97, 1.00, 1.09 | 1.29, 1.22, 1.17, 1.15 | 1.05, 1.07, 1.09, 1.09 |
+| ΣΓ / ΣΓ_rays | 1.43, 1.36, 1.33, 1.32 | 1.11, 1.07, 1.11, 1.15 | 1.47, 1.44, 1.38, 1.30 | 1.14, 1.14, 1.16, 1.13 |
+| mean x_HI, 10⁻² (rays 2.93, 1.48, 0.30, 0.045) | 2.58, 1.09, 0.097, 0.024 | 3.66, 1.54, 0.136, 0.026 | 2.63, 1.16, 0.166, 0.026 | 3.74, 1.64, 0.237, 0.028 |
+
+- With injection 2 the median source cell of the screen and of the cone is
+  within 9 % of the rays' at every epoch (OTVET with the thin tensor and
+  the ga01 background is 12–15 % low at z ≥ 5.7, §10.3: the screen and the
+  cone have a higher field around the sources).
+- The source cells are about 40 % more neutral than with injection 1
+  until overlap, as for M1 and OTVET, and 4–28 % above the rays' at
+  z ≥ 5.7 (injection 1 was 10–27 % below).
+
+**The four criteria of §10.3 for the screen and the cone:** Γ in the
+source cells within 10 %: yes for the median, the sums are 7–16 % high
+(30–47 % with injection 1). P_Γ at k = 5–8 closer with r no lower: yes.
+History within 0.05 in z: yes. Source cells no more neutral than with
+injection 1: no.
+
+**The paper's figures with the four runs at injection 2 (staged).**
+`$R/inj2_suite/ana/paper_inj2/regen_inj2.sh` repeats the paper's data job
+with M1, OTVET, the screen and the cone replaced by the `_fc` runs (the
+split run and the rays unchanged) and draws every figure with the paper's
+own scripts into `$R/inj2_suite/ana/paper_inj2/stage/{data,figures}`.
+Nothing is written into the paper's repository.
+
+**The appendix's tests with `moment_inject = 2`** (`$R/inj2_suite/unif`,
+`tests45`):
+
+- *Uniform mean free path test* (§7; first order, 32³–256³, λ = L/4 and
+  L): the same job's injection-1 and injection-0 columns equal the paper's
+  tables in every digit. The code is within 3 % of the linear solution of
+  the discrete scheme (0.971–1.014). At kΔx ≈ 2.8, T is 1.10–1.18 times
+  the exact solution (1.71–1.85 with injection 1). M1 crosses the exact
+  solution at kΔx = 2.24–2.32 (1.3). M1 over its continuum solution at
+  kλ = 10, λ = L/4 (log interpolation): 3.95, 3.05, 2.24, 1.66 at 32³ to
+  256³ (4.94, 3.65, 2.58, 1.84); OTVET 1.49, 1.43, 1.30, 1.17 (1.81, 1.62,
+  1.41, 1.22). The floor is 0.61–0.74 f in place of f for M1.
+- *Second order with it* (§10.2 on klone, 32³–128³, `moment_nsub = 6`):
+  the tables equal that section's digit for digit where both ran the same
+  number of substeps; at 128³, λ = L (20 λ substeps here, 8 λ there) 15 of
+  28 cells differ by one or two units in the fourth digit. Second order
+  lowers M1's T by factors of 1.07–2.39 at kΔx = 0.1–0.8 at 128³ and
+  leaves the grid-scale value (1.14–1.15 times exact).
+- *Sparse sources* (one cell in 512, the ray test's): T is within 6 % of
+  the every-cell result for M1 and 2 % for OTVET (4.5 % and 2 % with
+  injection 1, whose columns equal the earlier table).
+- *I-front* (§4; `rt_methods.py`, 32³): R/R_pred − 1 at ĉt = 2, 10, 30
+  cells: M1 +37.4, +4.9, +0.9 % (injection 1: +36.2, +3.0, +0.3; 0: +60.9,
+  +7.4, +1.7); OTVET +36.7, +3.7, +0.1 % (+35.5, +1.6, −0.6; +61.1, +6.0,
+  +0.8); rays +1.9, +1.7, +0.2 %.
+- *Shadow*: mean x_HII on the axis behind the clump: M1 0.039 (0.044 with
+  1, 0.054 with 0), OTVET 0.005 (0.004, 0.005), rays 0.000.
+
+**Not done:** the split run with injection 2 (not asked; the paper's
+split stays at 1); the refined pair (the user's decision); the second
+order at 256³; the code's default (`moment_inject = 1`, unchanged).
