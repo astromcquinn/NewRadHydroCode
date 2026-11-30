@@ -1867,6 +1867,7 @@ second-order transport). `moment_inject`: 0 = before the transport,
 - **Cost:** 30–45 % more wall time per step late in the run (the serial
   loop over ~5 × 10⁵ sources × 27 cells × groups each substep), +34 % and
   +29 % over the whole run.
+  The loop was threaded on 2026-11-30 (§10.4); these runs predate that.
 
 **Checks before the runs** (klone, gcc 13, AMReX build with OpenMPI).
 
@@ -2089,3 +2090,46 @@ the rays are the closures'.
   the other runs' halos are found on nearly the same dark matter (their
   `Nsource` agree to 10⁻⁴). The `Luv`-weighted mean of the cell ratios is
   dominated by a few cells where the rays' Γ is small and is not used.
+
+### 10.4 The injection threaded (serial solver)
+
+*2026-11-30, asked by the user after §10.3's cost.*
+
+The first-cell injection of the serial solver was one loop over the source
+cells on one thread: about 3 of the 12–13 hours of the 512³ runs of §10.3.
+It is now threaded, with the same result bit for bit.
+
+- **Why it was serial.** Neighbouring sources share cells; a cell's moments
+  are floats and each share is added with a rounding and followed by the
+  realizability clamp, so the result depends on the order of the shares.
+  The reference order is the sources in ascending cell index, each one's
+  groups, each group's 27 offsets.
+- **How it is threaded** (`moment_step_1`'s `inject`, `src/rt_moments.cpp`).
+  A thread takes one receiving z plane and adds only the shares that land
+  in it, from the sources of the planes below, of and above it, in that
+  order. Every cell, and every plane's sum of the photons added, then sees
+  the reference order. No two threads write the same cell. This is the
+  rule the AMReX level already used across MPI ranks (§10.1).
+- The scan for source cells (all N³ cells, every substep) is threaded by
+  plane too, for every `moment_inject`.
+- **`otvet_background = ga01`** needs each source's photons per group
+  summed over its offsets in order. The shares are kept until the planes
+  are done (27 × 5 doubles per source, about 0.5 GB for 5 × 10⁵ sources)
+  and summed then, so the background's mean emission is unchanged too.
+- `moment_inject = 0` and `1` add one cell per source and stay a loop over
+  the sources (now from the per-plane lists, in the same order).
+
+**Checks.** The previous binary on 1 thread against the new one on 1, 2, 3
+and 4 threads, every output file and `ray.log` compared byte by byte
+(`rt_driver`, 32³):
+
+| problem | settings | result |
+|---|---|---|
+| `lognormal_16src`, 3 steps | M1, OTVET, OTVET + `ga01`, `moment_inject = 2` | identical |
+| `lognormal_16src`, 3 steps | M1 with `moment_inject = 1` and `0`, OTVET + `ga01` with `1` | identical |
+| 1477 sources, columns of adjacent sources, 3 steps | M1, OTVET + `ga01`, `moment_inject = 2` | identical |
+| the same, 2 steps | OTVET, `moment_order = 2`, `moment_inject = 2` | identical |
+
+**Not measured:** the speed-up at 512³ (klone). The AMReX level's injection
+is still one host loop per rank.
+

@@ -839,7 +839,8 @@ if(Python3_Interpreter_FOUND)
                          LABELS "threads;moments" ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
   endforeach()
   # moment_inject = 2: the sources' first cell of travel (docs/rt_moments.md
-  # section 10); neighbouring sources share cells, so the injection is serial
+  # section 10); neighbouring sources share cells: the injection is threaded by
+  # receiving z plane, each plane taking its shares in the serial order
   foreach(m m1 otvet)
     add_test(NAME thread_rt_${m}_inject2_lognormal_16src
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/thread_check.py

@@ -742,28 +742,78 @@ void moment_step_1(Simulation& s) {
   auto inject = [&]() {
     // Sources: the photons ray_source emits, into the source cell, isotropic
     double inj = 0;
+    // The source cells of each z plane, in cell order (the scan is threaded;
+    // going through the planes in order gives the cells in ascending index)
+    const std::int64_t np2 = static_cast<std::int64_t>(Nrt) * Nrt;
+    std::vector<std::vector<std::int64_t>> src(static_cast<std::size_t>(Nrt));
+#pragma omp parallel for schedule(static) if (par::worth(nc))
+    for (int k = 0; k < Nrt; ++k) {
+      auto& v = src[static_cast<std::size_t>(k)];
+      for (std::int64_t c = k * np2; c < (k + 1) * np2; ++c)
+        if (static_cast<double>(G.sfr[c]) > u.sfr_min) v.push_back(c);
+    }
     // moment_inject = 2: the photons added by z plane, summed in plane order
     // (the AMReX level has the same sum on any number of ranks)
     std::vector<double> part(s.cfg.moment_inject == 2 ? static_cast<std::size_t>(Nrt) : 0, 0.0);
-    for (std::int64_t c = 0; c < nc; ++c) {
-      if (!(static_cast<double>(G.sfr[c]) > u.sfr_min)) continue;
-      double add[kNfreq];
-      if (s.cfg.moment_inject == 2) {
-        // serial, in cell order: neighbouring sources share cells
-        static const mk::FirstCell W = mk::first_cell_weights();
-        const int ci = static_cast<int>(c % Nrt), cj = static_cast<int>((c / Nrt) % Nrt),
-                  ck = static_cast<int>(c / (static_cast<std::int64_t>(Nrt) * Nrt));
-        for (int g = 0; g < kNfreq; ++g) {
-          const double q = mk::source_photons_group(static_cast<double>(G.Luv[c]), s.clk.dtsec_rt, u, g);
-          add[g] = mk::inject_first_cell(W, Nrt, ci, cj, ck, q, freq_init[g], &M.n[g * nc], &M.fx[g * nc],
-                                         &M.fy[g * nc], &M.fz[g * nc], &M.e[g * nc], part.data());
+    if (s.cfg.moment_inject == 2) {
+      // Neighbouring sources share cells, and a cell's result depends on the
+      // order of its shares (float sums, each followed by the realizability
+      // clamp). The reference order is the sources in ascending cell index,
+      // each one's groups, each group's 27 offsets. A thread takes one
+      // receiving z plane and adds only the shares that land in it, from the
+      // sources of the planes below, of and above it in that order, so every
+      // cell and every plane sum sees the reference order: the result is the
+      // same for any thread count, and that of a serial loop over the sources.
+      static const mk::FirstCell W = mk::first_cell_weights();
+      // otvet_background = ga01 needs each source's photons per group, summed
+      // over its offsets in order: the shares are kept until the planes are done
+      std::vector<std::size_t> first(static_cast<std::size_t>(Nrt) + 1, 0);
+      for (int k = 0; k < Nrt; ++k)
+        first[static_cast<std::size_t>(k) + 1] = first[static_cast<std::size_t>(k)] + src[static_cast<std::size_t>(k)].size();
+      std::vector<double> share(ga01 ? first[static_cast<std::size_t>(Nrt)] * kNfreq * 27 : 0);
+#pragma omp parallel for schedule(dynamic) if (par::worth(nc))
+      for (int kk = 0; kk < Nrt; ++kk) {
+        int sp[3] = {(kk - 1 + Nrt) % Nrt, kk, (kk + 1) % Nrt};
+        std::sort(sp, sp + 3);
+        const int nsp = static_cast<int>(std::unique(sp, sp + 3) - sp);
+        double pk = 0;
+        for (int a = 0; a < nsp; ++a) {
+          const auto& v = src[static_cast<std::size_t>(sp[a])];
+          for (std::size_t is = 0; is < v.size(); ++is) {
+            const std::int64_t c = v[is];
+            const int ci = static_cast<int>(c % Nrt), cj = static_cast<int>((c / Nrt) % Nrt);
+            for (int g = 0; g < kNfreq; ++g) {
+              const double q = mk::source_photons_group(static_cast<double>(G.Luv[c]), s.clk.dtsec_rt, u, g);
+              const std::int64_t og = g * nc;
+              for (int o = 0; o < 27; ++o) {
+                if ((sp[a] + (o / 9 - 1) + Nrt) % Nrt != kk) continue;
+                const int ii = (ci + (o % 3 - 1) + Nrt) % Nrt, jj = (cj + ((o / 3) % 3 - 1) + Nrt) % Nrt;
+                const std::int64_t t = og + ii + static_cast<std::int64_t>(Nrt) * (jj + static_cast<std::int64_t>(Nrt) * kk);
+                const double d = mk::first_cell_add(W, o, q, freq_init[g], M.n[t], M.fx[t], M.fy[t], M.fz[t], M.e[t]);
+                pk += d;
+                if (ga01) share[((first[static_cast<std::size_t>(sp[a])] + is) * kNfreq + g) * 27 + o] = d;
+              }
+            }
+          }
         }
-      } else {
-        mk::inject_cell(static_cast<double>(G.Luv[c]), s.clk.dtsec_rt, u, &M.n[c], &M.e[c], nc, inj,
-                        ga01 ? add : nullptr);
+        part[static_cast<std::size_t>(kk)] = pk;
       }
       if (ga01)
-        for (int g = 0; g < kNfreq; ++g) sg[g] += add[g];
+        for (std::size_t is = 0; is < first[static_cast<std::size_t>(Nrt)]; ++is)
+          for (int g = 0; g < kNfreq; ++g) {
+            double t = 0;
+            for (int o = 0; o < 27; ++o) t += share[(is * kNfreq + g) * 27 + o];
+            sg[g] += t;
+          }
+    } else {
+      for (int k = 0; k < Nrt; ++k)
+        for (const std::int64_t c : src[static_cast<std::size_t>(k)]) {
+          double add[kNfreq];
+          mk::inject_cell(static_cast<double>(G.Luv[c]), s.clk.dtsec_rt, u, &M.n[c], &M.e[c], nc, inj,
+                          ga01 ? add : nullptr);
+          if (ga01)
+            for (int g = 0; g < kNfreq; ++g) sg[g] += add[g];
+        }
     }
     for (double p : part) inj = inj + p;
     M.injected += inj / s.cfg.nrtcr;
