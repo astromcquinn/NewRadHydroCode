@@ -174,6 +174,21 @@ tie and change the ray population locally; the statistics are unaffected.)
   storage then pass b empty slots each substep and a checkpoint cannot be
   read back, so it is for tests only.
 
+**Checks** (klone, gcc 13.2, 2026-12-01; `$RUNS/rayf64/step1_tests.sh`,
+log `$RUNS/rayf64/logs/step1-43678444.out`):
+
+| check | default build | `RADRAY_RAY_LINK64` |
+|---|---|---|
+| fast suite (stored and live references) | 188 / 188 | 188 / 188 |
+| nightly label | 23 / 23 | 23 / 23 |
+| `ray_link64_slot_base_smallbuf`: `lognormal_16src_smallbuf` (1682 merges and 5396 splits in its last step) with the slots shifted by 2.2·10⁹, against the same run unshifted | (not built) | identical, 144 s |
+| restart from a checkpoint of the default build (`restart_check.py --restart-exe`, the smoke problem; deterministic pool, step 14, and legacy pool, step 13) | (the suite's restart tests) | identical: 38 and 44 files |
+| restart from a version-10 checkpoint (the binary of 6532483) | identical | identical (both pools) |
+| restart from a checkpoint of the 64-bit build | refused: "checkpoint has int64 ray links …" | (the suite's restart tests) |
+
+A default build's checkpoint is 4 bytes longer than version 10 (the link
+width); the smoke problem's 64-bit one is 3.6 % longer.
+
 ## 5. Speedups
 
 See section 6 of `docs/production_run.md` for the measurements (4 cores,
