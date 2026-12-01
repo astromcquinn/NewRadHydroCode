@@ -955,7 +955,8 @@ After overlap (z ≈ 4.95; λ = 38 pMpc at 128³ and 15 pMpc at 256³, 7.7 and
   against 0.96, 0.99, 1.10, 1.36) and lowers r_Γ at k = 1–4 h/Mpc from
   0.86–0.95 to 0.75–0.84 (256³). After overlap at 256³ it has more power
   at every k (0.30 of the rays at k = 1 h/Mpc against 0.16), again with
-  lower r. **The cause is not known.**
+  lower r. **The cause is not known.** (2026-12-01: beams along the grid
+  axes around isolated sources, §10.5.)
 - **`moment_order = 2` with OTVET does not reduce its excess either.**
   During reionization it lowers the excess at k ≤ 8 h/Mpc at 128³ and
   raises it at k = 16 h/Mpc; at 256³ it raises it at every k ≥ 1 h/Mpc
@@ -2133,3 +2134,143 @@ and 4 threads, every output file and `ray.log` compared byte by byte
 **Not measured:** the speed-up at 512³ (klone). The AMReX level's injection
 is still one host loop per rank.
 
+
+### 10.5 Second order around isolated sources: beams along the grid axes
+
+*2026-12-01, asked by the user: before M1 with `moment_order = 2` is run in
+the 512³ suite, find why second order raised the small-scale power of Γ in
+the full runs of §8.3 when it lowers it in the uniform test (§10.2). Done
+with the constant-opacity tool of §7, in this container. The 256³ and 512³
+runs of that request need klone and are not made.*
+
+**Result.** Around a source with no neighbour within a mean free path,
+second-order M1 does not produce a spherical field. The radiation collects
+into six beams along the grid axes, about three cells in half-width, which
+widen far more slowly than in proportion to distance; between them the
+field is nearly empty. With
+many sources per mean free path volume the beams overlap and second order
+does what §9 intended. The change from one regime to the other is between
+1 and 16 sources per λ³.
+
+All runs: `moment_transfer`, M1, 64³, λ = 16 cells, 400 steps,
+`moment_inject = 2` unless stated; first order with `moment_nsub = 4`,
+second with 6. Tables in `docs/figures/moment_order2_point_source.txt`.
+
+**1. The sign of the change depends on the source density.** T(k) of second
+order over first order:
+
+| sources per λ³ | kΔx = 0.24 | 0.47 | 0.67 | 0.95 | 1.34 |
+|---|---|---|---|---|---|
+| 0.016 (one source) | 1.14 | 1.23 | 1.25 | 1.24 | 1.19 |
+| 0.06 | 1.15 | 1.24 | 1.25 | 1.24 | 1.19 |
+| 1 | 1.11 | 1.16 | 1.21 | 1.27 | 1.21 |
+| 16 | 0.86 | 0.67 | 0.65 | 0.73 | 0.89 |
+| 256 | 0.86 | 0.65 | 0.60 | 0.63 | 0.75 |
+| every cell (§10.2) | 0.87 | 0.68 | 0.62 | 0.65 | 0.77 |
+
+First order with six substeps instead of four differs from four by at most
+4 % in every row, so the substep count is not the cause.
+
+**2. One source: the field on shells**, N over the exact
+Σ exp(−r/λ)/(4πr²), same total (`tools/analysis/moment_point_source.py
+shells`). "Axis" is the mean within 10° of a grid axis.
+
+| run | shell (cells) | rms/mean over the shell | axis | face diagonal | body diagonal |
+|---|---|---|---|---|---|
+| first order | 8 | 0.04 | 1.06 | 0.96 | – |
+| | 16 | 0.01 | 0.98 | 0.96 | 0.96 |
+| second order | 8 | 0.82 | 3.1 | 0.05 | – |
+| | 16 | 1.53 | 5.8 | 0.05 | 0.36 |
+| second order, `moment_inject = 1` | 16 | 1.48 | 5.4 | 0.04 | 0.27 |
+| second order, `moment_inject = 0` | 16 | 1.48 | 5.7 | 0.04 | 0.28 |
+| OTVET, first order | 16 | 0.08 | 1.16 | 0.95 | 0.87 |
+| OTVET, second order | 16 | 0.31 | 0.62 | 0.40 | 1.27 |
+
+- The shell means are right to 10 % in every run (0.91–1.02 at 4–16
+  cells): the photons are in the wrong directions, not at the wrong
+  radius.
+- In the plane of the source the second-order beam at 14 cells along x is
+  5.9, 5.6, 4.8, 3.5, 2.1, 1.0, 0.3, 0.02 of the exact field at
+  y = 0, …, 7 cells. Its half-width at half maximum is 3.0 cells at 10
+  cells from the source and 3.4 at 14. On the face diagonal N is 0.93,
+  0.62, 0.28, 0.08 of exact in the cells (i, i, 0), i = 2, …, 5: the
+  radiation leaves the diagonals within five cells of the source.
+- **It does not depend on the injection.** `moment_inject = 0`, `1` and `2`
+  give the same beams, so this is the transport. It is therefore also what
+  the full runs of §8.3 had (`moment_inject = 1`).
+- OTVET's second order is anisotropic too, less (rms 0.3) and with the
+  opposite pattern, the body diagonals high and the axes low.
+
+**3. The slope limiter sets how strong it is** (a diagnostic build, not in
+the repository; with the code's limiter its output is byte-identical to the
+solver's). One source, shell at 16 cells; the last two columns are the
+fraction of reconstructed face states and of cells, after the two-stage
+average, that the realizability clamp changed:
+
+| limiter | rms/mean | axis | face diagonal | faces clamped | cells clamped |
+|---|---|---|---|---|---|
+| minmod | 0.35 | 0.88 | 0.69 | 2.6 % | 3.1 % |
+| monotonized central (the code's) | 1.53 | 5.8 | 0.05 | 10.8 % | 8.6 % |
+| van Leer | 1.05 | 3.2 | 0.21 | 18.4 % | 12.7 % |
+| central, unlimited | 1.90 | 8.0 | 0.16 | 28.6 % | 18.9 % |
+
+The less the scheme dissipates, the stronger the beams. No limiter removes
+them: minmod, the most diffusive, still has 35 % rms at one mean free path
+against 1 % at first order. With a source in every cell the clamp never
+acts under the first three limiters (0 of 7.5 × 10⁹ face states; the
+unlimited run was not finished).
+
+**4. Why (an interpretation, not shown).** In M1 a state with |F| = ĉN has
+no pressure across its direction of travel, so parallel beams of any
+profile across are a steady solution: nothing in the equations restores a
+radial fan once the flux directions are parallel. The fan from a source one
+cell wide has to be set up in the first few cells, where the directions are
+not resolved. At first order the GLF dissipation there is as large as the
+flux; it mixes photons of neighbouring cells with different directions,
+which lowers |F|/ĉN and gives the pressure that spreads the flow. Second
+order removes most of that dissipation. Whether the clamps of item 3 add to
+it was not separated. Low-dissipation flux functions are known to make M1's
+isolated sources less isotropic (the HLL against the GLF flux in Rosdahl et
+al. 2013, MNRAS 436, 2188, their figure 1 – cited from memory, not
+checked).
+
+**5. A statistic for the full runs** (`moment_point_source.py aniso`):
+T(k) of the modes with one wavevector component zero over that of the modes
+with all three nonzero. A beam along a grid axis puts its power in the
+first set; the exact transfer function gives 1.
+
+| sources per λ³ | order | kΔx = 0.20 | 0.40 | 0.79 | 1.58 |
+|---|---|---|---|---|---|
+| 0.016 | 1 | 0.94 | 1.03 | 1.05 | 1.06 |
+| | 2 | 1.24 | 1.37 | 1.24 | 1.09 |
+| 1 | 1 | 1.00 | 1.04 | 1.05 | 1.06 |
+| | 2 | 1.05 | 1.19 | 1.18 | 1.10 |
+| 16 | 1 | 0.89 | 1.00 | 1.04 | 1.06 |
+| | 2 | 0.85 | 0.99 | 1.05 | 1.07 |
+| every cell | 1 | 0.96 | 1.06 | 1.04 | 1.06 |
+| | 2 | 0.95 | 1.07 | 1.05 | 1.07 |
+
+The same ratio of P_Γ, of a second-order run over the rays' at the same
+x_V, measures the beams in a reionization run without a model.
+
+**What this means for the planned 512³ run.**
+
+- A second-order M1 run cannot be read as "M1 with less numerical
+  diffusion" wherever a cell is lit by few sources per λ³: there its extra
+  small-scale power is beams, an artefact of its own. The §8.3 results
+  (more power than first order at k ≥ 2 h/Mpc during reionization, lower
+  r_Γ with the rays) are what beams would give.
+- Where there are many sources per λ³ it can be read that way. The suite
+  has about 5 × 10⁵ source cells in 512³ (§10.3), one per (6.5 cells)³, so 16 per
+  λ³ needs λ above about 16 cells, 1.3 h⁻¹ comoving Mpc: true after
+  overlap, not in small bubbles. This count takes equal sources; a steep
+  luminosity function lowers the effective number, so it is a lower limit
+  on λ.
+- So measure the anisotropy ratio of P_Γ at 256³ before the 512³ run is
+  spent, at a few x_V and after overlap, for the rays, first-order and
+  second-order M1. Above a few per cent over the rays' ratio, the epoch is
+  in the beam regime.
+
+**Not done.** No change to the solver; `moment_order = 2` is as it was. A
+limiter option would not remove the beams (item 3). No full-physics run
+with second order here; the 256³ pair and the 512³ run of the request.
