@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Bit-identical restart of apps/radhydro.
 
-usage: restart_check.py [--launch LAUNCHER FLAGS NPFLAG NP [--restart-np NPB]] RADHYDRO PROBLEM WORKDIR STEP
-                        [--set key=value ...]
+usage: restart_check.py [--restart-exe RADHYDRO_B] [--launch LAUNCHER FLAGS NPFLAG NP [--restart-np NPB]]
+                        RADHYDRO PROBLEM WORKDIR STEP [--set key=value ...]
 
 (--launch: both runs under the MPI launcher; FLAGS a ;-separated list, as
 CMake passes it. --restart-np: the restart on NPB ranks instead of NP, a
-checkpoint read on another rank count.)
+checkpoint read on another rank count. --restart-exe: the restart with
+another binary, a checkpoint read by another build, e.g. one with
+-DRADRAY_RAY_LINK64=ON reading the file of a default build.)
 
 Run A writes a checkpoint after every step (restart_every = 1,
 restart_keep_latest = 0) and all fields every step. Run B restarts from A's
@@ -33,6 +35,10 @@ def run(cmd, log):
 def main():
     args = sys.argv[1:]
     launch = launch_b = []
+    exe_b = None
+    if args and args[0] == "--restart-exe":
+        exe_b = args[1]
+        args = args[2:]
     if args and args[0] == "--launch":
         launcher, flags, npflag, np = args[1:5]
         launch = [launcher] + [f for f in flags.split(";") if f] + [npflag, np]
@@ -52,7 +58,7 @@ def main():
     run(launch + [exe, prob, a, "--quiet", "--set", "restart_every=1", "--set", "restart_keep_latest=0"]
         + common, a + ".log")
     ck = os.path.join(a, "restart", f"checkpoint_{step:04d}.bin")
-    run(launch_b + [exe, prob, b, "--quiet", "--restart", ck] + common, b + ".log")
+    run(launch_b + [exe_b or exe, prob, b, "--quiet", "--restart", ck] + common, b + ".log")
 
     bad, n = [], 0
     for f in sorted(glob.glob(os.path.join(b, "**", "*"), recursive=True)):

@@ -79,28 +79,31 @@ void RayState::init(std::int64_t nray_max, std::int64_t nfree_max) {
   Nfree_max = nfree_max;
   Nray = 0;
   Nrbuf = 0;
-  ray.reset(Nray_max + 1);
+  // Test hook: RADRAY_RAY_SLOT_BASE = b shifts the storage slots of the
+  // deterministic pool by b, so that a small problem uses slots beyond 2^31
+  // in a RADRAY_RAY_LINK64 build (docs/parallel.md section 4.1). Nray_max
+  // and with it every threshold is unchanged, and no result depends on the
+  // slots. Not for runs that write checkpoints.
+  slot_base = 0;
+  if (const char* e = std::getenv("RADRAY_RAY_SLOT_BASE")) {
+    slot_base = std::atoll(e);
+    if (slot_base < 0 || slot_base > kRayLinkMax - Nray_max)
+      throw std::runtime_error("RADRAY_RAY_SLOT_BASE: the slots would not fit the ray links of this build");
+  }
+  ray.reset(slot_base + Nray_max + 1);
   hwm_ = 0;
   ray_index_.clear();
   ray_index_.shrink_to_fit();
   ray_index_.reserve(static_cast<std::size_t>(Nray_max) + 1);
   ray_index_.resize(1);  // position 0 unused
-  prov.reset(track_prov ? Nray_max + 1 : 0);
+  prov.reset(track_prov ? slot_base + Nray_max + 1 : 0);
   ray_index_[0] = 0;
   stat = RayStat{};
   save = RayStat{};
   ngam_ray.fill(0.0);
   npool_limited = npool_forced = 0;
   pool_free.clear();
-  next_fresh = 1;
-  // Test hook: RADRAY_RAY_SLOT_BASE = b makes the deterministic pool hand out
-  // the storage slots above b, so that a small problem uses slots beyond
-  // 2^31 in a RADRAY_RAY_LINK64 build (docs/parallel.md). No result depends
-  // on the slots; the loops over the storage then pass b empty slots.
-  if (const char* e = std::getenv("RADRAY_RAY_SLOT_BASE")) {
-    const std::int64_t b = std::atoll(e);
-    if (b > 0 && b < Nray_max) next_fresh = b + 1;
-  }
+  next_fresh = slot_base + 1;
   tl.clear();
 }
 
@@ -132,7 +135,7 @@ void RayState::det_take(ThreadRays& t, int nr, std::int64_t* indx) {
       pool_free.pop_back();
     }
     const std::int64_t want = kChunk - static_cast<std::int64_t>(t.free.size());
-    const std::int64_t avail = Nray_max + 1 - next_fresh;
+    const std::int64_t avail = slot_base + Nray_max + 1 - next_fresh;
     const std::int64_t n = want < avail ? want : avail;
     for (std::int64_t m = 0; m < n; ++m) t.free.push_back(static_cast<RayLink>(next_fresh + m));
     next_fresh += n > 0 ? n : 0;

@@ -801,6 +801,19 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(thread_rt_det_${p} PROPERTIES TIMEOUT 1800 LABELS threads
                          ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
   endforeach()
+  # RADRAY_RAY_LINK64 (docs/parallel.md section 4.1): the merging problem with
+  # its storage slots shifted beyond 2^31 against the same run unshifted. The
+  # shifted run maps about 210 GB of address space and sweeps it every
+  # substep, so the test has the label long: for a cluster node, not for CI.
+  if(RADRAY_RAY_LINK64)
+    add_test(NAME ray_link64_slot_base_smallbuf
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_slot_base_check.py
+                     ${CMAKE_CURRENT_BINARY_DIR}/ray_link64_runs/smallbuf $<TARGET_FILE:rt_driver>
+                     ${CMAKE_CURRENT_SOURCE_DIR}/problems/lognormal_16src_smallbuf 2200000000
+                     --set legacy_rt=0 --set legacy_physics=0 --set deterministic_parallel=1)
+    set_tests_properties(ray_link64_slot_base_smallbuf PROPERTIES TIMEOUT 14400 LABELS "ray_link64;long"
+                         RUN_SERIAL TRUE)
+  endif()
   # the production RT configuration: deterministic_parallel with the per-substep
   # and per-source frame rotation ray_rotate = 3 (B16 fix, docs/port_notes.md)
   add_test(NAME thread_rt_det_rotate_lognormal_16src

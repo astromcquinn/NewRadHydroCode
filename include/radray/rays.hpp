@@ -172,6 +172,10 @@ struct RayState {
   std::mutex pool_mtx;
   std::vector<RayLink> pool_free;
   std::int64_t next_fresh = 1;
+  // Test hook (RADRAY_RAY_SLOT_BASE, docs/parallel.md section 4.1): the
+  // deterministic pool hands out the slots slot_base + 1 ... slot_base +
+  // Nray_max instead of 1 ... Nray_max; 0 otherwise.
+  std::int64_t slot_base = 0;
   std::vector<ThreadRays> tl;
 
   void init(std::int64_t nray_max, std::int64_t nfree_max);

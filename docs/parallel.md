@@ -167,10 +167,12 @@ tie and change the ray population locally; the statistics are unaffected.)
   is `Nray_max` × 96 B of address space (825 GB for f = 64 at 512³), of
   which only the touched slots are resident.
 * **Test hook:** with the environment variable `RADRAY_RAY_SLOT_BASE = b`
-  the deterministic pool hands out the storage slots above b, so a small
-  problem uses slots beyond 2³¹. The results must be those of the same run
-  without it (they are: §4.1 of the checks below). The loops over the
-  storage then pass b empty slots each substep, so it is for tests only.
+  the deterministic pool hands out the storage slots b + 1 … b + `Nray_max`
+  instead of 1 … `Nray_max`, so a small problem uses slots beyond 2³¹ while
+  `Nray_max`, and with it every merge and split threshold, stays the same.
+  The results must be those of the same run without it. The loops over the
+  storage then pass b empty slots each substep and a checkpoint cannot be
+  read back, so it is for tests only.
 
 ## 5. Speedups
 
