@@ -139,6 +139,39 @@ tie and change the ray population locally; the statistics are unaffected.)
   allocated when used (not with `deterministic_parallel`).
 * Per ray actually used: 88 B (ray) + 4 B (`ray_index`, legacy pool only).
 
+### 4.1 Pools of 2³¹ rays and more: `RADRAY_RAY_LINK64`
+
+*2026-12-01, for the ray-pool test of the late-end 512³ suite
+(`docs/rt_moments.md` §8): `nray_max_factor = 64` at 512³ is
+8.6·10⁹ slots.*
+
+* The slot of a ray is stored in the links, in `ray_index` and in the free
+  lists. Their type is `RayLink` (`include/radray/rays.hpp`): **int32 by
+  default**, as above, and `RayState::init` refuses `Nray_max ≥ 2³¹ − 1`
+  with a message that names the option. Nothing changes in a default
+  build: the same 88 B per ray, the same results.
+* **`cmake -DRADRAY_RAY_LINK64=ON`** makes `RayLink` int64: 96 B per ray
+  (the original's size) and no limit. No result depends on it: the chains
+  hold the same rays in the same order. Everything else in the code already
+  used int64 for the slots (the chain heads `htoc_ray`, every local index).
+  Code built by hand against such a library (`g++ … libradray.a`) must
+  define `RADRAY_RAY_LINK64` too; CMake targets get it from the library.
+* **Checkpoints, version 11:** the bytes of a link (4 or 8) are written
+  before the rays, and the rays' links, `ray_index`, `ifree` and the free
+  pool have that width. A build reads the files of its own width; an int64
+  build also reads int32 files (versions ≤ 10 included) and widens them;
+  an int32 build refuses an int64 file with a message. A default build's
+  checkpoint differs from version 10 only by the version number and those
+  four bytes.
+* **Memory:** per live ray 96 B instead of 88 B. The `calloc` of the pool
+  is `Nray_max` × 96 B of address space (825 GB for f = 64 at 512³), of
+  which only the touched slots are resident.
+* **Test hook:** with the environment variable `RADRAY_RAY_SLOT_BASE = b`
+  the deterministic pool hands out the storage slots above b, so a small
+  problem uses slots beyond 2³¹. The results must be those of the same run
+  without it (they are: §4.1 of the checks below). The loops over the
+  storage then pass b empty slots each substep, so it is for tests only.
+
 ## 5. Speedups
 
 See section 6 of `docs/production_run.md` for the measurements (4 cores,

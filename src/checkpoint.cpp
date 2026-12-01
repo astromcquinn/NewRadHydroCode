@@ -47,7 +47,13 @@ constexpr char kMagic[8] = {'R', 'A', 'D', 'R', 'A', 'Y', 'C', 'K'};
 // Version 10 (otvet_background = ga01, docs/otvet_background.md): the
 // background field of the moment RT (n, fx, fy, fz, e) and its cumulative
 // transfer after the star particles (empty when off).
-constexpr std::int32_t kVersion = 10;
+// Version 11 (RADRAY_RAY_LINK64, rays.hpp): the bytes of a ray link (4 or
+// 8, an int32) before the rays; the rays' links, ray_index, the ifree
+// lists and the free pool have that width. A build reads the files of its
+// own width and, with int64 links, those with int32 links (versions <= 10
+// included), which it widens; an int32 build refuses a file with int64
+// links.
+constexpr std::int32_t kVersion = 11;
 
 // The ray layout of versions <= 4
 struct RayV4 {
@@ -57,7 +63,14 @@ struct RayV4 {
   float x[3], dx[3];
   float nu[kNfreq], ngam[kNfreq];
 };
-static_assert(sizeof(RayV4) == sizeof(Ray), "RayV4 layout");
+static_assert(sizeof(RayV4) == 88, "RayV4 layout");
+
+// A ray with int32 links (versions 5-10, and version 11 of a build without
+// RADRAY_RAY_LINK64)
+struct RayL32 : rrk::RayP {
+  std::int32_t next, prev;
+};
+static_assert(sizeof(RayL32) == 88, "RayL32 layout");
 
 struct Out {
   std::ofstream f;
@@ -152,8 +165,19 @@ void stream_grids_a(Simulation& s, Out* o) {
 // gas.e (after the hydro scalars)
 void stream_grids_b(Simulation& s, Out* o) { stream_vec_gas(s, o, kStreamGasE, 1); }
 
+// A vector of ray slots whose elements have `link` bytes in the file
+void links_in(In& in, std::vector<RayLink>& v, int link) {
+  if (link == static_cast<int>(sizeof(RayLink))) {
+    in.vec(v);
+    return;
+  }
+  std::vector<std::int32_t> t;  // an int32 file in an int64 build
+  in.vec(t);
+  v.assign(t.begin(), t.end());
+}
+
 template <class IO, class RS>
-void ray_stat_io(IO& io, RS& r) {
+void ray_stat_pods(IO& io, RS& r) {
   io.pod(r.ncst1);
   io.pod(r.ncst2);
   io.pod(r.nmrg1);
@@ -162,7 +186,14 @@ void ray_stat_io(IO& io, RS& r) {
   io.pod(r.nspl2);
   io.pod(r.ndel1);
   io.pod(r.nfree);
-  io.vec(r.ifree);
+}
+void ray_stat_io(Out& o, const RayStat& r) {
+  ray_stat_pods(o, r);
+  o.vec(r.ifree);
+}
+void ray_stat_io(In& in, RayStat& r, int link) {
+  ray_stat_pods(in, r);
+  links_in(in, r.ifree, link);
 }
 
 }  // namespace
@@ -226,6 +257,7 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     o.pod(hs.ucounters);
     // rays: storage up to the high-water mark, pool and thresholds
     const RayState& R = s.rays;
+    o.pod(static_cast<std::int32_t>(sizeof(RayLink)));  // version 11
     o.pod(R.Nray);
     o.pod(R.Nrbuf);
     const std::int64_t hwm = R.hwm();
@@ -234,13 +266,13 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
       o.f.write(reinterpret_cast<const char*>(&R.ray[1]),
                 static_cast<std::streamsize>(hwm * sizeof(Ray)));
     o.vec(R.ray_index_);
-    ray_stat_io(o, const_cast<RayStat&>(R.stat));
-    ray_stat_io(o, const_cast<RayStat&>(R.save));
+    ray_stat_io(o, R.stat);
+    ray_stat_io(o, R.save);
     o.pod(R.ngam_ray);
     o.pod(R.npool_limited);
     o.pod(R.npool_forced);
     // deterministic_parallel pool: all free slots in one list
-    std::vector<std::int32_t> freel = R.pool_free;
+    std::vector<RayLink> freel = R.pool_free;
     for (const ThreadRays& t : R.tl) freel.insert(freel.end(), t.free.begin(), t.free.end());
     o.vec(freel);
     o.pod(R.next_fresh);
@@ -414,6 +446,15 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
     hs.ucounters = UnsplitCounters{};
   }
   RayState& R = s.rays;
+  // the bytes of a ray link in the file (version 11; int32 before)
+  std::int32_t link = 4;
+  if (ver >= 11) in.pod(link);
+  if (link != 4 && link != 8) throw std::runtime_error("checkpoint: bad ray link width: " + path);
+  if (link > static_cast<std::int32_t>(sizeof(RayLink)))
+    throw std::runtime_error("checkpoint has int64 ray links (a RADRAY_RAY_LINK64 build wrote it); "
+                             "this build has int32 links: " + path);
+  const bool widen = link < static_cast<std::int32_t>(sizeof(RayLink));
+  const std::int64_t ray_bytes = 80 + 2 * static_cast<std::int64_t>(link);
   in.pod(R.Nray);
   in.pod(R.Nrbuf);
   std::int64_t hwm = 0;
@@ -423,8 +464,45 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
   // level through rank 0); the other ranks skip them
   const bool skip_rays = use_amrex(s.cfg) && !io_rank();
   if (hwm > 0 && skip_rays) {
-    in.f.seekg(static_cast<std::streamoff>(hwm * static_cast<std::int64_t>(sizeof(Ray))), std::ios::cur);
+    in.f.seekg(static_cast<std::streamoff>(hwm * ray_bytes), std::ios::cur);
     if (!in.f) throw std::runtime_error("checkpoint truncated: " + path);
+  } else if (hwm > 0 && widen) {
+    // int32 links in the file, int64 in this build: read in chunks and widen
+    constexpr std::int64_t kChunk = std::int64_t(1) << 20;
+    std::vector<char> buf(static_cast<std::size_t>(std::min(hwm, kChunk) * 88));
+    for (std::int64_t done = 0; done < hwm;) {
+      const std::int64_t m = std::min(kChunk, hwm - done);
+      in.f.read(buf.data(), static_cast<std::streamsize>(m * 88));
+      if (!in.f) throw std::runtime_error("checkpoint truncated: " + path);
+      for (std::int64_t q = 0; q < m; ++q) {
+        Ray& r = R.ray[1 + done + q];
+        if (ver <= 4) {
+          RayV4 o;
+          std::memcpy(&o, buf.data() + q * 88, sizeof o);
+          r.nside = o.nside;
+          r.ipix = o.ipix;
+          r.next = o.next;
+          r.prev = o.prev;
+          r.r = o.r;
+          r.dr = o.dr;
+          for (int d = 0; d < 3; ++d) {
+            r.x[d] = o.x[d];
+            r.dx[d] = o.dx[d];
+          }
+          for (int n = 0; n < kNfreq; ++n) {
+            r.nu[n] = o.nu[n];
+            r.ngam[n] = o.ngam[n];
+          }
+        } else {
+          RayL32 o;
+          std::memcpy(static_cast<void*>(&o), buf.data() + q * 88, sizeof o);
+          static_cast<rrk::RayP&>(r) = o;
+          r.next = o.next;
+          r.prev = o.prev;
+        }
+      }
+      done += m;
+    }
   } else if (hwm > 0) {
     in.f.read(reinterpret_cast<char*>(&R.ray[1]), static_cast<std::streamsize>(hwm * sizeof(Ray)));
     if (!in.f) throw std::runtime_error("checkpoint truncated: " + path);
@@ -452,13 +530,13 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
     }
   }
   R.det_set_hwm(hwm);
-  in.vec(R.ray_index_);
-  ray_stat_io(in, R.stat);
-  ray_stat_io(in, R.save);
+  links_in(in, R.ray_index_, link);
+  ray_stat_io(in, R.stat, link);
+  ray_stat_io(in, R.save, link);
   in.pod(R.ngam_ray);
   in.pod(R.npool_limited);
   in.pod(R.npool_forced);
-  in.vec(R.pool_free);
+  links_in(in, R.pool_free, link);
   for (ThreadRays& t : R.tl) t.free.clear();
   in.pod(R.next_fresh);
   in.pod(s.rt_stat);

@@ -23,6 +23,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -35,15 +36,29 @@ namespace radray {
 // radhydro_global.f90: ray_type. The payload (nside, ipix, r, dr, x, dx, nu,
 // ngam: 80 B) is the kernels' rrk::RayP, the type every ray kernel takes
 // (include/radray/kernels/ray_kernels.hpp), so a Ray can be passed to them
-// directly; the chain links follow it. The links are int32 here (int8 in
-// the original): Config::make refuses Nray_max >= 2^31. This saves 8 B per
-// ray (88 B instead of 96 B) and changes no result; see docs/parallel.md.
+// directly; the chain links follow it. The links are int32 by default (int8
+// in the original): RayState::init refuses Nray_max >= 2^31 - 1. This saves
+// 8 B per ray (88 B instead of 96 B) and changes no result; see
+// docs/parallel.md. A build with -DRADRAY_RAY_LINK64=ON (CMake option; the
+// macro RADRAY_RAY_LINK64) has int64 links, 96 B per ray as the original,
+// and no such limit: for pools of 2^31 rays and more (nray_max_factor > 15
+// at 512^3). Every index of a ray's storage slot that is kept in memory
+// (the links, ray_index, the free lists) has the type RayLink; no result
+// depends on it. Code built by hand against a RADRAY_RAY_LINK64 library
+// must define the macro too.
 // (Before Stage D the links sat between ipix and r; checkpoint versions
 // <= 4 hold that layout, checkpoint.cpp converts it.)
+#ifdef RADRAY_RAY_LINK64
+using RayLink = std::int64_t;
+#else
+using RayLink = std::int32_t;
+#endif
+// the largest Nray_max the links can address (slot Nray_max is the last)
+constexpr std::int64_t kRayLinkMax = std::numeric_limits<RayLink>::max() - 1;
 struct Ray : rrk::RayP {
-  std::int32_t next = 0, prev = 0;
+  RayLink next = 0, prev = 0;
 };
-static_assert(sizeof(Ray) == 88, "Ray layout");
+static_assert(sizeof(Ray) == 80 + 2 * sizeof(RayLink), "Ray layout");
 static_assert(sizeof(rrk::RayP) == 80, "Ray payload layout");
 
 // Provenance of a ray, kept only when a ray dump is enabled
@@ -68,16 +83,16 @@ struct RayStat {
   std::int64_t nspl1 = 0, nspl2 = 0;
   std::int64_t ndel1 = 0;
   std::int64_t nfree = 0;
-  // ifree(1:nfree_max); element 0 unused (1-based like Fortran). int32
-  // storage of the int8 Fortran indices (values < 2^31).
-  std::vector<std::int32_t> ifree;
+  // ifree(1:nfree_max); element 0 unused (1-based like Fortran). RayLink
+  // storage of the int8 Fortran indices.
+  std::vector<RayLink> ifree;
 };
 
 // Per-thread ray bookkeeping of the deterministic parallel ray tracing
 // (deterministic_parallel = 1): a local free list refilled from / spilled to
 // the shared pool, and the ray_stat counters of the thread.
 struct ThreadRays {
-  std::vector<std::int32_t> free;
+  std::vector<RayLink> free;
   std::int64_t ncst1 = 0, ncst2 = 0, nmrg1 = 0, nmrg2 = 0, nspl1 = 0, nspl2 = 0;
   std::int64_t ndel1 = 0, ncreated = 0;
   // plane_parallel = 1: the photons of the rays this thread deleted at their
@@ -132,7 +147,7 @@ struct RayState {
   std::int64_t Nrbuf = 0;  // buffer size set in prep_rt
 
   RayBuffer ray;                         // ray(ir), ir >= 1; slot 0 dummy
-  std::vector<std::int32_t> ray_index_;  // ray_index(i), i >= 1
+  std::vector<RayLink> ray_index_;  // ray_index(i), i >= 1
 
   RayStat stat;  // ray_stat(1)   (Ncpu = 1)
   RayStat save;  // ray_save
@@ -155,7 +170,7 @@ struct RayState {
   // deterministic_parallel = 1: shared pool of free slots (beyond the
   // per-thread lists) and the next never-used slot.
   std::mutex pool_mtx;
-  std::vector<std::int32_t> pool_free;
+  std::vector<RayLink> pool_free;
   std::int64_t next_fresh = 1;
   std::vector<ThreadRays> tl;
 
@@ -174,7 +189,7 @@ struct RayState {
   }
   void set_ray_index(std::int64_t i, std::int64_t v) {
     ensure(i);
-    ray_index_[i] = static_cast<std::int32_t>(v);
+    ray_index_[i] = static_cast<RayLink>(v);
   }
 
   Ray& at(std::int64_t ir) { return ray[ir]; }
