@@ -14,6 +14,30 @@ The sections are in the order they were written. By topic:
 - **Production runs, movies, diagnostics:** the 256³ production run (2026-10-10, `production-256`); `movie_slab` (2026-10-11); `redshift_per_distance` (2026-10-10); IGM diagnostics (2026-10-10); `fesc-z` (2026-10-11); measured production costs (PR #10); the nightly workflow (2026-10-12).
 - **Repository:** the Fortran split for a public repository (2026-10-26, `fortran-split`); branches and PRs merged on 2026-10-09; "Threads to launch"; Next; Open questions for the user; Known limits.
 
+## In progress, 2026-12-02: second-order M1 and grid-axis beams at 256³ (branch `m1-o2-beams`)
+
+Asked by the user: is a reionization run with `moment_order = 2` in the
+beam regime of `docs/rt_moments.md` §10.5 (PR #52)? Decide from 256³
+runs whether to make the 512³ run `reion512late_m1_fc_o2`.
+`docs/rt_moments.md` §10.6 has the runs, the measures, the rule and the
+results so far.
+
+- **Done:** `tools/hyak/rt_convergence.sh beam` (four runs
+  `$RUNS/rtconv_N256_beam_{rays,m1,m1_n6,m1_o2}`);
+  `tools/analysis/gamma_beams.py` (`aniso`, `stacks`, `slices`, `nsrc`);
+  the fast suite on `main` 8248903 (188 of 188); the threaded injection
+  is 1.33 times faster in the RT at 256³; a first look from the older
+  second-order run with `moment_inject = 1` shows beams at every epoch,
+  after overlap too.
+- **Running (2026-12-02 13:00):** `beam_m1` and `beam_m1_n6` are done,
+  `beam_rays` is near its end, `beam_m1_o2` (job 43718753) waits for the
+  group's cores.
+- **Next:** `sbatch $RUNS/m1o2/step1_post.sh` when all four have
+  `run/DONE` (outputs in `$RUNS/m1o2/step1/`); the verdict per epoch;
+  then Step 2 of the user's prompt (no 512³ run if there are beams after
+  overlap; `reion512late_m1_fc` has only its step-99 checkpoint, so a
+  late switch would need a first-order rerun).
+
 ## 2026-11-23: assessment follow-up on klone: the disk, the 512³ convergence runs, analyses A1–A4, small runs B1–B4 (branch `assess-followup`)
 
 Asked by the user, from the assessment of the same day (branch

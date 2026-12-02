@@ -2133,3 +2133,81 @@ and 4 threads, every output file and `ray.log` compared byte by byte
 **Not measured:** the speed-up at 512³ (klone). The AMReX level's injection
 is still one host loop per rank.
 
+
+### 10.6 Does second-order M1 make grid-axis beams in a reionization box? (256³, klone)
+
+*2026-12-02, asked by the user. §10.5 (PR #52, not on `main` when this
+began) finds that second-order M1 sends the light of isolated sources
+along the grid axes. This section measures whether a reionization run is
+in that regime, to decide whether the 512³ run with `moment_order = 2` is
+worth making. **State: the runs are being made; the tables below are
+filled in as they finish.***
+
+**Runs** (`tools/hyak/rt_convergence.sh beam`, 256³, 20 Mpc/h, the
+`rtconv` series' ICs and physics, frozen binary of `main` 8248903, one
+cpu-g2 node and 192 threads each, in `$RUNS/rtconv_N256_beam_*`):
+
+| run | settings | label |
+|---|---|---|
+| `beam_rays` | the rays | Rays |
+| `beam_m1` | M1, `moment_inject = 2` | M1 |
+| `beam_m1_n6` | the same with `moment_nsub = 6` (the control for the substeps) | M1 n6 |
+| `beam_m1_o2` | the same with `moment_order = 2`, `moment_nsub = 6` | M1 o2 |
+
+The first two repeat `rtconv_N256_rays` and `rtconv_N256_rays_m1_inj2`
+with more output redshifts (`zdata1` = 15, 9.15, 7.4, 7, 6.6, 6.5, 6.25,
+6, 5.75, 5.5, 5.25, 5, 4.75), because those runs have no cubes below
+x_V = 0.42 and one after overlap. The outputs do not change a run
+(`land_outputs = 0`).
+
+**Measures** (`tools/analysis/gamma_beams.py`):
+
+- `aniso`: A(k) = the power in the modes with exactly one wavevector
+  component zero over the power in the modes with all three nonzero, in
+  `gamma_power.py`'s |k| bins, for Γ_HI and x_HII. Reported as
+  A_run/A_rays. The error is the scatter of that ratio between the three
+  coordinate planes, divided by √3.
+- `stacks`: Γ/Γ_rays in the same cells around the brightest source cells,
+  in shells of radius 2, 4, 8, 16 and 32 cells, for the cells within 10°
+  of a grid axis, of a face diagonal and of a body diagonal.
+- `slices`: log Γ through the brightest sources, the runs side by side.
+- `nsrc`: the sources per λ³, by count and by (ΣL)²/ΣL², with λ the mean
+  free path in the ionized gas.
+
+**The rule** (the user's): an epoch is in the beam regime if A of second
+order exceeds the rays' by more than 5 % and by more than three times the
+error while first order's does not, or if the axis and face-diagonal
+stacks differ by more than 20 % at r ≥ 8 cells.
+
+**Step 0.** `main` 8248903 built on klone (gcc 13.2, Release, OpenMP,
+FFTW3f float-omp); the fast suite passes, 188 of 188. The threaded
+injection of §10.4, measured at 256³ on 192 threads over the same 49
+steps and 7021 substeps (`beam_m1` against `rtconv_N256_rays_m1_inj2`,
+which the binary before §10.4 ran):
+
+| | RT total | per substep | per substep, steps 45–49 | run total |
+|---|---|---|---|---|
+| before §10.4 | 1.10 h | 0.56 s | 1.10 s | 1.22 h |
+| `main` | 0.83 h | 0.42 s | 0.82 s | 0.95 h |
+
+That is 1.33 times faster in the RT. The two runs were on different
+nodes, and no 512³ run with the new binary exists yet, so §10.4's
+"not measured at 512³" still stands.
+
+**A first look, from the older second-order run.**
+`rtconv_N256_rays_m1_o2` (§8.3) has `moment_order = 2` with
+`moment_inject = 1`. Against `rtconv_N256_rays` and the first-order runs
+(`$RUNS/m1o2/preview/`):
+
+| measure | first-order M1 | second-order M1 (`moment_inject = 1`) |
+|---|---|---|
+| A/A_rays of P_Γ, k = 5–10 h/Mpc, x_V = 0.42–0.92 | 0.99–1.05 | 1.27–1.64 |
+| the same after overlap (z = 4.96) | 1.02–1.08 | 1.5–1.6 |
+| axis over face-diagonal stack at r = 8 cells, 100 brightest sources, x_V = 0.42 / 0.71 | 1.01 | 1.38 / 1.50 |
+| the same, 1000 brightest sources, x_V = 0.42 | 1.00 | 1.09 |
+
+By the rule every epoch of that run is in the beam regime, at
+k ≳ 4 h/Mpc. Below k ≈ 3 h/Mpc the bins hold too few modes in the
+coordinate planes to tell (the rays' own A scatters by ±0.5). The slices
+show crosses along the grid axes around the brightest sources, before and
+after overlap. The run with `moment_inject = 2` decides.
