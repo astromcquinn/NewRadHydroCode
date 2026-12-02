@@ -1426,6 +1426,92 @@ nodes of different types and with restarts, so that is not a timing
 comparison. As run here, `nside_merge = 4` buys no accuracy, costs memory
 and changes the after-overlap large-scale Γ by 10–40 %.
 
+### 8.12 The ray pool in the paper's box: `reion512late` with `nray_max_factor = 64`
+
+*Asked by the user on 2026-12-01. The paper's Rays reference,
+`$RUNS/reion512late` (512³, 40 Mpc/h, case B, f6 = 0.10, binary
+`$RUNS/rt_late512_bin2` of 6658086), has a pool of 15 rays per cell; the
+original code's is 64. §8.1 found, at 256³ in a 20 Mpc/h box, that the
+pool matters only after overlap (1.20 of the reference P_Γ at
+k = 0.3 h/Mpc for f = 15, within 10 % at k ≥ 0.5). This subsection tests
+that in the paper's own box: the same run with `nray_max_factor = 64` and
+nothing else changed. Scripts, logs and frozen binaries:
+`$RUNS/rayf64/`. **State: the f = 64 run is in the queue (below); the
+comparison is not made yet.***
+
+**The f = 15 run's ray statistics** (from its `run/Log/ray.log`,
+`slurm-43135360.out` and `sacct`):
+
+| | `reion512late`, f = 15 |
+|---|---|
+| pool, `Nray_max` = 15 · 512³ | 2.013 · 10⁹ |
+| live rays, high-water (at the end, z = 4.99) | 1.536 · 10⁹ = 0.763 of the pool |
+| pool half full | z = 7.95 (x_V = 0.22) |
+| pool 0.70, 0.75 full | z = 5.86 (x_V = 0.75), z = 5.29 (x_V = 0.95) |
+| first merge | z = 11.5 (RT substep 355 of 4751) |
+| substeps with merging | 92 % |
+| casts, merges, splits (totals) | 5.72 · 10¹², 7.44 · 10¹¹, 6.31 · 10¹¹ |
+| pool guard (F3): split limited, merging forced | 0, 0 substeps |
+| peak RSS | 498 GB |
+| wall time, one cpu-g2 node, 192 threads | 20:59 h (RT 14.2 h, output 4.1 h) |
+| checkpoint | none left; about 210 GB at the end (estimate) |
+
+The run never reached the pool guard. Merging does not wait for a full
+pool: the merge and split thresholds are quantiles of the pool (rays
+outside the brightest quarter of the pool merge, only the brightest half
+may split; §8, `calc_ngam_ray`), so the pool size sets how hard the rays
+are merged from z = 11.5 on.
+
+**The code.** A pool of 64 · 512³ = 8.59 · 10⁹ rays is above the 2³¹ of
+the serial solver's int32 links. The build option `RADRAY_RAY_LINK64`
+(PR #51, `docs/parallel.md` §4.1) makes the links int64 (96 B per ray
+instead of 88); the default build is unchanged. Both builds reproduce
+`reion512late` bit for bit over its first 36 steps (to z = 10.12, merging
+since step 30; `$RUNS/rayf64/check15_build{,64}/`). The f = 64 run uses
+the frozen 64-bit binary `$RUNS/rayf64/bin_build64/radhydro` (2456dcc,
+the build settings of `rt_late512_bin2`).
+
+**Feasibility** (estimated before submitting):
+
+| | estimate | from |
+|---|---|---|
+| live rays at the end | 4.0 · 10⁹ (0.47 of the pool); at most 5.2 · 10⁹ | the 256³ runs of §8.1: 10.1, 17.5, 26.5, 41.3 live rays per cell at the end for f = 15, 32, 64, 120; the f = 15 run here has 11.4 |
+| peak RSS | 750 GB (715–855); 1190 GB with the pool full | 363 GB without rays (498 GB − 1.536 · 10⁹ × 88 B) + 96 B per ray; the nodes have 1.5 TB; requested 1200 GB |
+| wall time | 46–48 h | the 256³ f = 64 run took 2.0× the f = 15 one in total; RT 14.2 h × 2.6 + the rest |
+| checkpoint | 460 GB at the end, two while one is written | 70 GB + 96 B per ray |
+| outputs | 102 GB | as `reion512late` |
+| disk (2026-12-01 17:00) | `/gscratch/astro` 1.2 TB free (97 %), `/gscratch/scrubbed` 4.9 TB free (97 %) | `df`, `hyakstorage` |
+
+f = 64 fits in one node's memory and in about two days. The checkpoints
+do not fit safely on `/gscratch/astro` (two of them would take the group
+to 99.5 %), so they go to
+`/gscratch/scrubbed/mcquinn/reion512late_f64/restart` through the
+`run/restart` symlink, as `reion512late`'s did. They are needed only
+while the run lasts. Nothing was deleted.
+
+**The run.** `$RUNS/reion512late_f64`: `params.txt` is `reion512late`'s
+with the one line `nray_max_factor = 64` (`diff` shows only that line),
+`ics` is the same symlink (`hmf512_40mpc_r2/ics`). The output schedule is
+therefore the original's: `zdata1 = 15 7 6.5 6.25 6 5.75 5.5 5.25 5` with
+`fields_at_data1 = 1`, which gave `reion512late` its cubes at steps 23,
+62, 69, 74, 79, 84 (z = 5.695, the `zdata1 = 5.75` output), 88, 93 and 99.
+Made and submitted by `$RUNS/rayf64/make_run.sh submit` (from the worktree
+`ray-link64`, `tools/hyak/reion_production.slurm`, `--exclusive -c 192
+--mem=1200G --time=4-00:00:00`): job 43686338, submitted 2026-12-01 17:00.
+The job resumes from the newest checkpoint when resubmitted with the same
+command; klone has a maintenance on 2026-12-08 09:00.
+
+**To do when it is done** (`run/DONE` exists): the comparison with f = 15
+by the paper's data tools with the extra label `rays_f64`
+(`$RUNS/inj2_suite/ana/paper_inj2/regen_inj2.sh`,
+`$RUNS/reion512late_figures/paper_nb/regen_nb.sh`): x_V(z), x_M(z), the
+median Γ of the ionised cells, λ_mfp(z); the P(k) ratio and r(k) of x_HII
+and δ_Γ at z ≈ 6.48, 5.70, 5.24, 4.99 for k = 0.16–8 h/Mpc; the Γ PDF at
+z = 4.99 with its low tail and the neutral volume fraction; the 84–16 %
+width of τ_eff over 50 Mpc/h at z = 5–6; the ray statistics of both runs;
+the f = 64 − f = 15 differences beside the closure − Rays differences of
+the paper.
+
 ## 9. Second-order transport (`moment_order = 2`)
 
 §7 found that M1's small-scale power is set by two numerical terms: the
