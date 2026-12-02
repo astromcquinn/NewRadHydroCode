@@ -185,6 +185,7 @@ log `$RUNS/rayf64/logs/step1-43678444.out`):
 | restart from a checkpoint of the default build (`restart_check.py --restart-exe`, the smoke problem; deterministic pool, step 14, and legacy pool, step 13) | (the suite's restart tests) | identical: 38 and 44 files |
 | restart from a version-10 checkpoint (the binary of 6532483) | identical | identical (both pools) |
 | restart from a checkpoint of the 64-bit build | refused: "checkpoint has int64 ray links …" | (the suite's restart tests) |
+| the paper's Rays reference `reion512late` (512³, 40 Mpc/h, `nray_max_factor = 15`, built from 6658086) rerun from z = 100 for 36 steps, to z = 10.12 with 7.7·10⁸ live rays and merging since step 30 (`$RUNS/rayf64/check15.sh`, jobs 43679155 and 43679156): `stats.txt` of the 37 steps, the seven cubes of step 23 (`compare.py --rtol 0 --atol-frac 0`), the 980 movie slabs and `frames.txt` | identical | identical |
 
 A default build's checkpoint is 4 bytes longer than version 10 (the link
 width); the smoke problem's 64-bit one is 3.6 % longer.
