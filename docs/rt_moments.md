@@ -1439,8 +1439,8 @@ nothing else changed. Scripts, logs and frozen binaries:
 `$RUNS/rayf64/`. **State: the f = 64 run is in the queue (below); the
 comparison is not made yet.***
 
-**The f = 15 run's ray statistics** (from its `run/Log/ray.log`,
-`slurm-43135360.out` and `sacct`):
+**The f = 15 run's ray statistics** (from its `run/Log/ray.log` by
+`$RUNS/rayf64/ana/raystats.py`, `slurm-43135360.out` and `sacct`):
 
 | | `reion512late`, f = 15 |
 |---|---|
@@ -1448,7 +1448,7 @@ comparison is not made yet.***
 | live rays, high-water (at the end, z = 4.99) | 1.536 · 10⁹ = 0.763 of the pool |
 | pool half full | z = 7.95 (x_V = 0.22) |
 | pool 0.70, 0.75 full | z = 5.86 (x_V = 0.75), z = 5.29 (x_V = 0.95) |
-| first merge | z = 11.5 (RT substep 355 of 4751) |
+| first merge | z = 11.8 (RT substep 356 of 4751) |
 | substeps with merging | 92 % |
 | casts, merges, splits (totals) | 5.72 · 10¹², 7.44 · 10¹¹, 6.31 · 10¹¹ |
 | pool guard (F3): split limited, merging forced | 0, 0 substeps |
@@ -1460,7 +1460,7 @@ The run never reached the pool guard. Merging does not wait for a full
 pool: the merge and split thresholds are quantiles of the pool (rays
 outside the brightest quarter of the pool merge, only the brightest half
 may split; §8, `calc_ngam_ray`), so the pool size sets how hard the rays
-are merged from z = 11.5 on.
+are merged from z = 11.8 on.
 
 **The code.** A pool of 64 · 512³ = 8.59 · 10⁹ rays is above the 2³¹ of
 the serial solver's int32 links. The build option `RADRAY_RAY_LINK64`
@@ -1501,7 +1501,9 @@ Made and submitted by `$RUNS/rayf64/make_run.sh submit` (from the worktree
 The job resumes from the newest checkpoint when resubmitted with the same
 command; klone has a maintenance on 2026-12-08 09:00.
 
-**To do when it is done** (`run/DONE` exists): the comparison with f = 15
+**To do when it is done** (`run/DONE` exists): `sbatch
+$RUNS/rayf64/ana/regen_f64.sh` (written, not run yet; outputs under
+`$RUNS/rayf64/ana/`), the comparison with f = 15
 by the paper's data tools with the extra label `rays_f64`
 (`$RUNS/inj2_suite/ana/paper_inj2/regen_inj2.sh`,
 `$RUNS/reion512late_figures/paper_nb/regen_nb.sh`): x_V(z), x_M(z), the
