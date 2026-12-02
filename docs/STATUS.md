@@ -28,7 +28,7 @@ in `$RUNS/rayf64/`.
   never reached the pool guard; 1.54 · 10⁹ live rays at the end, 0.76 of
   the pool; 498 GB, 21 h.
 - **Step 1, a pool above 2³¹ rays on the serial solver: done**, PR #51
-  (draft until the user looks; CI green). Build option
+  (CI green; the merge is the user's). Build option
   `RADRAY_RAY_LINK64` (default off, nothing changes; on: int64 links,
   96 B per ray); checkpoint version 11 records the link width
   (`docs/parallel.md` §4.1 with the table of checks). On klone: fast suite
