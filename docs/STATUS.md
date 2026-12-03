@@ -23,9 +23,13 @@ in `docs/rt_moments.md` §10.6.
 
 **In progress since 2026-12-03:** after seeing the result the user asked
 for the 512³ run anyway. `reion512late_m1_fc_o2` (`reion512late_m1_fc`
-with `moment_order = 2`, `moment_nsub = 6`) is klone job 43753435, about
-3 days on one cpu-g2 node; `runs/m1o2/make_512.sh submit` resumes it from
-its newest checkpoint. Still to do when it ends: the comparison with the
+with `moment_order = 2`, `moment_nsub = 6`) is klone job 43753435 on one
+cpu-g2 node. Measured on steps 24–27 it costs 17 times the first-order
+run per RT substep, which projects to about 4.5 days, more than the job's
+4-day limit (ends 2026-12-07 07:45; maintenance 2026-12-08 09:00). Plan:
+cancel and resubmit right after the checkpoint of step 90
+(`TIME=… runs/m1o2/make_512.sh submit` resumes from the newest
+checkpoint). Still to do when it ends: the comparison with the
 paper's tools (label `M1_o2`, Step 3 of §10.6) and the beam measures of
 §10.6 at 512³.
 

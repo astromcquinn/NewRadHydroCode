@@ -2706,6 +2706,16 @@ overlap too").
   (klone's maintenance starts 2026-12-08 09:00). Its checkpoints are on
   scrubbed; `runs/m1o2/make_512.sh submit` resubmits and resumes from the
   newest one. Step 3 below follows when it is done.
+  **Cost, measured on its first RT steps (24–27):** 62–63 s per RT
+  substep against 3.4–4.0 s for the first-order run, a factor 17
+  (the 256³ pair: 15 at the start, 7 at the end, 8 over the run). With
+  the 256³ pair's growth of the cost the run needs about 4.5 days
+  (4.2–4.8), so it does not fit the 4-day limit: the checkpoint of step
+  90 is expected between the evening of 2026-12-06 and the early morning
+  of 2026-12-07, the limit is 2026-12-07 07:45. Plan: when that
+  checkpoint is written, cancel and resubmit at once with a limit that
+  ends before the maintenance (`TIME=… make_512.sh submit`), so that the
+  steps after 90 are not run twice.
 - The older run `rtconv_N256_rays_m1_o2` (§8.3, `moment_inject = 1`)
   gives the same picture (R = 1.3–1.6 at k = 5–10, crosses in the
   slices), so the injection does not matter, as §10.5 found for single
