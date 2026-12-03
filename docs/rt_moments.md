@@ -2500,8 +2500,9 @@ smooth as first order's.
   x_HII,V ≈ 0.3. Weighted by luminosity it passes 1 at x_HII,V ≈ 0.5 and
   16 only at x_HII,V ≈ 0.85–0.9.
 - After overlap λ is 3 to 6 box lengths and there are at least 10⁴
-  sources per λ³ by either count, yet R is 1.5–2. **Many sources per λ³ do not remove
-  the beams from P_Γ**: Γ near a bright source is still that source's,
+  sources per λ³ by either count, yet R is 1.5–2. **Many sources per λ³
+  do not remove the beams from P_Γ** (in §10.5's test box 16 per λ³
+  did): Γ near a bright source is still that source's,
   out to the radius where it falls to the background (the stacks: 16
   cells or more before overlap, about 8 after).
 
