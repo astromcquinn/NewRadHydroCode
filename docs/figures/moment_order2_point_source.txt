@@ -1,0 +1,165 @@
+# docs/rt_moments.md section 10.5: second-order M1 around isolated sources (2026-12-01).
+# tools/analysis/moment_transfer N=64 lambda=16 cells, 400 steps, seed 1; first order: nsub 4, second order: nsub 6.
+# Run names: m1_N64_l16_s<nsrc>_n<nsub>_o<order> have moment_inject = 2; m1_i<inject>_o<order>_s1, ot_i2_o<order>_s1 (OTVET) one source;
+# lim<l>_s1: second order, one source, moment_inject = 2, a diagnostic build (not in the repository) with the slope limiter
+# 0 = monotonized central (the code's; its output is byte-identical to m1_N64_l16_s1_n6_o2), 1 = minmod, 4 = van Leer, 2 = central, unlimited.
+
+## 1. T(k)/exact by source density (tools/analysis/moment_transfer.py conventions; exact = arctan(k lambda)/(k lambda))
+k*dx        0.11   0.17   0.24   0.33   0.47   0.67   0.95   1.34   1.89   2.68
+k*lam        1.8    2.7    3.8    5.4    7.6   10.7   15.1   21.4   30.3   42.8
+M1 cont/ex  0.81   0.65   0.50   0.37   0.26   0.18   0.13   0.09   0.06   0.05
+
+== 1 sources = 0.0156 per lam^3: T/exact (r with the sources in the second line)
+ o1 nsub4    0.90   0.92   0.94   0.93   0.91   0.87   0.86   0.88   0.95   1.08   <N>/(<L>lam)=1.032
+ o2 nsub6    0.96   1.03   1.07   1.08   1.12   1.09   1.07   1.05   1.05   1.13   <N>/(<L>lam)=1.032
+ o2/o1(n4)    1.07   1.12   1.14   1.16   1.23   1.25   1.24   1.19   1.11   1.04
+
+== 4 sources = 0.0625 per lam^3: T/exact (r with the sources in the second line)
+ o1 nsub4    0.84   0.85   0.91   0.93   0.91   0.87   0.86   0.88   0.95   1.08   <N>/(<L>lam)=1.032
+ o2 nsub6    0.97   0.93   1.05   1.07   1.12   1.09   1.06   1.04   1.05   1.13   <N>/(<L>lam)=1.032
+ o2/o1(n4)    1.15   1.09   1.15   1.16   1.24   1.25   1.24   1.19   1.11   1.04
+
+== 64 sources = 1 per lam^3: T/exact (r with the sources in the second line)
+ o1 nsub4    0.84   0.66   0.66   0.69   0.75   0.82   0.86   0.88   0.95   1.08   <N>/(<L>lam)=1.032
+ o2 nsub6    0.88   0.69   0.73   0.79   0.87   1.00   1.10   1.06   1.05   1.13   <N>/(<L>lam)=1.032
+ o2/o1(n4)    1.05   1.06   1.11   1.14   1.16   1.21   1.27   1.21   1.11   1.04
+
+== 1024 sources = 16 per lam^3: T/exact (r with the sources in the second line)
+ o1 nsub4    0.85   0.66   0.62   0.58   0.60   0.65   0.73   0.82   0.93   1.08   <N>/(<L>lam)=1.032
+ o2 nsub6    0.85   0.62   0.53   0.43   0.40   0.42   0.54   0.73   0.95   1.12   <N>/(<L>lam)=1.032
+ o2/o1(n4)    1.00   0.94   0.86   0.74   0.67   0.65   0.73   0.89   1.02   1.04
+
+== 16384 sources = 256 per lam^3: T/exact (r with the sources in the second line)
+ o1 nsub4    0.83   0.65   0.61   0.58   0.58   0.62   0.70   0.79   0.91   1.07   <N>/(<L>lam)=1.032
+ o2 nsub6    0.82   0.60   0.52   0.44   0.38   0.37   0.44   0.60   0.85   1.09   <N>/(<L>lam)=1.032
+ o2/o1(n4)    0.99   0.93   0.86   0.76   0.65   0.60   0.63   0.75   0.93   1.02
+
+== every cell: T/exact (r with the sources in the second line)
+ o1 nsub4    0.79   0.64   0.62   0.59   0.59   0.62   0.69   0.79   0.91   1.07   <N>/(<L>lam)=1.032
+ o2 nsub6    0.78   0.60   0.54   0.46   0.40   0.39   0.45   0.61   0.85   1.10   <N>/(<L>lam)=1.032
+ o2/o1(n4)    0.99   0.93   0.87   0.78   0.68   0.62   0.65   0.77   0.93   1.03
+
+
+## 2. One source: N/exact on shells (moment_point_source.py shells 64 16 ...)
+
+m1_N64_l16_s1_n4_o1: N / exact
+  shell (cells)  mean  rms/mean   axis  face diag  body diag    min    max
+    3.5-  4.5   0.96     0.10    1.29      0.95          -   0.87   1.29
+    5.5-  6.5   0.97     0.06    1.10      0.96          -   0.89   1.13
+    7.5-  8.5   0.97     0.04    1.06      0.96          -   0.92   1.08
+   11.5- 12.5   0.97     0.02    1.02      0.97       0.95   0.95   1.02
+   15.5- 16.5   0.97     0.01    0.98      0.96       0.96   0.96   0.98
+   23.5- 24.5   0.88     0.02    0.84      0.89       0.90   0.84   0.91
+
+lim0_s1: N / exact
+  shell (cells)  mean  rms/mean   axis  face diag  body diag    min    max
+    3.5-  4.5   1.01     0.28    1.62      0.62          -   0.62   1.62
+    5.5-  6.5   0.95     0.64    2.25      0.28          -   0.28   2.42
+    7.5-  8.5   1.02     0.82    3.13      0.05          -   0.05   3.34
+   11.5- 12.5   0.94     1.25    4.51      0.03       0.48   0.01   5.10
+   15.5- 16.5   0.91     1.53    5.80      0.05       0.36   0.00   6.56
+   23.5- 24.5   0.80     1.90    6.28      0.07       0.21   0.00   7.97
+
+lim1_s1: N / exact
+  shell (cells)  mean  rms/mean   axis  face diag  body diag    min    max
+    3.5-  4.5   0.98     0.16    1.20      0.79          -   0.79   1.25
+    5.5-  6.5   0.97     0.20    1.16      0.76          -   0.69   1.28
+    7.5-  8.5   0.99     0.24    1.08      0.72          -   0.61   1.47
+   11.5- 12.5   0.96     0.30    1.00      0.71       0.51   0.50   1.67
+   15.5- 16.5   0.94     0.35    0.88      0.69       0.46   0.46   1.90
+   23.5- 24.5   0.85     0.45    0.68      0.62       0.38   0.37   2.13
+
+lim4_s1: N / exact
+  shell (cells)  mean  rms/mean   axis  face diag  body diag    min    max
+    3.5-  4.5   0.97     0.28    1.44      0.62          -   0.62   1.44
+    5.5-  6.5   0.95     0.52    1.82      0.46          -   0.46   1.83
+    7.5-  8.5   1.01     0.64    2.18      0.30          -   0.30   2.23
+   11.5- 12.5   0.94     0.88    2.76      0.24       0.28   0.24   3.01
+   15.5- 16.5   0.92     1.05    3.19      0.21       0.15   0.15   3.63
+   23.5- 24.5   0.82     1.26    3.35      0.17       0.08   0.07   4.33
+
+lim2_s1: N / exact
+  shell (cells)  mean  rms/mean   axis  face diag  body diag    min    max
+    3.5-  4.5   1.01     0.28    1.57      0.75          -   0.71   1.57
+    5.5-  6.5   0.97     0.67    2.53      0.51          -   0.45   2.81
+    7.5-  8.5   1.02     0.94    3.85      0.20          -   0.20   4.27
+   11.5- 12.5   0.93     1.50    5.93      0.13       0.31   0.10   7.36
+   15.5- 16.5   0.90     1.90    8.01      0.16       0.26   0.01  10.49
+   23.5- 24.5   0.80     2.52    8.75      0.22       0.20   0.00  15.00
+
+m1_i1_o1_s1: N / exact
+  shell (cells)  mean  rms/mean   axis  face diag  body diag    min    max
+    3.5-  4.5   0.96     0.08    1.27      0.95          -   0.88   1.27
+    5.5-  6.5   0.96     0.05    1.07      0.95          -   0.89   1.11
+    7.5-  8.5   0.96     0.03    1.04      0.95          -   0.91   1.05
+   11.5- 12.5   0.95     0.01    0.99      0.95       0.93   0.93   0.99
+   15.5- 16.5   0.95     0.00    0.95      0.94       0.94   0.94   0.95
+   23.5- 24.5   0.86     0.02    0.82      0.87       0.89   0.82   0.89
+
+m1_i1_o2_s1: N / exact
+  shell (cells)  mean  rms/mean   axis  face diag  body diag    min    max
+    3.5-  4.5   0.99     0.24    1.51      0.65          -   0.65   1.51
+    5.5-  6.5   0.93     0.59    2.08      0.34          -   0.31   2.21
+    7.5-  8.5   0.99     0.78    2.89      0.03          -   0.03   3.06
+   11.5- 12.5   0.91     1.20    4.18      0.04       0.41   0.03   4.67
+   15.5- 16.5   0.88     1.48    5.36      0.04       0.27   0.01   5.95
+   23.5- 24.5   0.78     1.84    5.82      0.07       0.13   0.00   7.13
+
+m1_i0_o1_s1: N / exact
+  shell (cells)  mean  rms/mean   axis  face diag  body diag    min    max
+    3.5-  4.5   1.02     0.08    1.35      1.01          -   0.94   1.35
+    5.5-  6.5   1.02     0.05    1.14      1.01          -   0.95   1.18
+    7.5-  8.5   1.02     0.03    1.10      1.01          -   0.97   1.11
+   11.5- 12.5   1.02     0.01    1.05      1.01       0.99   0.99   1.06
+   15.5- 16.5   1.01     0.00    1.01      1.00       1.00   1.00   1.02
+   23.5- 24.5   0.92     0.02    0.87      0.93       0.94   0.87   0.95
+
+m1_i0_o2_s1: N / exact
+  shell (cells)  mean  rms/mean   axis  face diag  body diag    min    max
+    3.5-  4.5   1.06     0.24    1.60      0.69          -   0.69   1.60
+    5.5-  6.5   0.99     0.59    2.21      0.36          -   0.33   2.35
+    7.5-  8.5   1.06     0.78    3.08      0.05          -   0.04   3.26
+   11.5- 12.5   0.97     1.20    4.45      0.04       0.44   0.04   4.97
+   15.5- 16.5   0.94     1.48    5.71      0.04       0.28   0.01   6.33
+   23.5- 24.5   0.83     1.84    6.20      0.08       0.14   0.00   7.60
+
+ot_i2_o1_s1: N / exact
+  shell (cells)  mean  rms/mean   axis  face diag  body diag    min    max
+    3.5-  4.5   0.92     0.13    1.41      0.90          -   0.80   1.41
+    5.5-  6.5   0.91     0.11    1.16      0.89          -   0.78   1.22
+    7.5-  8.5   0.92     0.10    1.16      0.89          -   0.79   1.19
+   11.5- 12.5   0.95     0.09    1.15      0.92       0.83   0.83   1.17
+   15.5- 16.5   0.98     0.08    1.16      0.95       0.87   0.86   1.17
+   23.5- 24.5   1.00     0.05    1.06      0.99       0.92   0.91   1.07
+
+ot_i2_o2_s1: N / exact
+  shell (cells)  mean  rms/mean   axis  face diag  body diag    min    max
+    3.5-  4.5   1.09     0.10    1.06      0.84          -   0.84   1.22
+    5.5-  6.5   0.97     0.22    0.94      0.54          -   0.54   1.29
+    7.5-  8.5   0.98     0.25    0.83      0.36          -   0.36   1.33
+   11.5- 12.5   0.94     0.29    0.68      0.43       1.21   0.39   1.34
+   15.5- 16.5   0.93     0.31    0.62      0.40       1.27   0.37   1.35
+   23.5- 24.5   0.91     0.30    0.56      0.42       1.26   0.36   1.35
+
+## 3. One source, limiter variants: fraction of reconstructed face states and of cells (after the two-stage average) that the realizability clamp changed
+lim0_s1: limiter 0: faces 7332579888 clamp 1.084e-01 zero 3.193e-03 | cells 1363148826 clamp 8.615e-02 negative 0.000e+00
+lim1_s1: limiter 1: faces 7451245384 clamp 2.584e-02 zero 4.984e-04 | cells 1363148826 clamp 3.095e-02 negative 0.000e+00
+lim4_s1: limiter 4: faces 7254700306 clamp 1.840e-01 zero 1.701e-03 | cells 1363148826 clamp 1.272e-01 negative 0.000e+00
+lim2_s1: limiter 2: faces 7358658514 clamp 2.860e-01 zero 1.614e-02 | cells 1363148826 clamp 1.889e-01 negative 1.568e-02
+
+## 4. Grid anisotropy of T(k) (moment_point_source.py aniso 64 16 ...)
+T(one k component zero) / T(all three nonzero)
+k dx                                      0.20  0.40  0.79  1.58
+k lambda                                   3.2   6.3  12.7  25.3
+m1_N64_l16_s1_n4_o1                       0.94  1.03  1.05  1.06
+m1_N64_l16_s1_n6_o2                       1.24  1.37  1.24  1.09
+m1_N64_l16_s4_n4_o1                       0.91  1.03  1.05  1.06
+m1_N64_l16_s4_n6_o2                       1.19  1.38  1.25  1.09
+m1_N64_l16_s64_n4_o1                      1.00  1.04  1.05  1.06
+m1_N64_l16_s64_n6_o2                      1.05  1.19  1.18  1.10
+m1_N64_l16_s1024_n4_o1                    0.89  1.00  1.04  1.06
+m1_N64_l16_s1024_n6_o2                    0.85  0.99  1.05  1.07
+m1_N64_l16_s16384_n4_o1                   0.89  1.03  1.03  1.06
+m1_N64_l16_s16384_n6_o2                   0.85  1.04  1.05  1.07
+m1_N64_l16_s0_n4_o1                       0.96  1.06  1.04  1.06
+m1_N64_l16_s0_n6_o2                       0.95  1.07  1.05  1.07
