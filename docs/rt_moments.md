@@ -2698,6 +2698,14 @@ overlap too").
   beam regime too. `reion512late_m1_fc` kept only its last checkpoint
   (step 99, z = 4.99), so it would also have needed a first-order rerun
   with a checkpoint near x_HII,V = 0.9.
+- *2026-12-03, later: the user asked for the run anyway* ("could we
+  start the M1 512^3 2nd order transport"). `reion512late_m1_fc_o2` is
+  `reion512late_m1_fc` with `moment_order = 2` and `moment_nsub = 6` and
+  nothing else changed, on one cpu-g2 node with the binary of the 256³
+  test (main 8248903); submitted as job 43753435 with a 4-day limit
+  (klone's maintenance starts 2026-12-08 09:00). Its checkpoints are on
+  scrubbed; `runs/m1o2/make_512.sh submit` resubmits and resumes from the
+  newest one. Step 3 below follows when it is done.
 - The older run `rtconv_N256_rays_m1_o2` (§8.3, `moment_inject = 1`)
   gives the same picture (R = 1.3–1.6 at k = 5–10, crosses in the
   slices), so the injection does not matter, as §10.5 found for single
