@@ -26,7 +26,11 @@ aniso   A(k) = the mean power of the modes with exactly one wavevector
         time (the standard deviation of the three R_p over sqrt(3)); the
         independent modes of each set; A_ref - 1 beside its Gaussian
         expectation (2/n_plane + 2/n_gen)^(1/2). Files gamma_aniso.txt and
-        gamma_aniso.png. --test/--base: the labels of the second- and
+        gamma_aniso.png. gamma_aniso_dir.txt: P(run)/P(reference) for all
+        modes, the plane modes, and the modes with no zero component within
+        6 degrees of a coordinate plane ("near") and more than 17 degrees
+        from all three ("far"); a beam of finite length also puts power in
+        the near set, so "far" is the power that is not beams. --test/--base: the labels of the second- and
         first-order runs, for the list of bins where R(test) - 1 exceeds
         0.05 and three times its error while R(base) - 1 does not.
 
@@ -113,6 +117,16 @@ class ModeSets:
         self.sel = {"gen": ok & ~zx & ~zy & ~zz, "px": ok & zx & ~zy & ~zz, "py": ok & ~zx & zy & ~zz,
                     "pz": ok & ~zx & ~zy & zz}
         self.sel["plane"] = self.sel["px"] | self.sel["py"] | self.sel["pz"]
+        # by direction among the modes with no zero component: "near" within 6 degrees of a
+        # coordinate plane (min |k_i| < 0.1 |k|), "far" more than 17 degrees from all three (>= 0.3 |k|)
+        kk = self._kmag(N, 2 * np.pi)
+        mn = np.minimum(np.minimum(np.broadcast_to(np.abs(n)[:, None, None], (N, N, N // 2 + 1)),
+                                   np.broadcast_to(np.abs(n)[None, :, None], (N, N, N // 2 + 1))),
+                        np.broadcast_to(nz[None, None, :], (N, N, N // 2 + 1))).ravel()
+        self.sel["near"] = self.sel["gen"] & (mn < 0.1 * kk)
+        self.sel["far"] = self.sel["gen"] & (mn >= 0.3 * kk)
+        self.sel["all"] = ok
+        del kk, mn
         self.cnt = {k: np.bincount(b.idx[s], weights=b.w[s], minlength=b.nb) for k, s in self.sel.items()}
         self.kmean = {k: np.bincount(b.idx[s], weights=(b.w * self._kmag(N, box))[s], minlength=b.nb)
                       / np.maximum(self.cnt[k], 1) for k, s in self.sel.items() if k in ("gen", "plane")}
@@ -148,6 +162,7 @@ def do_aniso(a):
     rep = ["# gamma_beams.py aniso: A(k) = <P>(exactly one wavevector component zero) / <P>(all three nonzero); "
            "R = A / A(%s); err = std of the three single-plane R over sqrt(3); box %g Mpc/h; field %s" % (labels[0], box, a.field)]
     res = []  # (z0, field, k, {label: (A, A3, R, err)}, xV per run)
+    pdir = {}  # (z0, field) -> {label: {class: P(k)}}
     verdict = []
     for z0, pick in sets:
         if pick[0] is None:
@@ -165,7 +180,9 @@ def do_aniso(a):
             for name, fld in (("Gamma", g), ("xHII", x)):
                 m = fld.mean(dtype=np.float64)
                 f = sfft.rfftn((fld / np.float32(m) - np.float32(1)).astype(np.float32), workers=a.workers)
-                per[name][lab] = aniso_of(ms.power(f))
+                Pd = ms.power(f)
+                per[name][lab] = aniso_of(Pd)
+                pdir.setdefault((z0, name), {})[lab] = {c: Pd[c] for c in ("all", "plane", "near", "far")}
                 del f
             del g, x
         k = ms.b.k
@@ -214,6 +231,30 @@ def do_aniso(a):
     print("\n".join(verdict))
     print("wrote", path)
 
+    # the power of each run over the reference's by the direction of the wavevector
+    cls = ("all", "plane", "near", "far")
+    rep = ["# gamma_beams.py aniso: P(run)/P(%s) in gamma_power.py's |k| bins by the direction of the wavevector. all: every mode; "
+           "plane: exactly one component zero; near: no component zero and min|k_i| < 0.1|k| (within 6 degrees of a coordinate "
+           "plane); far: min|k_i| >= 0.3|k| (more than 17 degrees from all three planes). n_*: modes of the full grid's half."
+           % labels[0]]
+    k = ms.b.k
+    use = (k >= a.kmin * 0.85) & (k <= a.kmax * 1.15) & (ms.cnt["far"] > 0) & (ms.cnt["plane"] > 0)
+    for (z0, name), d in pdir.items():
+        runs = [l for l in labels if l in d]
+        rep.append("\n# z_ref = %.4f  field %s" % (z0, name))
+        rep.append("# %8s %8s %8s %8s" % ("k", "n_plane", "n_near", "n_far")
+                   + "".join("  " + " ".join("%7s" % (c[:3] + "_" + l[:3] + l[-1:]) for c in cls) for l in runs[1:]))
+        for i in np.flatnonzero(use):
+            s = "  %8.4f %8d %8d %8d" % (k[i], ms.cnt["plane"][i] / 2, ms.cnt["near"][i] / 2, ms.cnt["far"][i] / 2)
+            for l in runs[1:]:
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    s += "  " + " ".join("%7.3f" % (d[l][c][i] / d[labels[0]][c][i]) for c in cls)
+            rep.append(s)
+    path = os.path.join(a.outdir, "gamma_aniso_dir.txt")
+    with open(path, "w") as fp:
+        fp.write("\n".join(rep) + "\n")
+    print("wrote", path)
+
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -239,7 +280,7 @@ def do_aniso(a):
             ax[1, c].set_xlabel(r"$k$ [$h$ Mpc$^{-1}$]")
     ax[0, 0].set_ylabel(r"$\delta_\Gamma$: plane modes / general modes")
     ax[1, 0].set_ylabel(r"$x_{\rm HII}$: plane modes / general modes")
-    ax[0, 0].set_ylim(0.7, 1.6)
+    ax[0, 0].set_ylim(0.7, 2.2)
     ax[1, 0].set_ylim(0.7, 1.6)
     ax[0, 0].legend(frameon=False, fontsize=7)
     fig.tight_layout()
