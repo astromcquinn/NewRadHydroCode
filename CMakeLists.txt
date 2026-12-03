@@ -59,6 +59,15 @@ add_library(radray
   src/io.cpp)
 target_include_directories(radray PUBLIC include)
 
+# Ray links (include/radray/rays.hpp): int32 by default, which limits the
+# serial ray pool to Nray_max < 2^31 - 1 (nray_max_factor <= 15 at 512^3).
+# ON: int64 links, 96 B per ray instead of 88 B, and no such limit. No
+# result depends on it; a checkpoint records the width (version 11).
+option(RADRAY_RAY_LINK64 "64-bit ray links, for ray pools of 2^31 rays and more" OFF)
+if(RADRAY_RAY_LINK64)
+  target_compile_definitions(radray PUBLIC RADRAY_RAY_LINK64=1)
+endif()
+
 # AMReX backend of the ray tracing (rt_backend = amrex, docs/stage_d.md):
 # the sorted-ray-array RT on an AMReX level, MPI + OpenMP. Optional: with
 # RADRAY_AMREX off the backend is a stub that throws. AMReX (3D, MPI, OMP,

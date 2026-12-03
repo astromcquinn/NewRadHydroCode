@@ -71,26 +71,39 @@ void RayBuffer::reset(std::int64_t n) {
 }
 
 void RayState::init(std::int64_t nray_max, std::int64_t nfree_max) {
-  if (nray_max >= (std::int64_t(1) << 31) - 1)
-    throw std::runtime_error("Nray_max >= 2^31: ray links are int32 (see rays.hpp)");
+  if (nray_max > kRayLinkMax)
+    throw std::runtime_error("Nray_max = " + std::to_string(nray_max) +
+                             " >= 2^31 - 1: the ray links of this build are int32; build with "
+                             "-DRADRAY_RAY_LINK64=ON for a larger pool (rays.hpp)");
   Nray_max = nray_max;
   Nfree_max = nfree_max;
   Nray = 0;
   Nrbuf = 0;
-  ray.reset(Nray_max + 1);
+  // Test hook: RADRAY_RAY_SLOT_BASE = b shifts the storage slots of the
+  // deterministic pool by b, so that a small problem uses slots beyond 2^31
+  // in a RADRAY_RAY_LINK64 build (docs/parallel.md section 4.1). Nray_max
+  // and with it every threshold is unchanged, and no result depends on the
+  // slots. Not for runs that write checkpoints.
+  slot_base = 0;
+  if (const char* e = std::getenv("RADRAY_RAY_SLOT_BASE")) {
+    slot_base = std::atoll(e);
+    if (slot_base < 0 || slot_base > kRayLinkMax - Nray_max)
+      throw std::runtime_error("RADRAY_RAY_SLOT_BASE: the slots would not fit the ray links of this build");
+  }
+  ray.reset(slot_base + Nray_max + 1);
   hwm_ = 0;
   ray_index_.clear();
   ray_index_.shrink_to_fit();
   ray_index_.reserve(static_cast<std::size_t>(Nray_max) + 1);
   ray_index_.resize(1);  // position 0 unused
-  prov.reset(track_prov ? Nray_max + 1 : 0);
+  prov.reset(track_prov ? slot_base + Nray_max + 1 : 0);
   ray_index_[0] = 0;
   stat = RayStat{};
   save = RayStat{};
   ngam_ray.fill(0.0);
   npool_limited = npool_forced = 0;
   pool_free.clear();
-  next_fresh = 1;
+  next_fresh = slot_base + 1;
   tl.clear();
 }
 
@@ -103,7 +116,7 @@ void RayState::ensure(std::int64_t i) {
   const std::int64_t old = static_cast<std::int64_t>(ray_index_.size());
   if (i >= old) {
     ray_index_.resize(static_cast<std::size_t>(i) + 1);
-    for (std::int64_t p = old; p <= i; ++p) ray_index_[p] = static_cast<std::int32_t>(p);
+    for (std::int64_t p = old; p <= i; ++p) ray_index_[p] = static_cast<RayLink>(p);
   }
   if (i > hwm_) hwm_ = i;
 }
@@ -122,9 +135,9 @@ void RayState::det_take(ThreadRays& t, int nr, std::int64_t* indx) {
       pool_free.pop_back();
     }
     const std::int64_t want = kChunk - static_cast<std::int64_t>(t.free.size());
-    const std::int64_t avail = Nray_max + 1 - next_fresh;
+    const std::int64_t avail = slot_base + Nray_max + 1 - next_fresh;
     const std::int64_t n = want < avail ? want : avail;
-    for (std::int64_t m = 0; m < n; ++m) t.free.push_back(static_cast<std::int32_t>(next_fresh + m));
+    for (std::int64_t m = 0; m < n; ++m) t.free.push_back(static_cast<RayLink>(next_fresh + m));
     next_fresh += n > 0 ? n : 0;
     if (next_fresh - 1 > hwm_) hwm_ = next_fresh - 1;
     if (static_cast<std::int64_t>(t.free.size()) < nr)
@@ -140,7 +153,7 @@ void RayState::det_take(ThreadRays& t, int nr, std::int64_t* indx) {
 
 void RayState::det_give(ThreadRays& t, std::int64_t ir) {
   constexpr std::size_t kSpill = 16384, kKeep = 8192;
-  t.free.push_back(static_cast<std::int32_t>(ir));
+  t.free.push_back(static_cast<RayLink>(ir));
   t.ndel1 += 1;
   if (t.free.size() > kSpill) {
     std::lock_guard<std::mutex> lk(pool_mtx);

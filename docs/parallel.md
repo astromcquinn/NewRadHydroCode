@@ -139,6 +139,57 @@ tie and change the ray population locally; the statistics are unaffected.)
   allocated when used (not with `deterministic_parallel`).
 * Per ray actually used: 88 B (ray) + 4 B (`ray_index`, legacy pool only).
 
+### 4.1 Pools of 2³¹ rays and more: `RADRAY_RAY_LINK64`
+
+*2026-12-01, for the ray-pool test of the late-end 512³ suite
+(`docs/rt_moments.md` §8): `nray_max_factor = 64` at 512³ is
+8.6·10⁹ slots.*
+
+* The slot of a ray is stored in the links, in `ray_index` and in the free
+  lists. Their type is `RayLink` (`include/radray/rays.hpp`): **int32 by
+  default**, as above, and `RayState::init` refuses `Nray_max ≥ 2³¹ − 1`
+  with a message that names the option. Nothing changes in a default
+  build: the same 88 B per ray, the same results.
+* **`cmake -DRADRAY_RAY_LINK64=ON`** makes `RayLink` int64: 96 B per ray
+  (the original's size) and no limit. No result depends on it: the chains
+  hold the same rays in the same order. Everything else in the code already
+  used int64 for the slots (the chain heads `htoc_ray`, every local index).
+  Code built by hand against such a library (`g++ … libradray.a`) must
+  define `RADRAY_RAY_LINK64` too; CMake targets get it from the library.
+* **Checkpoints, version 11:** the bytes of a link (4 or 8) are written
+  before the rays, and the rays' links, `ray_index`, `ifree` and the free
+  pool have that width. A build reads the files of its own width; an int64
+  build also reads int32 files (versions ≤ 10 included) and widens them;
+  an int32 build refuses an int64 file with a message. A default build's
+  checkpoint differs from version 10 only by the version number and those
+  four bytes.
+* **Memory:** per live ray 96 B instead of 88 B. The `calloc` of the pool
+  is `Nray_max` × 96 B of address space (825 GB for f = 64 at 512³), of
+  which only the touched slots are resident.
+* **Test hook:** with the environment variable `RADRAY_RAY_SLOT_BASE = b`
+  the deterministic pool hands out the storage slots b + 1 … b + `Nray_max`
+  instead of 1 … `Nray_max`, so a small problem uses slots beyond 2³¹ while
+  `Nray_max`, and with it every merge and split threshold, stays the same.
+  The results must be those of the same run without it. The loops over the
+  storage then pass b empty slots each substep and a checkpoint cannot be
+  read back, so it is for tests only.
+
+**Checks** (klone, gcc 13.2, 2026-12-01; `$RUNS/rayf64/step1_tests.sh`,
+log `$RUNS/rayf64/logs/step1-43678444.out`):
+
+| check | default build | `RADRAY_RAY_LINK64` |
+|---|---|---|
+| fast suite (stored and live references) | 188 / 188 | 188 / 188 |
+| nightly label | 23 / 23 | 23 / 23 |
+| `ray_link64_slot_base_smallbuf`: `lognormal_16src_smallbuf` (1682 merges and 5396 splits in its last step) with the slots shifted by 2.2·10⁹, against the same run unshifted | (not built) | identical, 144 s |
+| restart from a checkpoint of the default build (`restart_check.py --restart-exe`, the smoke problem; deterministic pool, step 14, and legacy pool, step 13) | (the suite's restart tests) | identical: 38 and 44 files |
+| restart from a version-10 checkpoint (the binary of 6532483) | identical | identical (both pools) |
+| restart from a checkpoint of the 64-bit build | refused: "checkpoint has int64 ray links …" | (the suite's restart tests) |
+| the paper's Rays reference `reion512late` (512³, 40 Mpc/h, `nray_max_factor = 15`, built from 6658086) rerun from z = 100 for 36 steps, to z = 10.12 with 7.7·10⁸ live rays and merging since step 30 (`$RUNS/rayf64/check15.sh`, jobs 43679155 and 43679156): `stats.txt` of the 37 steps, the seven cubes of step 23 (`compare.py --rtol 0 --atol-frac 0`), the 980 movie slabs and `frames.txt` | identical | identical |
+
+A default build's checkpoint is 4 bytes longer than version 10 (the link
+width); the smoke problem's 64-bit one is 3.6 % longer.
+
 ## 5. Speedups
 
 See section 6 of `docs/production_run.md` for the measurements (4 cores,
