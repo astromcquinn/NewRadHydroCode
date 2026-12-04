@@ -16,7 +16,7 @@ All outputs are under `$RUNS/rt_closure_paper/` (`RUNS=/gscratch/astro/mcquinn/r
 | `tools/analysis/igm_stats.py --taueff 50` | the mean flux of every redshift-space Lyα skewer (box-length and 50 Mpc/h segments, raw and rescaled by A), per-skewer ⟨ρ⟩ and ⟨Γ⟩_ion, the same segments with a uniform Γ; `--lya-only`; the default output is unchanged |
 | `tools/analysis/taueff_plot.py` | Figure 7, `taueff.txt` (every number), `taueff_diag.txt` (the uniform-Γ widths and the correlations) |
 | `tools/analysis/taueff_slabs.py` | the real-space τ_eff from the movie slabs every Δz = 0.025 (A4), and its calibration on the snapshot cubes |
-| `tools/analysis/excursion_set.py` | B1 (`run`), B2 (`standalone`), Figure 8 (`figure`); a numpy mirror of the criterion |
+| `tools/analysis/excursion_set.py` | B1 (`run`, `run-mass`), the criterion on the run's own sources (`run-src`, below), B2 (`standalone`), Figure 8 (`figure`); a numpy mirror of the criterion |
 | `tools/hyak/taueff_21cmfast.slurm` | the phases (`PHASE=taueff, slabs, es, standalone, figures`) |
 
 Tests (ctest label `analysis`, skipped without scipy, which CI lacks):
@@ -26,7 +26,9 @@ the rescaled and uniform-Γ fluxes, the mean of the segments = ⟨F⟩) and
 `excursion_set_selftest` (a spherical overdensity is ionised out to the radius
 the criterion gives analytically, 8.27 cells against a grid ball of 8.21; with
 py21cmfast importable, also 21cmFAST itself against the numpy mirror on a
-sphere: identical in every cell).
+sphere: identical in every cell; for `run-src`, a point source of Q photons in
+uniform gas ionises 371 cells for Q = 500, between Q/1.1³ and Q up to the top
+hat's ringing, and a catalog written by the test is read back into its cells).
 
 ## Part A: the τ_eff distribution over 50 Mpc/h segments
 
@@ -633,3 +635,60 @@ below is from memory:
   Becker et al. 2022, MNRAS 514, 55 (XQR-30): τ_eff distributions over
   50 Mpc/h (the 2022 mean flux is in `data/igm/igm_z5_6.txt`, transcribed
   from the paper).
+
+## The criterion on the simulation's own sources (`run-src`, 2026-12-03)
+
+`run-mass` gives each sphere the photons of the *expected* collapsed fraction at
+its mean density (21cmFAST E-INTEGRAL, no discrete sources). `run-src` keeps
+the criterion and replaces those photons by the ones the run's sources
+actually emitted: the `write_catalogs` catalogs (one per step, tagged with the
+z at the end of the step; the records with L > 0 are the RT's sources), each
+source emitting `fResc * sum(pop2_init) * L` photons/s over its step into its
+RT cell, summed up to the snapshot; n_ion(R) = photons / H atoms inside R (H
+from the snapshot's gas density); one zeta solved so that x_V = the
+reference's. The catalogs came from `reion512late_src`, a rerun of
+`reion512late` with `write_catalogs` (its run.log steps and its fHI at step 49
+are identical to the original's; the RT's sources begin at zdata1, z = 13.69).
+
+```
+excursion_set.py run-src $RUNS/rt_closure_paper/xv02/view/reion512late \
+    --catalogs $RUNS/reion512late_src/run/halos --steps 49,69,84 --out DIR [--p21]
+```
+
+**21cmFAST itself.** 21cmFAST 4.3.1 has this path: with a Lagrangian source
+grid (SOURCE_MODEL = L-INTEGRAL, DEXM-ESF or CHMF-SAMPLER) IonisationBox.c
+filters `EmissivityFields.n_ion` and the density with the same top hat and
+ionises where n_ion_R / (1 + delta_R) > 1, without the mean fix. `--p21` puts
+our photons per mean H atom (times zeta) into an `EmissivityFields` and our gas
+density into a `PerturbedField` (as `run` does) and calls
+`compute_ionization_field`. Two details of that path, both matched by
+`run-src`: R_min is raised to one cell (0.112 Mpc here, not 0.095) when the
+cells are smaller than 1 Mpc (`setup_radii`, `rmin_src`), and the R list is
+built from R_BUBBLE_MAX = 15 Mpc (its top radius is 14.4 Mpc; passing 14.4
+itself drops it to the rounding of the count). 21cmFAST and `run-src` then
+differ in 7, 16 and 17 of the 512³ cells at x_V = 0.20, 0.54, 0.80 (x_V equal
+to 5 digits); the self-test compares them on 12 point sources (identical).
+
+**Against the rays** (`$RUNS/rt_closure_paper/xv02src`, the RT_closure figures
+redrawn with `--p21`'s output as "21cmFAST"; `run-mass` is the smooth-source
+21cmFAST of `xv02`):
+
+| x_V (z) | | sources (`run-src`) | smooth (`run-mass`) | Cone |
+|---|---|---|---|---|
+| 0.20 (8.14) | r(k) at k = 1.1 / 1.8 h/Mpc | 0.96 / 0.90 | 0.62 / 0.43 | 0.997 / 0.99 |
+| | P/P_Rays at k ≤ 0.5 h/Mpc | 1.07–1.19 | 0.99–2.26 | 1.02 |
+| | cells with \|Δx_HII\| > 0.5 | 6 % | 15 % | 1 % |
+| 0.54 (6.48) | r(k) at k = 1.1 / 1.8 | 0.76 / 0.64 | 0.35 / 0.17 | 0.994 / 0.98 |
+| | P/P_Rays at k ≤ 0.5 | 0.97–1.47 | 0.64–2.77 | 1.01–1.03 |
+| | cells with \|Δx_HII\| > 0.5 | 11 % | 21 % | 2 % |
+| 0.80 (5.70) | r(k) at k = 1.1 / 1.8 | 0.44 / 0.36 | 0.12 / 0.02 | 0.98 / 0.96 |
+| | P/P_Rays at k ≤ 0.5 | 0.96–1.61 | 0.79–3.05 | 0.95–1.01 |
+| | cells with \|Δx_HII\| > 0.5 | 12 % | 17 % | 2 % |
+
+The sources had emitted 0.56, 1.24 and 1.70 photons per H atom; zeta = 0.71,
+0.72, 0.73; x_M = 0.306, 0.662, 0.870 (Rays 0.294, 0.646, 0.854). With the real
+sources the large early bubble of `run-mass` is gone and the bubbles sit where
+the rays' are, rounder and smoother-edged; the criterion still ionises only
+~0.77 of the photons it is given at x_V = 0.20 (overlapping spheres), as
+`run-mass` does. Later the error grows: at x_V = 0.80 r(k = 1) is 0.4, against
+0.1 for `run-mass` and 0.98 for the cone.
