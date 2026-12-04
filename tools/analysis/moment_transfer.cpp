@@ -15,6 +15,10 @@
 // their first cell of travel (2, mk::inject_first_cell).
 //
 //   moment_transfer N lambda nsrc m1|otvet|iso nsteps out_prefix [seed] [inject] [nsub] [order] [sigma]
+//                   [ball] [ballflux]
+// ball = R > 0 (with sigma = 0 and inject != 0): each source's photons enter as those of a point source
+// spread evenly in radius over the sphere of R cells around it (inject = 2 is R = 1), with the outward
+// flux of free streaming (ballflux = 1, the default) or with no flux (0). out.L stays the point source.
 //
 // order = 2: moment_order = 2 (moment_transport2 of rt_moments.cpp; nsub >= 6).
 // sigma > 0 (cells; docs/rt_moments.md section 10.7): each of the nsrc
@@ -44,7 +48,9 @@ using namespace radray;
 
 int main(int argc, char** argv) {
   if (argc < 7) {
-    std::fprintf(stderr, "usage: %s N lambda nsrc m1|otvet|iso nsteps out [seed] [inject] [nsub] [order] [sigma]\n",
+    std::fprintf(stderr,
+                 "usage: %s N lambda nsrc m1|otvet|iso nsteps out [seed] [inject] [nsub] [order] [sigma] [ball] "
+                 "[ballflux]\n",
                  argv[0]);
     return 1;
   }
@@ -59,6 +65,12 @@ int main(int argc, char** argv) {
   const int nsub = argc > 9 ? std::atoi(argv[9]) : 4;
   const int order = argc > 10 ? std::atoi(argv[10]) : 1;
   const double sigma = argc > 11 ? std::atof(argv[11]) : 0.0;
+  const double ball = argc > 12 ? std::atof(argv[12]) : 0.0;
+  const int ballflux = argc > 13 ? std::atoi(argv[13]) : 1;
+  if (ball > 0 && (sigma > 0 || !inject_after || ball > (N - 1) / 2)) {
+    std::fprintf(stderr, "ball needs sigma = 0, inject != 0 and R < N/2\n");
+    return 2;
+  }
   if (order == 2 && nsub < 6) {
     std::fprintf(stderr, "order 2 needs nsub >= 6\n");
     return 2;
@@ -123,7 +135,55 @@ int main(int argc, char** argv) {
   // empty grid and the result (d*) is added each substep. The solver adds source by source; the two
   // differ only in the rounding of the float sums (checked at 64^3: T the same to 1e-6).
   std::vector<float> dn, dfx, dfy, dfz, de;
-  if (inject_after == 2) {
+  if (ball > 0) {
+    // the cell averages of the sphere: a midpoint rule over 6 x 256^2 directions (the faces of a cube,
+    // so the weights have the grid's symmetry) and 32 points per cell of radius
+    const int nd = 256, nr = static_cast<int>(std::ceil(32 * ball)), R = static_cast<int>(std::ceil(ball)), S = 2 * R + 1;
+    std::vector<double> w(static_cast<std::size_t>(S) * S * S, 0.0), m(3 * w.size(), 0.0);
+    double tot = 0;
+    for (int face = 0; face < 6; ++face)
+      for (int a = 0; a < nd; ++a)
+        for (int b = 0; b < nd; ++b) {
+          const double u = (2 * a + 1.0) / nd - 1.0, v = (2 * b + 1.0) / nd - 1.0, r2 = 1.0 + u * u + v * v;
+          const double rr = std::sqrt(r2), sg = face % 2 ? -1.0 : 1.0, dw = 1.0 / (r2 * rr);
+          double d[3];
+          d[face / 2] = sg / rr;
+          d[(face / 2 + 1) % 3] = u / rr;
+          d[(face / 2 + 2) % 3] = v / rr;
+          for (int q = 0; q < nr; ++q) {
+            const double r = (q + 0.5) / nr * ball;
+            const int i = static_cast<int>(std::floor(r * d[0] + 0.5)) + R, j = static_cast<int>(std::floor(r * d[1] + 0.5)) + R,
+                      k = static_cast<int>(std::floor(r * d[2] + 0.5)) + R;
+            const std::size_t o = i + static_cast<std::size_t>(S) * (j + static_cast<std::size_t>(S) * k);
+            w[o] += dw;
+            for (int x = 0; x < 3; ++x) m[3 * o + x] += dw * d[x];
+            tot += dw;
+          }
+        }
+    std::fprintf(stderr, "ball R = %g, flux %d: source cell %.4f of the photons\n", ball, ballflux,
+                 w[R + static_cast<std::size_t>(S) * (R + static_cast<std::size_t>(S) * R)] / tot);
+    dn.assign(nc, 0.0f);
+    dfx = dfy = dfz = de = dn;
+    for (std::int64_t c = 0; c < nc; ++c) {
+      if (!(L[c] > 0)) continue;
+      const int i0 = static_cast<int>(c % N), j0 = static_cast<int>((c / N) % N), k0 = static_cast<int>(c / sk);
+      for (int k = 0; k < S; ++k)
+        for (int j = 0; j < S; ++j)
+          for (int i = 0; i < S; ++i) {
+            const std::size_t o = i + static_cast<std::size_t>(S) * (j + static_cast<std::size_t>(S) * k);
+            if (!(w[o] > 0)) continue;
+            const std::int64_t t = (i0 + i - R + N) % N + sj * ((j0 + j - R + N) % N) + sk * ((k0 + k - R + N) % N);
+            const double q = L[c] / tot;
+            dn[t] += static_cast<float>(q * w[o]);
+            de[t] += static_cast<float>(q * w[o]);
+            if (ballflux) {
+              dfx[t] += static_cast<float>(q * m[3 * o]);
+              dfy[t] += static_cast<float>(q * m[3 * o + 1]);
+              dfz[t] += static_cast<float>(q * m[3 * o + 2]);
+            }
+          }
+    }
+  } else if (inject_after == 2) {
     dn.assign(nc, 0.0f);
     dfx = dfy = dfz = de = dn;
     const mk::FirstCell W = mk::first_cell_weights();
@@ -133,7 +193,7 @@ int main(int argc, char** argv) {
                               L[c], 1.0, dn.data(), dfx.data(), dfy.data(), dfz.data(), de.data());
   }
   auto inject = [&]() {
-    if (inject_after == 2) {
+    if (inject_after == 2 || ball > 0) {
 #pragma omp parallel for schedule(static)
       for (std::int64_t c = 0; c < nc; ++c) {
         n[c] += dn[c];

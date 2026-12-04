@@ -2917,3 +2917,128 @@ tracked down.
 `tools/analysis/m1_order2_check.py`, `tools/analysis/moment_point_source.py`
 (`shells` for extended sources, `slices`). On klone:
 `$RUNS/m1o2/beamcheck/`.
+
+### 10.8 Can the injection make a one-cell source round? Flux seeding, and what published codes do
+
+*2026-12-04, asked by the user: is there a way to seed the fluxes so the
+emission is more isotropic, does the source injection help; the first
+order looks boxy too; would others not have seen this, or do they
+implement M1 so that it does not occur.*
+
+**Answer.**
+
+- **Seeding the flux does not help.** Giving the injected photons the
+  outward flux of a point source, over the first cell or over a sphere of
+  up to 4 cells, leaves the second-order beams (table). What reduces them
+  is the width of the region the photons are put into, with or without a
+  flux.
+- **First order is round.** The square outline in the first-order panels
+  is the periodic box, not the transport: it moves out with the box.
+- **Published codes have seen it.** RAMSES-RT reports the axis preference
+  for the HLL flux at first order and uses GLF for that reason, which is
+  this solver's first-order scheme. The second-order M1 codes read here
+  spread their sources over several cells.
+
+**1. Flux seeding** (`moment_transfer … ball ballflux`: the photons of a
+step enter as a point source's spread evenly in radius over a sphere of R
+cells, cell-averaged, with the outward free-streaming flux or with none;
+R = 1 with flux is `moment_inject = 2`. M1, second order, 64³, λ = 16
+cells; `$RUNS/m1o2/beamcheck/ball.sh`). rms/mean of N over the exact
+field on shells, and the means at 16 cells:
+
+| injected over | flux | rms radius (cells) | rms at 8 | 16 | 24 cells | axis | face diag. | body diag. |
+|---|---|---|---|---|---|---|---|---|
+| R = 1 | none | 0.6 | 0.66 | 1.30 | 1.62 | 4.6 | 0.03 | 0.28 |
+| R = 1 | outward | 0.6 | 0.82 | 1.53 | 1.90 | 5.8 | 0.05 | 0.37 |
+| R = 2 | none | 1.2 | 0.51 | 1.04 | 1.31 | 3.1 | 0.07 | 0.22 |
+| R = 2 | outward | 1.2 | 0.43 | 0.90 | 1.16 | 2.2 | 0.08 | 0.26 |
+| R = 3 | none | 1.7 | 0.31 | 0.68 | 0.84 | 2.2 | 0.23 | 0.25 |
+| R = 3 | outward | 1.7 | 0.26 | 0.57 | 0.71 | 1.9 | 0.36 | 0.31 |
+| R = 4 | none | 2.3 | 0.12 | 0.33 | 0.43 | 1.13 | 0.58 | 0.52 |
+| R = 4 | outward | 2.3 | 0.19 | 0.41 | 0.52 | 1.24 | 0.35 | 1.35 |
+| Gaussian σ = 1 (§10.7) | none | 1.7 | 0.34 | 0.71 | 0.87 | 2.0 | 0.22 | 0.25 |
+| Gaussian σ = 2 (§10.7) | none | 3.5 | 0.02 | 0.11 | 0.18 | 1.05 | 0.83 | 0.72 |
+| R = 2, first order | outward | 1.2 | 0.01 | 0.02 | 0.04 | 0.95 | 1.01 | 1.03 |
+| R = 3, first order | outward | 1.7 | 0.00 | 0.03 | 0.05 | 0.97 | 1.04 | 1.07 |
+
+![ball](figures/moment_order2_ball_injection.png)
+
+*N over the exact field in the grid plane through the source, second
+order, 64³, λ = 16 cells. Columns: the radius of the injection sphere.
+Top: no flux injected. Bottom: the outward flux. Data:
+[`figures/moment_order2_ball_injection.txt`](figures/moment_order2_ball_injection.txt).*
+
+- **The flux changes the anisotropy by 13–24 %, in either direction:**
+  worse at R = 1 and 4, better at R = 2 and 3. At R = 4 it moves the
+  excess to the body diagonals.
+- **The width of the injection sets it.** The sphere of R = 3 and the
+  Gaussian of σ = 1 have the same rms radius (1.7 cells) and the same
+  anisotropy (0.57–0.68 and 0.71); R = 4 (2.3 cells) lies between σ = 1
+  and σ = 2.
+- **It grows with distance** as in §10.7. At 128³ with λ = 32, with the
+  flux: R = 2 has 0.87, 1.28, 1.48 at 16, 32, 48 cells; R = 3 has 0.53,
+  0.75, 0.83; R = 4 has 0.44, 0.63, 0.72 (0.31, 0.51, 0.66 without).
+- **Why.** The flux of a cell is one vector. Near the source the grid
+  holds a few directions however the cells are filled, and nothing in the
+  free-streaming M1 flow spreads the photons in angle afterwards (no
+  transverse pressure; not tested separately, §10.7). The first-order
+  scheme's dissipation does spread them: with the same injections it is
+  round to 2–3 %.
+
+**2. First order and the box.** The same one-cell source (λ = 16) in a
+box of 128 cells instead of 64:
+
+![box](figures/moment_order2_box128.png)
+
+- The square outline of the first-order field moves from about 27 cells
+  to about 57. It is where the light of the periodic copies of the source
+  meets: M1's opposed streams cannot cross and pile up at the faces of the
+  box.
+- Inside it first order is round: rms/mean 0.02, 0.01, 0.00, 0.01, 0.02
+  at 12, 16, 24, 32, 48 cells.
+- Within 8 cells first order does favour the axes: 1.29 times the exact
+  field on them at 4 cells, 1.10 at 6, 1.07 at 8, 1.03 at 12.
+- The second-order beams go on growing in the larger box: 6.0, 8.8, 9.7
+  times the exact field on the axes at 16, 32, 48 cells.
+
+**3. Published codes** (read 2026-12-04 through a web search and the
+ar5iv copies; what could not be read verbatim is marked).
+
+- **RAMSES-RT** (Rosdahl et al. 2013, arXiv:1304.7126), first order, HLL
+  or GLF. It reports that the HLL flux gives radiation around isotropic
+  sources that is "noticeably asymmetric, due to the preference of the
+  axis directions", shows it in a figure, and that GLF is more diffusive
+  and more isotropic; the later RAMSES-RT papers use GLF for this. That
+  is the first-order HLL row of §10.7 (1.5 on the axes) against the GLF
+  row (round). ATON's scheme is the same first-order GLF (from memory,
+  not checked).
+- **AREPO-RT** (Kannan et al. 2019, arXiv:1804.01987), second order:
+  least-squares gradients with a limiter, Heun's method, HLL (GLF also
+  implemented), on a moving Voronoi mesh. A later paper using the code
+  (arXiv:2309.15900) says a star's photons are shared among its nearest
+  gas cells, 32 by default: an injection region about two cells in
+  radius, on a mesh with no global axes. Its own statement on the
+  sphericity of a point source was not read verbatim.
+- **Athena's M1 module** (Skinner & Ostriker 2013, arXiv:1306.0010),
+  second order: piecewise-linear reconstruction and HLL. Its compact
+  source is a Gaussian profile (seen in a summary of the section, not
+  verbatim; the width in cells was not found). Kim, Kim & Ostriker 2017
+  (arXiv:1711.06277) describe their M1 source as smoothed over the cell
+  scale and needing 4–5 cells to build up the point-source flux (from the
+  search summary, not read).
+- No paper was found that shows second-order M1 with a one-cell source on
+  a fixed Cartesian grid, the case that makes the beams here.
+
+**For runs.** An injection scheme does not rescue second-order M1 with
+one-cell sources: it would have to put the photons over about 3 cells in
+rms radius (§10.7: Gaussian σ ≥ 2), with or without a flux, and the field
+is then smoothed on that scale. First-order GLF is the scheme the
+cosmological M1 codes use, and it is round.
+
+**Not done.** A flux seeded on a Gaussian profile; a shell without the
+central cusp; any change of the solver. The AREPO-RT and Athena papers'
+point-source sections were not read in full.
+
+**Files.** `tools/analysis/moment_transfer.cpp` (`ball`, `ballflux`),
+`tools/analysis/moment_point_source.py` (`slices` for any N). On klone:
+`$RUNS/m1o2/beamcheck/ball.sh`, `shells_ball*.txt`.

@@ -120,8 +120,9 @@ def slices(n, lam, out, ncols, items):
         im = ax.imshow(sl, origin="lower", cmap="RdBu_r", norm=LogNorm(0.1, 10), extent=(-h, n - h, -h, n - h),
                        interpolation="nearest")
         ax.set_title(title.replace("\\n", "\n") or p, fontsize=10)
-        ax.set_xticks([-24, -12, 0, 12, 24])
-        ax.set_yticks([-24, -12, 0, 12, 24])
+        t = 3 * n // 16
+        ax.set_xticks([-2 * t, -t, 0, t, 2 * t])
+        ax.set_yticks([-2 * t, -t, 0, t, 2 * t])
         ax.tick_params(labelsize=8)
     for ax in axs.flat[len(items):]:
         ax.axis("off")
