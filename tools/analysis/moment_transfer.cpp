@@ -14,9 +14,12 @@
 // the transport (moment_inject = 1), before it (0), or after it spread over
 // their first cell of travel (2, mk::inject_first_cell).
 //
-//   moment_transfer N lambda nsrc m1|otvet|iso nsteps out_prefix [seed] [inject] [nsub] [order]
+//   moment_transfer N lambda nsrc m1|otvet|iso nsteps out_prefix [seed] [inject] [nsub] [order] [sigma]
 //
 // order = 2: moment_order = 2 (moment_transport2 of rt_moments.cpp; nsub >= 6).
+// sigma > 0 (cells; docs/rt_moments.md section 10.7): each of the nsrc
+// sources is a Gaussian of that rms width (periodic, cut at 5 sigma, total
+// 1) instead of one cell: a source the grid resolves.
 //
 // lambda in cells; nsrc = 0: every cell a source, L = 1 + 0.3 g (g a unit
 // Gaussian, L >= 0.05), the linear regime; nsrc > 0: that many random cells
@@ -41,7 +44,8 @@ using namespace radray;
 
 int main(int argc, char** argv) {
   if (argc < 7) {
-    std::fprintf(stderr, "usage: %s N lambda nsrc m1|otvet|iso nsteps out [seed] [inject] [nsub] [order]\n", argv[0]);
+    std::fprintf(stderr, "usage: %s N lambda nsrc m1|otvet|iso nsteps out [seed] [inject] [nsub] [order] [sigma]\n",
+                 argv[0]);
     return 1;
   }
   const int N = std::atoi(argv[1]);
@@ -54,6 +58,7 @@ int main(int argc, char** argv) {
   const int inject_after = argc > 8 ? std::atoi(argv[8]) : 1;
   const int nsub = argc > 9 ? std::atoi(argv[9]) : 4;
   const int order = argc > 10 ? std::atoi(argv[10]) : 1;
+  const double sigma = argc > 11 ? std::atof(argv[11]) : 0.0;
   if (order == 2 && nsub < 6) {
     std::fprintf(stderr, "order 2 needs nsub >= 6\n");
     return 2;
@@ -71,7 +76,27 @@ int main(int argc, char** argv) {
     for (std::int64_t c = 0; c < nc; ++c) L[c] = static_cast<float>(std::max(0.05, 1.0 + 0.3 * g(rng)));
   } else {
     std::uniform_int_distribution<std::int64_t> u(0, nc - 1);
-    for (long s = 0; s < nsrc; ++s) L[u(rng)] += 1.0f;
+    for (long s = 0; s < nsrc; ++s) {
+      const std::int64_t c0 = u(rng);
+      if (!(sigma > 0)) {
+        L[c0] += 1.0f;
+        continue;
+      }
+      // a Gaussian of rms width sigma around the centre of cell c0, total 1
+      const int i0 = static_cast<int>(c0 % N), j0 = static_cast<int>((c0 / N) % N),
+                k0 = static_cast<int>(c0 / (static_cast<std::int64_t>(N) * N));
+      const int R = std::min(static_cast<int>(std::ceil(5 * sigma)), (N - 1) / 2);
+      std::vector<double> w(2 * R + 1);
+      double sum = 0;
+      for (int a = -R; a <= R; ++a) sum += w[a + R] = std::exp(-0.5 * a * a / (sigma * sigma));
+      for (double& v : w) v /= sum;
+      for (int c = -R; c <= R; ++c)
+        for (int b = -R; b <= R; ++b)
+          for (int a = -R; a <= R; ++a) {
+            const std::int64_t i = ((i0 + a) % N + N) % N, j = ((j0 + b) % N + N) % N, k = ((k0 + c) % N + N) % N;
+            L[i + N * (j + N * k)] += static_cast<float>(w[a + R] * w[b + R] * w[c + R]);
+          }
+    }
   }
 
   // OTVET tensor: h = P / tr P, P = L convolved with the kernel

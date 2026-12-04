@@ -2220,7 +2220,7 @@ against 1 % at first order. With a source in every cell the clamp never
 acts under the first three limiters (0 of 7.5 × 10⁹ face states; the
 unlimited run was not finished).
 
-**4. Why (an interpretation, not shown).** In M1 a state with |F| = ĉN has
+**4. Why (an interpretation; §10.7 tests the parts of it that can be tested).** In M1 a state with |F| = ĉN has
 no pressure across its direction of travel, so parallel beams of any
 profile across are a steady solution: nothing in the equations restores a
 radial fan once the flux directions are parallel. The fan from a source one
@@ -2777,3 +2777,143 @@ What the 256³ runs say about its questions:
 `igm_stats.py`'s numbers). On klone: `$RUNS/m1o2/step1/` (outputs),
 `$RUNS/m1o2/step1_post.sh` (the job that makes them),
 `$RUNS/m1o2/bin/radhydro` (the binary).
+
+### 10.7 Are the beams an error? A resolved source and an independent solver
+
+*2026-12-03, asked by the user: why are there grid-aligned beams, are they
+not spurious; run a resolved source; implement another second-order
+method to check.*
+
+**Answer.** The beams are not physical (the exact field of a source is
+round), and they are not a coding error in `moment_transport2`. They are
+what M1 does with a source the grid does not resolve once the transport's
+dissipation is low:
+
+- a source three or more cells wide is round at second order;
+- an independent solver reproduces the solver's field;
+- a scheme that never needs the realizability clamp still makes beams;
+- the HLL flux makes beams already at first order;
+- splitting the update by axis changes nothing.
+
+![slices](figures/moment_order2_resolved_source.png)
+
+*N over the exact field in the grid plane through the source, 64³,
+λ = 16 cells. Top: the solver, first order, second order, and second
+order with a Gaussian source of rms width 2 and 4 cells. Bottom: the
+independent solver with the solver's scheme, with slopes that need no
+clamp, and with the HLL flux at first and second order. The frame beyond
+about 27 cells is where the light of the periodic images meets: M1's
+streams cannot cross and pile up there, in every panel. Data:
+[`figures/moment_order2_resolved_source.txt`](figures/moment_order2_resolved_source.txt).*
+
+**The realizability clamp** (for reference). An M1 state is realizable if
+N ≥ 0 and |F| ≤ ĉN: no radiation field has more flux than all its photons
+moving one way, and the closure is defined only there. The second-order
+scheme extrapolates N and each component of F to the faces separately, so
+a face state can have |F| > ĉN; the clamp keeps N and the direction of F
+and sets |F| = ĉN (`face_flux`, and `realizable_cell` after each stage).
+It conserves photons and changes the momentum flux.
+
+**1. A resolved source** (`moment_transfer … sigma`: a Gaussian of rms
+width σ cells instead of one cell; M1, `moment_inject = 2`, first order
+with `moment_nsub = 4`, second with 6; `$RUNS/m1o2/beamcheck/cxx.sh`).
+rms/mean of N over the exact field on shells, and the axis, face-diagonal
+and body-diagonal means at 16 cells:
+
+| N³, λ | σ | order | rms at 8 | 16 | 24 | 32 | 48 cells | axis | face diag. | body diag. |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 64³, 16 | 0 | 1 | 0.04 | 0.01 | 0.02 | | | 0.98 | 0.96 | 0.96 |
+| | 0 | 2 | 0.82 | 1.53 | 1.90 | | | 5.8 | 0.05 | 0.36 |
+| | 1 | 2 | 0.34 | 0.71 | 0.87 | | | 2.0 | 0.22 | 0.25 |
+| | 2 | 2 | 0.02 | 0.11 | 0.18 | | | 1.05 | 0.83 | 0.72 |
+| | 3 | 2 | 0.01 | 0.02 | 0.05 | | | 0.95 | 0.92 | 0.88 |
+| | 4 | 2 | 0.01 | 0.01 | 0.02 | | | 0.95 | 0.95 | 0.94 |
+| 128³, 32 | 0 | 1 | 0.03 | 0.00 | 0.01 | 0.01 | 0.03 | 0.99 | 0.98 | 0.98 |
+| | 0 | 2 | 0.78 | 1.44 | 1.80 | 2.01 | 2.27 | 5.7 | 0.06 | 0.53 |
+| | 2 | 2 | 0.02 | 0.11 | 0.19 | 0.29 | 0.49 | 1.09 | 0.86 | 0.76 |
+| | 4 | 2 | 0.01 | 0.01 | 0.02 | 0.03 | 0.10 | 0.99 | 0.98 | 0.98 |
+| | 8 | 2 | 0.00 | 0.00 | 0.00 | 0.00 | 0.02 | 1.01 | 1.01 | 1.01 |
+
+- First order is at 0.00–0.01 at 16 cells for every σ (data file).
+- **The beams go with the resolution of the source.** σ = 1 halves them,
+  σ = 2 leaves 11 % rms at 16 cells, σ ≥ 3 leaves 2 % or less.
+- **They are set in cells from the source, not by λ.** The one-cell
+  source at 128³ with λ = 32 has the 64³ run's field at the same number
+  of cells (5.7 against 5.8 on the axes at 16 cells).
+- **What is left grows with distance.** σ = 2 at 128³: 0.11, 0.29, 0.49
+  at 16, 32, 48 cells; σ = 4: 0.01, 0.03, 0.10 (the last shells also feel
+  the periodic images, 0.03 at first order). An angular error made near
+  the source is not damped further out, as expected of a flow without
+  transverse pressure. The pattern at those radii was not examined.
+
+**2. An independent solver** (`tools/analysis/m1_order2_check.py`: numpy,
+double precision, N and F only, no code shared with the solver; isotropic
+injection after the transport, the driver's `inject = 1`; 64³, λ = 16,
+400 steps; `$RUNS/m1o2/beamcheck/py.sh`). At 16 cells from a one-cell
+source, and the rms for the σ = 2 source:
+
+| scheme | rms/mean | axis | face diag. | body diag. | faces clamped | rms, σ = 2 |
+|---|---|---|---|---|---|---|
+| the solver (`inject = 1`) | 1.48 | 5.36 | 0.04 | 0.27 | (10.8 %, §10.5) | 0.11 |
+| the solver's scheme (MC slopes, clamp, GLF, unsplit two-stage) | 1.48 | 5.36 | 0.04 | 0.27 | 10.5 % | 0.11 |
+| slopes scaled so the face states are realizable: no clamp | 1.16 | 3.91 | 0.28 | 0.13 | 0.001 % | 0.11 |
+| one axis at a time (split) | 1.45 | 5.23 | 0.04 | 0.26 | 9.9 % | 0.11 |
+| minmod slopes | 0.33 | 0.62 | 0.70 | 0.50 | 2.7 % | |
+| minmod slopes, scaled: no clamp | 0.33 | 0.62 | 0.70 | 0.50 | 2 · 10⁻⁸ | |
+| HLL flux, second order | 3.57 | 11.1 | 0.09 | 0.57 | 10.8 % | 0.04 |
+| first order, GLF | 0.00 | 0.95 | 0.94 | 0.94 | 0 | 0.01 |
+| first order, HLL flux | 0.20 | 1.52 | 1.01 | 0.73 | 0 | 0.19 |
+
+- **The solver's field is reproduced.** First order agrees with
+  `moment_transfer` to 7 · 10⁻⁷ in every cell (float32 against double).
+  Second order has the same shell statistics to the digits shown at every
+  radius and an rms difference of 3 · 10⁻⁵ of the rms field; cell by cell
+  the median difference is 0.2 %, larger only in the nearly empty cells
+  between the beams (the limiter amplifies the rounding there). With
+  σ = 2 the median is 3 · 10⁻⁶ and the maximum 1.6 %.
+- **The clamp is not the cause.** With the slopes of a cell scaled by one
+  factor so that both face states stay realizable, the clamp acts on
+  10⁻⁵ of the face states and the beams are still there: 3.9 times the
+  exact field on the axes and 0.13–0.28 on the diagonals. The clamp makes
+  them narrower and stronger (5.4 on the axes). With minmod the clamp
+  changes nothing.
+- **A less dissipative flux makes it worse.** HLL with the M1 system's
+  own extreme wave speeds (a table in |F|/N and the angle to the face
+  normal, from the numerical Jacobian of the closure; check values in the
+  data file: ±1/√3 at F = 0, the cosine of the angle at |F| = N) is
+  anisotropic at first order already, 1.5 on the axes and 0.73 on the body
+  diagonals at 16 cells, where GLF is round to 1 %. At second order it
+  has 11 times the exact field on the axes. Its second-order field is not
+  symmetric about the source, which the scheme should keep to the
+  accuracy of the table (a few 10⁻⁴); it looks unsteady, and its details are
+  not to be trusted. With σ = 2 second-order HLL is rounder than
+  second-order GLF (0.04 against 0.11), and first-order HLL is not round
+  (0.19).
+- **Unsplit or split makes no difference.**
+- With minmod the excess is no longer on the axes (0.62 there, maxima of
+  1.8 elsewhere on the shell): an anisotropy of 33 %, not axis beams.
+
+**What this establishes about §10.5's explanation.** Its two parts that
+could be tested hold: the anisotropy is made where the source is not
+resolved (item 1), and it grows as the scheme's dissipation falls,
+through the limiter, the flux function and the order alike (item 2 and
+§10.5 item 3). That a free-streaming M1 flow has no transverse pressure
+to undo it is a property of the closure, not tested here. First-order GLF
+is round because its dissipation near the source is as large as the flux.
+
+**For runs.** Every source of a reionization run is one cell, so
+second-order M1 is in the first row of item 1 wherever few sources light
+a cell (§10.6). Spreading the sources over a few cells would remove the
+beams; it would also smooth Γ on the scale of the spreading. Not done, and
+not proposed without the user: it changes what the run means.
+
+**Not done.** No other code was run (a published second-order M1 solver
+would be the independent check of the scheme itself, as distinct from its
+implementation). No third-order or characteristic-wise reconstruction.
+OTVET was not rerun. The second-order HLL field's asymmetry was not
+tracked down.
+
+**Files.** `tools/analysis/moment_transfer.cpp` (the `sigma` argument),
+`tools/analysis/m1_order2_check.py`, `tools/analysis/moment_point_source.py`
+(`shells` for extended sources, `slices`). On klone:
+`$RUNS/m1o2/beamcheck/`.
