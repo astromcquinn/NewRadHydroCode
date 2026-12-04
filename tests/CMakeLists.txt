@@ -118,8 +118,10 @@ if(Python3_Interpreter_FOUND)
                        SKIP_RETURN_CODE 77)
   # The 21cmFAST excursion-set criterion (B1 of docs/taueff_21cmfast.md) on a
   # spherical overdensity: the ionised ball has the radius the criterion
-  # gives (with py21cmfast importable, also 21cmFAST itself against the numpy
-  # mirror); skipped without scipy
+  # gives; run-src (the criterion on a run's own sources) on a point source
+  # and a halo-catalog round trip (with py21cmfast importable, also 21cmFAST
+  # itself against the numpy mirror, on the sphere and on point sources);
+  # skipped without scipy
   add_test(NAME excursion_set_selftest
            COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/analysis/excursion_set.py
                    --selftest)
