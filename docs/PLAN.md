@@ -2211,3 +2211,13 @@ Thread prompt of 2026-11-23:
   free path test with `moment_inject = 2` at 32³–256³ (run on klone,
   `runs/inj2_suite/unif`), and the ionization-front and shadow tests
   redone with it.
+
+## The 512³ M1 run with second-order transport is made (2026-12-03)
+
+* The 256³ test of `docs/rt_moments.md` §10.6 put every epoch in the
+  grid-axis beam regime, for which the request said not to run 512³.
+* **User decision**, after seeing that result and the Γ power spectra of
+  the 256³ runs: "could we start the M1 512^3 2nd order transport". The
+  run is `reion512late_m1_fc_o2`: `reion512late_m1_fc` with
+  `moment_order = 2` and `moment_nsub = 6`, nothing else changed.
+* **Not decided:** whether second order enters the paper.

@@ -2220,7 +2220,7 @@ against 1 % at first order. With a source in every cell the clamp never
 acts under the first three limiters (0 of 7.5 × 10⁹ face states; the
 unlimited run was not finished).
 
-**4. Why (an interpretation, not shown).** In M1 a state with |F| = ĉN has
+**4. Why (an interpretation; §10.7 tests the parts of it that can be tested).** In M1 a state with |F| = ĉN has
 no pressure across its direction of travel, so parallel beams of any
 profile across are a steady solution: nothing in the equations restores a
 radial fan once the flux directions are parallel. The fan from a source one
@@ -2274,3 +2274,939 @@ x_V, measures the beams in a reionization run without a model.
 **Not done.** No change to the solver; `moment_order = 2` is as it was. A
 limiter option would not remove the beams (item 3). No full-physics run
 with second order here; the 256³ pair and the 512³ run of the request.
+
+### 10.6 Does second-order M1 make grid-axis beams in a reionization box? (256³, klone)
+
+*2026-12-03, asked by the user. §10.5 finds that second-order M1 sends the light of isolated sources
+along the grid axes. This section measures whether a reionization run is
+in that regime, to decide whether a 512³ run with `moment_order = 2` is
+worth making.*
+
+**Answer.** It is, at every epoch: from x_HII,V = 0.12 to after overlap
+the power of Γ_HI in the wavevectors that lie in a coordinate plane is
+1.25–2 times the rays' share at k ≈ 4–13 h/Mpc, where first order's is
+within 9 % of it. Around the 100 brightest sources Γ along the axes is
+1.25–1.5 times Γ along the face diagonals at 8 cells, relative to the
+rays. By the user's rule the 512³ run `reion512late_m1_fc_o2` was not
+made. (The user then asked for it; it is in §10.9, with the same
+result.)
+
+**Runs** (`tools/hyak/rt_convergence.sh beam`, 256³, 20 Mpc/h, the
+`rtconv` series' ICs and physics, the frozen binary of `main` 8248903,
+one cpu-g2 node and 192 threads each, in `$RUNS/rtconv_N256_beam_*`):
+
+| run | settings | label | wall time | RT | RT substeps | s per substep |
+|---|---|---|---|---|---|---|
+| `beam_rays` | the rays | Rays | 2.69 h | 2.40 h | – | – |
+| `beam_m1` | M1, `moment_inject = 2` | M1 | 1.13 h | 0.99 h | 7745 | 0.46 |
+| `beam_m1_n6` | the same with `moment_nsub = 6` (the control for the substeps) | M1 n6 | 1.43 h | 1.30 h | 7749 | 0.60 |
+| `beam_m1_o2` | the same with `moment_order = 2`, `moment_nsub = 6` | M1 o2 | 8.87 h | 8.74 h | 7837 | 4.01 |
+
+- The first two repeat `rtconv_N256_rays` and `rtconv_N256_rays_m1_inj2`
+  with more output redshifts (`zdata1` = 15, 9.15, 7.4, 7, 6.6, 6.5, 6.25,
+  6, 5.75, 5.5, 5.25, 5, 4.75), because those runs have no cubes below
+  x_HII,V = 0.42 and one after overlap.
+- **Check:** the 56 cubes of the steps both have (after step 20) are
+  identical byte for byte, and so is `stats.txt` of all 50 shared steps
+  apart from the output counter `idata1`. So neither the output schedule
+  nor the binary (the threaded injection of §10.4) changes a run.
+- Snapshots: steps 26, 32, 34, 36, 37, 38, 40, 42, 45, 47, 49, 52. The
+  runs are compared at the same step. Second order's x_HII,V is
+  0.006–0.024 above the rays' there (0.123 against 0.117 at step 26).
+- M1 n6 agrees with M1 to 0.01 in A and in the stacks, and has up to
+  5 % more P_Γ at k ≥ 10 h/Mpc. It is left out of the tables (it is in
+  the data files). The substeps are not the cause of anything here.
+
+**Step 0.** `main` 8248903 built on klone (gcc 13.2, Release, OpenMP,
+FFTW3f float-omp); the fast suite passes, 188 of 188. The threaded
+injection of §10.4, measured at 256³ on 192 threads over the same 49
+steps and 7021 substeps (`beam_m1` against `rtconv_N256_rays_m1_inj2`,
+which the binary before §10.4 ran):
+
+| | RT total | per substep | per substep, steps 45–49 | run total |
+|---|---|---|---|---|
+| before §10.4 | 1.10 h | 0.56 s | 1.10 s | 1.22 h |
+| `main` | 0.83 h | 0.42 s | 0.82 s | 0.95 h |
+
+That is 1.33 times faster in the RT. The two runs were on different
+nodes, and no 512³ run was made with the new binary, so §10.4's "not
+measured at 512³" still stands.
+
+**Measures** (`tools/analysis/gamma_beams.py`; the field is
+`gammaHI_avg`):
+
+- `aniso`: A(k) = the mean power of the modes with exactly one wavevector
+  component zero over that of the modes with all three nonzero, in
+  `gamma_power.py`'s |k| bins, for Γ_HI and x_HII. A beam along a grid
+  axis is narrow across two axes and long along one, so its power is in
+  the first set. Reported as R = A_run/A_rays. The error is the scatter
+  of R between the three coordinate planes taken one at a time, divided
+  by √3.
+- The same command writes P_run/P_rays by the direction of the
+  wavevector: "plane" as above, "near" (no zero component, within 6° of
+  a coordinate plane) and "far" (more than 17° from all three).
+- `stacks`: Γ/Γ_rays in the same cells around the brightest source
+  cells, in shells 0.8 r to 1.25 r for r = 2, 4, 8, 16 and 32 cells, for
+  the cells within 10° of a grid axis, of a face diagonal and of a body
+  diagonal.
+- `slices`: log Γ through the brightest sources, the runs side by side.
+- `nsrc`: the sources per λ³, by count and by (ΣL)²/ΣL², with λ the 1/e
+  mean free path from ionized starts (`igm_stats.py`).
+
+**The rule** (the user's): an epoch is in the beam regime if A of second
+order exceeds the rays' by more than 5 % and by more than three times the
+error while first order's does not, or if the axis and face-diagonal
+stacks differ by more than 20 % at r ≥ 8 cells.
+
+**1. The anisotropy of P_Γ.** R ± error per bin; the header is the bin's
+k in h/Mpc; `*` marks R − 1 above 0.05 and above three errors. "rays,
+A − 1" is the rays' own departure from 1, the noise floor of A itself.
+Below k ≈ 2.5 h/Mpc a bin has under 100 modes in the planes, the rays'
+own A scatters by up to ±0.7, and nothing can be told.
+
+| z | x_V | run | 2.7 | 3.4 | 4.2 | 5.3 | 6.7 | 8.3 | 10.4 | 13.1 | 16.4 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| | | modes in the planes | 162 | 204 | 372 | 570 | 918 | 1428 | 2214 | 3522 | 5628 |
+| 9.10 | 0.12 | rays, A − 1 | +0.02 | +0.19 | +0.17 | +0.21 | +0.15 | +0.05 | +0.17 | +0.03 | +0.05 |
+| | | M1 | 0.93 ± 0.05 | 0.96 ± 0.08 | 1.01 ± 0.02 | 1.02 ± 0.03 | 1.01 ± 0.03 | 1.01 ± 0.04 | 1.02 ± 0.02 | 1.05 ± 0.02 | 1.05 ± 0.01* |
+| | | M1 o2 | 1.32 ± 0.25 | 1.34 ± 0.11 | 1.48 ± 0.06* | 1.44 ± 0.07* | 1.41 ± 0.05* | 1.44 ± 0.02* | 1.37 ± 0.05* | 1.25 ± 0.03* | 1.15 ± 0.02* |
+| 7.35 | 0.31 | rays, A − 1 | -0.04 | +0.14 | +0.12 | +0.13 | +0.12 | +0.10 | +0.10 | +0.01 | +0.04 |
+| | | M1 | 0.97 ± 0.03 | 0.93 ± 0.07 | 0.97 ± 0.04 | 1.00 ± 0.00 | 1.00 ± 0.05 | 1.01 ± 0.03 | 1.02 ± 0.02 | 1.04 ± 0.01 | 1.05 ± 0.01* |
+| | | M1 o2 | 1.05 ± 0.15 | 1.16 ± 0.19 | 1.30 ± 0.03* | 1.47 ± 0.10* | 1.45 ± 0.11* | 1.42 ± 0.02* | 1.31 ± 0.01* | 1.24 ± 0.02* | 1.15 ± 0.01* |
+| 6.93 | 0.42 | rays, A − 1 | -0.00 | +0.10 | +0.06 | +0.16 | +0.13 | +0.13 | +0.06 | +0.06 | +0.06 |
+| | | M1 | 0.97 ± 0.08 | 0.96 ± 0.04 | 1.01 ± 0.02 | 1.01 ± 0.02 | 1.01 ± 0.03 | 1.01 ± 0.02 | 1.01 ± 0.01 | 1.01 ± 0.02 | 1.04 ± 0.03 |
+| | | M1 o2 | 1.10 ± 0.24 | 1.24 ± 0.11 | 1.34 ± 0.05* | 1.47 ± 0.13* | 1.50 ± 0.13* | 1.44 ± 0.04* | 1.36 ± 0.03* | 1.27 ± 0.05* | 1.17 ± 0.03* |
+| 6.56 | 0.52 | rays, A − 1 | -0.06 | +0.11 | +0.07 | +0.17 | +0.10 | +0.13 | +0.04 | +0.09 | +0.08 |
+| | | M1 | 0.97 ± 0.06 | 0.96 ± 0.06 | 0.96 ± 0.05 | 0.99 ± 0.02 | 1.00 ± 0.04 | 1.01 ± 0.02 | 1.02 ± 0.02 | 1.03 ± 0.01 | 1.05 ± 0.02 |
+| | | M1 o2 | 1.33 ± 0.41 | 1.34 ± 0.25 | 1.30 ± 0.10* | 1.47 ± 0.10* | 1.55 ± 0.10* | 1.43 ± 0.06* | 1.41 ± 0.02* | 1.28 ± 0.02* | 1.17 ± 0.03* |
+| 6.40 | 0.57 | rays, A − 1 | -0.05 | +0.03 | -0.02 | +0.12 | +0.05 | +0.11 | -0.02 | +0.10 | +0.09 |
+| | | M1 | 0.98 ± 0.02 | 0.98 ± 0.06 | 0.97 ± 0.05 | 0.99 ± 0.03 | 1.03 ± 0.05 | 1.02 ± 0.02 | 1.02 ± 0.02 | 1.02 ± 0.02 | 1.03 ± 0.02 |
+| | | M1 o2 | 1.30 ± 0.40 | 1.39 ± 0.29 | 1.30 ± 0.11 | 1.49 ± 0.09* | 1.58 ± 0.09* | 1.41 ± 0.02* | 1.38 ± 0.02* | 1.28 ± 0.01* | 1.13 ± 0.03* |
+| 6.25 | 0.62 | rays, A − 1 | -0.03 | +0.03 | -0.01 | +0.12 | +0.05 | +0.12 | +0.02 | +0.13 | +0.09 |
+| | | M1 | 1.02 ± 0.03 | 0.99 ± 0.06 | 0.97 ± 0.02 | 0.99 ± 0.03 | 1.04 ± 0.03 | 1.03 ± 0.02 | 1.02 ± 0.02 | 1.02 ± 0.02 | 1.03 ± 0.02 |
+| | | M1 o2 | 1.38 ± 0.40 | 1.52 ± 0.30 | 1.46 ± 0.12* | 1.63 ± 0.14* | 1.63 ± 0.11* | 1.49 ± 0.05* | 1.39 ± 0.03* | 1.26 ± 0.02* | 1.14 ± 0.03* |
+| 5.98 | 0.71 | rays, A − 1 | -0.06 | +0.00 | -0.05 | +0.02 | -0.03 | +0.15 | +0.04 | +0.05 | +0.02 |
+| | | M1 | 1.07 ± 0.06 | 1.01 ± 0.05 | 0.99 ± 0.04 | 1.00 ± 0.02 | 1.02 ± 0.03 | 1.01 ± 0.02 | 1.03 ± 0.01 | 1.04 ± 0.01 | 1.06 ± 0.01* |
+| | | M1 o2 | 1.49 ± 0.44 | 1.51 ± 0.29 | 1.49 ± 0.11* | 1.67 ± 0.14* | 1.68 ± 0.12* | 1.55 ± 0.06* | 1.41 ± 0.03* | 1.28 ± 0.02* | 1.18 ± 0.02* |
+| 5.74 | 0.79 | rays, A − 1 | -0.01 | -0.02 | +0.01 | +0.03 | -0.05 | +0.08 | +0.00 | +0.00 | -0.03 |
+| | | M1 | 1.04 ± 0.05 | 1.00 ± 0.04 | 0.98 ± 0.04 | 1.00 ± 0.00 | 1.02 ± 0.02 | 1.02 ± 0.01 | 1.04 ± 0.01 | 1.05 ± 0.01 | 1.06 ± 0.01* |
+| | | M1 o2 | 1.28 ± 0.44 | 1.48 ± 0.29 | 1.53 ± 0.18 | 1.66 ± 0.15* | 1.75 ± 0.08* | 1.52 ± 0.06* | 1.43 ± 0.04* | 1.28 ± 0.03* | 1.18 ± 0.02* |
+| 5.40 | 0.92 | rays, A − 1 | -0.07 | -0.03 | -0.01 | +0.05 | -0.04 | +0.05 | -0.07 | -0.07 | -0.04 |
+| | | M1 | 0.99 ± 0.06 | 0.97 ± 0.06 | 1.00 ± 0.04 | 0.99 ± 0.03 | 1.01 ± 0.03 | 1.03 ± 0.02 | 1.05 ± 0.02 | 1.06 ± 0.02* | 1.06 ± 0.01* |
+| | | M1 o2 | 1.29 ± 0.22 | 1.53 ± 0.29 | 1.59 ± 0.21 | 1.61 ± 0.13* | 1.70 ± 0.05* | 1.57 ± 0.06* | 1.45 ± 0.07* | 1.28 ± 0.03* | 1.17 ± 0.02* |
+| 5.18 | 0.98 | rays, A − 1 | -0.06 | -0.06 | -0.06 | +0.02 | -0.06 | +0.02 | -0.08 | -0.02 | +0.03 |
+| | | M1 | 1.03 ± 0.09 | 0.96 ± 0.02 | 1.01 ± 0.00 | 1.03 ± 0.03 | 1.01 ± 0.04 | 1.04 ± 0.01 | 1.06 ± 0.01* | 1.07 ± 0.01* | 1.07 ± 0.02* |
+| | | M1 o2 | 1.54 ± 0.38 | 1.57 ± 0.25 | 1.75 ± 0.26 | 1.75 ± 0.06* | 1.84 ± 0.03* | 1.71 ± 0.07* | 1.54 ± 0.06* | 1.32 ± 0.03* | 1.17 ± 0.03* |
+| 4.96 | 1.00 | rays, A − 1 | -0.09 | -0.07 | -0.06 | +0.03 | -0.07 | -0.01 | -0.11 | -0.06 | -0.07 |
+| | | M1 | 1.07 ± 0.04 | 0.93 ± 0.04 | 0.95 ± 0.05 | 1.01 ± 0.02 | 1.04 ± 0.03 | 1.06 ± 0.02 | 1.08 ± 0.03 | 1.09 ± 0.03 | 1.08 ± 0.02* |
+| | | M1 o2 | 1.42 ± 0.28 | 1.46 ± 0.21 | 1.54 ± 0.24 | 1.62 ± 0.17* | 1.79 ± 0.15* | 1.69 ± 0.10* | 1.66 ± 0.07* | 1.52 ± 0.01* | 1.25 ± 0.02* |
+| 4.69 | 1.00 | rays, A − 1 | -0.09 | -0.03 | -0.10 | -0.06 | -0.11 | +0.06 | +0.04 | +0.01 | -0.06 |
+| | | M1 | 1.12 ± 0.02* | 1.04 ± 0.05 | 1.01 ± 0.08 | 1.02 ± 0.18 | 1.06 ± 0.16 | 0.97 ± 0.12 | 0.91 ± 0.11 | 0.99 ± 0.05 | 1.13 ± 0.06 |
+| | | M1 o2 | 1.95 ± 0.34 | 1.99 ± 0.41 | 2.24 ± 0.49 | 2.05 ± 0.24* | 2.02 ± 0.19* | 1.87 ± 0.23* | 1.70 ± 0.13* | 1.50 ± 0.08* | 1.31 ± 0.04* |
+
+- Second order: R = 1.3–1.8 at k = 4–10 h/Mpc at every epoch, falling to
+  1.13–1.3 at k = 16; 1.7–2.2 at the last snapshot, with larger errors.
+- First order: within 6 % at k = 4–8 at every epoch. It is 1.03–1.08 at
+  k = 16 (marked in some bins), more after overlap. That is a small
+  anisotropy of the first-order scheme at the grid scale.
+- P_xHII: second order is 1.1–1.35 in one to three bins at
+  k ≈ 2–4 h/Mpc before x_HII,V ≈ 0.8, and 1.13–1.3 at k = 4–16 at
+  x_HII,V = 0.12; none at x_HII,V ≥ 0.9 apart from one bin at
+  k = 2.2 at the last snapshot
+  ([`figures/moment_beams_256_aniso.txt`](figures/moment_beams_256_aniso.txt)).
+
+![anisotropy](figures/moment_beams_256_aniso.png)
+
+*A of the rays (black) and R of first-order (blue) and second-order M1
+(orange), for Γ_HI (top) and x_HII (bottom), at x_HII,V = 0.31, 0.71,
+0.92 and after overlap.*
+
+**2. Directional stacks.** Γ/Γ_rays summed over the cells of a direction
+class around the 100 brightest source cells (0.37–0.46 of the
+luminosity), the axis class over the face-diagonal class:
+
+| z | run | r = 4 | r = 8 | r = 16 | r = 32 |
+|---|---|---|---|---|---|
+| 9.10 | M1 | 1.161 | 1.022 | 0.984 | 0.972 |
+| 9.10 | M1 o2 | 1.542 | 1.453 | 1.237 | 1.059 |
+| 7.35 | M1 | 1.180 | 1.012 | 0.982 | 0.976 |
+| 7.35 | M1 o2 | 1.607 | 1.339 | 1.162 | 1.051 |
+| 6.93 | M1 | 1.137 | 1.007 | 0.990 | 0.976 |
+| 6.93 | M1 o2 | 1.504 | 1.390 | 1.187 | 1.073 |
+| 6.56 | M1 | 1.153 | 1.011 | 0.989 | 0.988 |
+| 6.56 | M1 o2 | 1.586 | 1.428 | 1.220 | 1.072 |
+| 6.40 | M1 | 1.173 | 1.009 | 0.996 | 0.984 |
+| 6.40 | M1 o2 | 1.604 | 1.403 | 1.198 | 1.067 |
+| 6.25 | M1 | 1.206 | 1.011 | 0.993 | 0.996 |
+| 6.25 | M1 o2 | 1.572 | 1.384 | 1.193 | 1.073 |
+| 5.98 | M1 | 1.216 | 1.045 | 1.014 | 1.003 |
+| 5.98 | M1 o2 | 1.683 | 1.494 | 1.264 | 1.080 |
+| 5.74 | M1 | 1.179 | 1.030 | 0.992 | 0.994 |
+| 5.74 | M1 o2 | 1.683 | 1.527 | 1.253 | 1.075 |
+| 5.40 | M1 | 1.219 | 1.043 | 0.999 | 0.987 |
+| 5.40 | M1 o2 | 1.711 | 1.521 | 1.183 | 1.049 |
+| 5.18 | M1 | 1.132 | 1.024 | 0.997 | 0.990 |
+| 5.18 | M1 o2 | 1.486 | 1.463 | 1.148 | 1.037 |
+| 4.96 | M1 | 1.172 | 1.009 | 0.993 | 0.993 |
+| 4.96 | M1 o2 | 1.471 | 1.250 | 1.066 | 1.020 |
+| 4.69 | M1 | 1.079 | 0.988 | 1.003 | 0.996 |
+| 4.69 | M1 o2 | 1.295 | 1.126 | 1.037 | 1.010 |
+
+- Second order: 1.25–1.53 at r = 8 until z = 4.96, 1.15–1.26 at r = 16
+  before overlap, 1.13 at r = 8 at the last snapshot. The excess is both
+  more light along the axes and less along the diagonals: at
+  x_HII,V = 0.31 and r = 8, Γ/Γ_rays is 1.05 on the axes, 0.78 on the
+  face diagonals and 0.82 on the body diagonals, where first order has
+  0.84, 0.83 and 0.83.
+- First order: 1.08–1.22 at r = 4 (the 27-cell injection's footprint),
+  within 5 % from r = 8.
+- Around the 1000 brightest source cells (0.69–0.81 of the luminosity)
+  second order's ratio is 1.05–1.11 at r = 8 before overlap and 1.01–1.03
+  after: under the rule's 20 %. The beams are those of the brightest
+  sources ([`figures/moment_beams_256_stacks.txt`](figures/moment_beams_256_stacks.txt)).
+
+**3. Slices.**
+
+![slices at z = 7.35](figures/moment_beams_256_slices_z7.35.png)
+
+![slices at z = 4.96](figures/moment_beams_256_slices_z4.96.png)
+
+*log Γ_HI in the plane of the three brightest source cells, 81 cells
+across, at x_HII,V = 0.31 (top figure) and after overlap (bottom): rays,
+M1, M1 n6, M1 o2. The colour scale is per row.*
+
+Second order draws crosses along the grid axes through the bright
+sources at both epochs, and at x_HII,V = 0.31 the ionized region itself
+is a cross. After overlap the crosses sit on a background that is as
+smooth as first order's.
+
+**4. Sources per λ³** (the rays' run; N_grid³ λ³ in cells):
+
+| z | x_V | λ (cells) | source cells | (ΣL)²/ΣL² | per λ³, by count | per λ³, by (ΣL)²/ΣL² |
+|---|---|---|---|---|---|---|
+| 9.10 | 0.12 | 10 | 9933 | 216 | 0.62 | 0.013 |
+| 7.35 | 0.31 | 24 | 23826 | 336 | 20 | 0.28 |
+| 6.93 | 0.42 | 31 | 26470 | 393 | 46 | 0.69 |
+| 6.56 | 0.52 | 38 | 29678 | 388 | 99 | 1.3 |
+| 6.40 | 0.57 | 42 | 30484 | 396 | 136 | 1.8 |
+| 6.25 | 0.62 | 46 | 31123 | 387 | 175 | 2.2 |
+| 5.98 | 0.71 | 54 | 32879 | 311 | 317 | 3 |
+| 5.74 | 0.79 | 70 | 33292 | 312 | 686 | 6.4 |
+| 5.40 | 0.92 | 138 | 34779 | 317 | 5430 | 50 |
+| 5.18 | 0.98 | 319 | 35071 | 297 | 6.8e+04 | 574 |
+| 4.96 | 1.00 | 834 | 34910 | 322 | 1.2e+06 | 1.1e+04 |
+| 4.69 | 1.00 | 1453 | 35131 | 298 | 6.4e+06 | 5.4e+04 |
+
+- By count the box passes §10.5's threshold of 16 sources per λ³ from
+  x_HII,V ≈ 0.3. Weighted by luminosity it passes 1 at x_HII,V ≈ 0.5 and
+  16 only at x_HII,V ≈ 0.85–0.9.
+- After overlap λ is 3 to 6 box lengths and there are at least 10⁴
+  sources per λ³ by either count, yet R is 1.5–2. **Many sources per λ³
+  do not remove the beams from P_Γ** (in §10.5's test box 16 per λ³
+  did): Γ near a bright source is still that source's,
+  out to the radius where it falls to the background (the stacks: 16
+  cells or more before overlap, about 8 after).
+
+**5. P_Γ, the ionized gas and the source cells against the rays.**
+
+P_Γ/P_Γ(rays), all modes:
+
+| z | x_V | run | 0.31 | 0.72 | 1.4 | 2.7 | 5.3 | 10.4 | 16.4 |
+|---|---|---|---|---|---|---|---|---|---|
+| 9.10 | 0.12 | M1 | 1.05 | 1.00 | 0.92 | 0.89 | 0.91 | 0.91 | 0.98 |
+| | | M1 o2 | 0.90 | 0.82 | 0.84 | 0.97 | 1.15 | 1.11 | 1.15 |
+| 7.35 | 0.31 | M1 | 1.05 | 0.87 | 1.07 | 0.87 | 0.85 | 0.88 | 0.94 |
+| | | M1 o2 | 0.93 | 0.78 | 1.03 | 1.13 | 1.27 | 1.21 | 1.19 |
+| 6.93 | 0.42 | M1 | 1.06 | 0.92 | 0.92 | 0.88 | 0.86 | 0.89 | 0.95 |
+| | | M1 o2 | 0.96 | 0.90 | 0.93 | 1.25 | 1.34 | 1.27 | 1.23 |
+| 6.56 | 0.52 | M1 | 1.08 | 0.95 | 0.82 | 0.90 | 0.85 | 0.88 | 0.95 |
+| | | M1 o2 | 0.98 | 0.99 | 0.91 | 1.31 | 1.36 | 1.29 | 1.26 |
+| 6.40 | 0.57 | M1 | 1.09 | 0.95 | 0.85 | 0.92 | 0.87 | 0.89 | 0.96 |
+| | | M1 o2 | 0.99 | 1.03 | 0.97 | 1.33 | 1.37 | 1.27 | 1.27 |
+| 6.25 | 0.62 | M1 | 1.09 | 0.93 | 0.89 | 0.91 | 0.86 | 0.88 | 0.94 |
+| | | M1 o2 | 1.00 | 1.05 | 0.99 | 1.31 | 1.36 | 1.28 | 1.24 |
+| 5.98 | 0.71 | M1 | 1.13 | 1.07 | 1.00 | 0.86 | 0.86 | 0.87 | 0.93 |
+| | | M1 o2 | 1.00 | 1.23 | 1.15 | 1.27 | 1.33 | 1.25 | 1.24 |
+| 5.74 | 0.79 | M1 | 1.05 | 1.19 | 1.03 | 0.88 | 0.88 | 0.88 | 0.94 |
+| | | M1 o2 | 0.95 | 1.21 | 1.12 | 1.30 | 1.37 | 1.27 | 1.27 |
+| 5.40 | 0.92 | M1 | 0.73 | 1.32 | 1.06 | 0.98 | 1.02 | 1.00 | 1.09 |
+| | | M1 o2 | 0.62 | 1.38 | 1.15 | 1.45 | 1.62 | 1.47 | 1.49 |
+| 5.18 | 0.98 | M1 | 0.08 | 0.72 | 0.82 | 0.82 | 0.94 | 0.98 | 1.06 |
+| | | M1 o2 | 0.06 | 0.76 | 0.82 | 1.14 | 1.36 | 1.37 | 1.36 |
+| 4.96 | 1.00 | M1 | 0.04 | 0.22 | 0.24 | 0.49 | 0.62 | 0.68 | 0.76 |
+| | | M1 o2 | 0.02 | 0.39 | 0.40 | 0.69 | 0.93 | 0.92 | 0.99 |
+| 4.69 | 1.00 | M1 | 0.06 | 0.09 | 0.12 | 0.33 | 0.49 | 0.72 | 0.75 |
+| | | M1 o2 | 0.10 | 0.22 | 0.26 | 0.56 | 0.79 | 1.03 | 1.11 |
+
+r(k) with the rays:
+
+| z | x_V | run | 0.31 | 0.72 | 1.4 | 2.7 | 5.3 | 10.4 | 16.4 |
+|---|---|---|---|---|---|---|---|---|---|
+| 9.10 | 0.12 | M1 | 1.00 | 0.99 | 0.96 | 0.96 | 0.99 | 1.00 | 1.00 |
+| | | M1 o2 | 1.00 | 0.99 | 0.94 | 0.88 | 0.91 | 0.96 | 0.99 |
+| 7.35 | 0.31 | M1 | 1.00 | 0.95 | 0.92 | 0.91 | 0.97 | 0.99 | 1.00 |
+| | | M1 o2 | 1.00 | 0.95 | 0.88 | 0.78 | 0.86 | 0.95 | 0.99 |
+| 6.93 | 0.42 | M1 | 1.00 | 0.92 | 0.89 | 0.89 | 0.97 | 0.99 | 0.99 |
+| | | M1 o2 | 0.99 | 0.91 | 0.86 | 0.75 | 0.83 | 0.95 | 0.99 |
+| 6.56 | 0.52 | M1 | 0.99 | 0.88 | 0.85 | 0.89 | 0.97 | 0.99 | 1.00 |
+| | | M1 o2 | 0.99 | 0.87 | 0.81 | 0.74 | 0.82 | 0.95 | 0.99 |
+| 6.40 | 0.57 | M1 | 0.99 | 0.86 | 0.85 | 0.88 | 0.96 | 0.99 | 0.99 |
+| | | M1 o2 | 0.99 | 0.84 | 0.81 | 0.72 | 0.82 | 0.95 | 0.99 |
+| 6.25 | 0.62 | M1 | 0.99 | 0.84 | 0.85 | 0.89 | 0.96 | 0.99 | 0.99 |
+| | | M1 o2 | 0.99 | 0.82 | 0.81 | 0.72 | 0.82 | 0.95 | 0.98 |
+| 5.98 | 0.71 | M1 | 0.98 | 0.77 | 0.86 | 0.90 | 0.97 | 0.98 | 0.98 |
+| | | M1 o2 | 0.98 | 0.76 | 0.83 | 0.75 | 0.86 | 0.95 | 0.99 |
+| 5.74 | 0.79 | M1 | 0.97 | 0.74 | 0.85 | 0.90 | 0.97 | 0.99 | 0.99 |
+| | | M1 o2 | 0.97 | 0.75 | 0.81 | 0.76 | 0.85 | 0.96 | 0.99 |
+| 5.40 | 0.92 | M1 | 0.95 | 0.69 | 0.80 | 0.89 | 0.97 | 0.99 | 0.99 |
+| | | M1 o2 | 0.93 | 0.72 | 0.74 | 0.73 | 0.84 | 0.95 | 0.98 |
+| 5.18 | 0.98 | M1 | 0.79 | 0.73 | 0.79 | 0.88 | 0.96 | 0.99 | 0.99 |
+| | | M1 o2 | 0.85 | 0.74 | 0.74 | 0.72 | 0.83 | 0.95 | 0.98 |
+| 4.96 | 1.00 | M1 | 0.79 | 0.84 | 0.81 | 0.90 | 0.96 | 0.99 | 0.99 |
+| | | M1 o2 | 0.94 | 0.83 | 0.75 | 0.73 | 0.81 | 0.91 | 0.93 |
+| 4.69 | 1.00 | M1 | 0.96 | 0.82 | 0.78 | 0.88 | 0.91 | 0.66 | 0.70 |
+| | | M1 o2 | 0.94 | 0.79 | 0.72 | 0.71 | 0.82 | 0.93 | 0.97 |
+
+Ratios to the rays (median Γ over x_HI < 0.01; λ the 1/e mean free path
+from ionized starts; Γ in the source cells):
+
+| z | x_V rays | x_V M1 | x_V M1 o2 | median Γ: M1 | M1 o2 | λ_mfp: M1 | M1 o2 | source-cell Γ, median: M1 | M1 o2 | source cells, ratio of sums: M1 | M1 o2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 9.10 | 0.117 | 0.117 | 0.123 | 0.99 | 1.01 | 1.00 | 0.81 | 0.90 | 0.93 | 1.00 | 1.06 |
+| 7.35 | 0.313 | 0.314 | 0.328 | 1.00 | 0.94 | 1.00 | 0.81 | 0.92 | 0.93 | 0.98 | 1.04 |
+| 6.93 | 0.417 | 0.414 | 0.433 | 0.99 | 0.93 | 1.00 | 0.80 | 0.92 | 0.91 | 0.97 | 1.02 |
+| 6.56 | 0.523 | 0.519 | 0.540 | 1.02 | 0.95 | 0.99 | 0.83 | 0.92 | 0.89 | 0.97 | 1.00 |
+| 6.40 | 0.572 | 0.568 | 0.589 | 1.02 | 0.97 | 1.00 | 0.83 | 0.91 | 0.89 | 0.97 | 1.00 |
+| 6.25 | 0.619 | 0.614 | 0.636 | 1.02 | 0.97 | 1.03 | 0.87 | 0.91 | 0.88 | 0.97 | 1.00 |
+| 5.98 | 0.706 | 0.701 | 0.724 | 1.06 | 1.02 | 1.03 | 0.90 | 0.90 | 0.87 | 0.95 | 0.99 |
+| 5.74 | 0.787 | 0.787 | 0.807 | 1.02 | 1.01 | 1.02 | 0.93 | 0.90 | 0.87 | 0.95 | 0.98 |
+| 5.40 | 0.918 | 0.932 | 0.943 | 0.91 | 0.91 | 0.97 | 0.96 | 0.85 | 0.82 | 0.92 | 0.94 |
+| 5.18 | 0.984 | 1.000 | 1.000 | 0.94 | 1.01 | 1.22 | 1.28 | 0.82 | 0.85 | 0.89 | 0.92 |
+| 4.96 | 1.000 | 1.000 | 1.000 | 1.08 | 1.11 | 1.01 | 1.02 | 0.99 | 1.00 | 0.95 | 0.99 |
+| 4.69 | 1.000 | 1.000 | 1.000 | 1.05 | 1.07 | 1.02 | 1.03 | 0.99 | 1.01 | 0.96 | 0.99 |
+
+- At k ≥ 2.7 h/Mpc first order has 0.85–0.98 of the rays' power until
+  x_HII,V = 0.8. Second order has 1.13–1.37 at x_HII,V = 0.3–0.8
+  (0.97–1.15 at 0.12, 1.45–1.62 at 0.92), and r falls from 0.88–0.97 to
+  0.72–0.86 at k = 2.7–5.3.
+- After overlap both are far below the rays at k ≤ 1.4 h/Mpc. Second
+  order is closer in amplitude at every k (0.69–0.99 against 0.49–0.76
+  at k = 2.7–16 at z = 4.96) with a lower r (0.73–0.93 against
+  0.90–0.99).
+- The history moves earlier: z(x_HII,V = 0.1) by 0.12, 0.5 by 0.06, 0.9
+  by 0.06 against the rays, where first order is within 0.03. The end of
+  reionization (0.999) is the same as first order's.
+- λ is 0.80–0.83 of the rays' until x_HII,V ≈ 0.6 (first order: 1.00).
+  The medians of Γ and the source cells differ from first order's by up
+  to 0.07.
+- First order at the last snapshot (z = 4.69) has r = 0.66–0.70 at
+  k = 10–16 and a noisy A. Its `Luv` there differs from the other runs'
+  ((ΣL)²/ΣL² = 314 against 298), so the sources are not the same set at
+  that step. Not looked into; the z = 4.96 snapshot does not have it.
+
+**How much of second order's small-scale power is beams.**
+P_Γ/P_Γ(rays) by the direction of the wavevector:
+
+| z | run | modes | 1.4 | 2.7 | 4.2 | 6.7 | 10.4 | 16.4 |
+|---|---|---|---|---|---|---|---|---|
+| 9.10 | M1 | all | 0.92 | 0.89 | 0.89 | 0.90 | 0.91 | 0.98 |
+| | M1 | far | 0.91 | 0.96 | 0.87 | 0.86 | 0.88 | 0.92 |
+| | M1 o2 | all | 0.84 | 0.97 | 1.10 | 1.09 | 1.11 | 1.15 |
+| | M1 o2 | plane | 0.93 | 1.21 | 1.53 | 1.48 | 1.50 | 1.31 |
+| | M1 o2 | near | - | - | 1.44 | 1.44 | 1.44 | 1.30 |
+| | M1 o2 | far | 0.74 | 0.74 | 0.63 | 0.63 | 0.78 | 0.94 |
+| 7.35 | M1 | all | 1.07 | 0.87 | 0.83 | 0.87 | 0.88 | 0.94 |
+| | M1 | far | 1.05 | 0.92 | 0.84 | 0.84 | 0.85 | 0.88 |
+| | M1 o2 | all | 1.03 | 1.13 | 1.13 | 1.22 | 1.21 | 1.19 |
+| | M1 o2 | plane | 1.13 | 1.18 | 1.41 | 1.71 | 1.56 | 1.36 |
+| | M1 o2 | near | - | - | 1.36 | 1.65 | 1.57 | 1.35 |
+| | M1 o2 | far | 0.82 | 0.89 | 0.78 | 0.72 | 0.79 | 0.96 |
+| 6.56 | M1 | all | 0.82 | 0.90 | 0.85 | 0.86 | 0.88 | 0.95 |
+| | M1 | far | 0.86 | 0.94 | 0.86 | 0.84 | 0.84 | 0.90 |
+| | M1 o2 | all | 0.91 | 1.31 | 1.25 | 1.31 | 1.29 | 1.26 |
+| | M1 o2 | plane | 0.92 | 1.65 | 1.56 | 1.96 | 1.78 | 1.46 |
+| | M1 o2 | near | - | - | 1.58 | 1.76 | 1.70 | 1.45 |
+| | M1 o2 | far | 0.67 | 1.03 | 0.78 | 0.73 | 0.86 | 1.03 |
+| 5.98 | M1 | all | 1.00 | 0.86 | 0.86 | 0.86 | 0.87 | 0.93 |
+| | M1 | far | 0.88 | 0.84 | 0.86 | 0.84 | 0.83 | 0.87 |
+| | M1 o2 | all | 1.15 | 1.27 | 1.24 | 1.31 | 1.25 | 1.24 |
+| | M1 o2 | plane | 1.22 | 1.74 | 1.76 | 2.11 | 1.73 | 1.45 |
+| | M1 o2 | near | - | - | 1.72 | 1.86 | 1.64 | 1.43 |
+| | M1 o2 | far | 0.65 | 0.79 | 0.69 | 0.77 | 0.81 | 1.00 |
+| 5.40 | M1 | all | 1.06 | 0.98 | 1.01 | 1.00 | 1.00 | 1.09 |
+| | M1 | far | 1.24 | 1.01 | 1.01 | 0.99 | 0.96 | 1.01 |
+| | M1 o2 | all | 1.15 | 1.45 | 1.52 | 1.60 | 1.47 | 1.49 |
+| | M1 o2 | plane | 1.15 | 1.78 | 2.26 | 2.59 | 2.10 | 1.73 |
+| | M1 o2 | near | - | - | 1.96 | 2.30 | 1.95 | 1.70 |
+| | M1 o2 | far | 0.99 | 0.96 | 0.94 | 0.95 | 0.98 | 1.22 |
+| 4.96 | M1 | all | 0.24 | 0.49 | 0.59 | 0.64 | 0.68 | 0.76 |
+| | M1 | far | 0.27 | 0.48 | 0.63 | 0.63 | 0.65 | 0.71 |
+| | M1 o2 | all | 0.40 | 0.69 | 0.85 | 0.94 | 0.92 | 0.99 |
+| | M1 o2 | plane | 0.40 | 0.90 | 1.24 | 1.60 | 1.49 | 1.23 |
+| | M1 o2 | near | - | - | 1.08 | 1.36 | 1.30 | 1.15 |
+| | M1 o2 | far | 0.38 | 0.48 | 0.62 | 0.58 | 0.59 | 0.83 |
+| 4.69 | M1 | all | 0.12 | 0.33 | 0.49 | 0.50 | 0.72 | 0.75 |
+| | M1 | far | 0.18 | 0.31 | 0.52 | 0.54 | 0.77 | 0.68 |
+| | M1 o2 | all | 0.26 | 0.56 | 0.68 | 0.88 | 1.03 | 1.11 |
+| | M1 o2 | plane | 0.28 | 0.94 | 1.35 | 1.67 | 1.70 | 1.44 |
+| | M1 o2 | near | - | - | 1.10 | 1.38 | 1.48 | 1.31 |
+| | M1 o2 | far | 0.15 | 0.25 | 0.29 | 0.48 | 0.64 | 0.94 |
+
+- All of second order's excess over the rays is in or near the
+  coordinate planes: 1.2–2.1 times the rays' power there at k = 4–10,
+  and "near" (not in a plane, within 6°) follows "plane", as it should
+  for beams of finite length.
+- More than 17° from the planes second order has **less** power than
+  first order until x_HII,V = 0.8: 0.63–0.86 of the rays' at k = 4–10
+  against 0.82–0.90. After overlap, at z = 4.96, the two agree to 0.06
+  at k = 2.7–10 (0.48–0.62 against 0.48–0.65). At k = 16 second order
+  is higher at every epoch (0.94–1.05 against 0.87–0.92 until
+  x_HII,V = 0.8, 0.83 against 0.71 at z = 4.96).
+- The "far" numbers are not those of a beam-free second-order M1: the
+  light in the beams is missing from the other directions.
+
+**Verdict per epoch** (the rule above; bins of k = 0.3–16 h/Mpc):
+
+| z | x_V (rays) | P_Γ bins where M1 o2 is anisotropic and M1 is not | max R (k > 2.5) | P_xHII bins | stacks beyond 20 % at r ≥ 8 | beam regime |
+|---|---|---|---|---|---|---|
+| 9.10 | 0.12 | 6 of 15 (k = 4.2–13.1) | 1.48 at k = 4.2 | 6 of 15 (k = 1.7–16.4) | 100 brightest, r = 8: 1.45; 100 brightest, r = 16: 1.24 | yes |
+| 7.35 | 0.31 | 6 of 15 (k = 4.2–13.1) | 1.47 at k = 5.3 | 1 of 15 (k = 3.4–3.4) | 100 brightest, r = 8: 1.34 | yes |
+| 6.93 | 0.42 | 7 of 15 (k = 4.2–16.4) | 1.50 at k = 6.7 | 3 of 15 (k = 2.2–4.2) | 100 brightest, r = 8: 1.39 | yes |
+| 6.56 | 0.52 | 7 of 15 (k = 4.2–16.4) | 1.55 at k = 6.7 | 3 of 15 (k = 2.7–13.1) | 100 brightest, r = 8: 1.43; 100 brightest, r = 16: 1.22 | yes |
+| 6.40 | 0.57 | 6 of 15 (k = 5.3–16.4) | 1.58 at k = 6.7 | 1 of 15 (k = 2.7–2.7) | 100 brightest, r = 8: 1.40 | yes |
+| 6.25 | 0.62 | 7 of 15 (k = 4.2–16.4) | 1.63 at k = 5.3 | 2 of 15 (k = 3.4–10.4) | 100 brightest, r = 8: 1.38 | yes |
+| 5.98 | 0.71 | 6 of 15 (k = 4.2–13.1) | 1.68 at k = 6.7 | 2 of 15 (k = 2.7–4.2) | 100 brightest, r = 8: 1.49; 100 brightest, r = 16: 1.26 | yes |
+| 5.74 | 0.79 | 5 of 15 (k = 5.3–13.1) | 1.75 at k = 6.7 | 1 of 15 (k = 2.7–2.7) | 100 brightest, r = 8: 1.53; 100 brightest, r = 16: 1.25 | yes |
+| 5.40 | 0.92 | 4 of 15 (k = 5.3–10.4) | 1.70 at k = 6.7 | 0 of 15 | 100 brightest, r = 8: 1.52 | yes |
+| 5.18 | 0.98 | 4 of 15 (k = 1.4–8.3) | 1.84 at k = 6.7 | 0 of 15 | 100 brightest, r = 8: 1.46 | yes |
+| 4.96 | 1.00 | 5 of 15 (k = 5.3–13.1) | 1.79 at k = 6.7 | 0 of 15 | 100 brightest, r = 8: 1.25 | yes |
+| 4.69 | 1.00 | 6 of 15 (k = 5.3–16.4) | 2.24 at k = 4.2 | 1 of 15 (k = 2.2–2.2) | none | yes |
+
+Every epoch is in the beam regime by the P_Γ criterion. The stack
+criterion is met until z = 4.96 and not at the last snapshot.
+
+**Step 2: the 512³ run was not made** (the user's rule for "beams after
+overlap too").
+
+- *Cost, had it been made:* second order's RT took 8.8 times first
+  order's at 256³ on 192 threads (8.74 h against 0.99 h; §9 has 10–18
+  times per substep). On `reion512late_m1_fc`'s
+  8.85 h of RT that is about 78 h, 3.4 days with the rest; by cells and
+  substeps (4.0 s × 8 × 7092) about 63 h. So 2.6–3.4 days on one cpu-g2
+  node: feasible.
+- *A late switch* (first order until x_HII,V ≈ 0.9, then second order)
+  is not indicated, because the two snapshots after overlap are in the
+  beam regime too. `reion512late_m1_fc` kept only its last checkpoint
+  (step 99, z = 4.99), so it would also have needed a first-order rerun
+  with a checkpoint near x_HII,V = 0.9.
+- *2026-12-03, later: the user asked for the run anyway* ("could we
+  start the M1 512^3 2nd order transport"). `reion512late_m1_fc_o2` is
+  `reion512late_m1_fc` with `moment_order = 2` and `moment_nsub = 6` and
+  nothing else changed, on one cpu-g2 node with the binary of the 256³
+  test (main 8248903); submitted as job 43753435 with a 4-day limit
+  (klone's maintenance starts 2026-12-08 09:00). Its checkpoints are on
+  scrubbed; `runs/m1o2/make_512.sh submit` resubmits and resumes from the
+  newest one. Step 3 below follows when it is done.
+  **Cost, measured on its first RT steps (24–27):** 62–63 s per RT
+  substep against 3.4–4.0 s for the first-order run, a factor 17
+  (the 256³ pair: 15 at the start, 7 at the end, 8 over the run). With
+  the 256³ pair's growth of the cost the run needs about 4.5 days
+  (4.2–4.8), so it does not fit the 4-day limit: the checkpoint of step
+  90 is expected between the evening of 2026-12-06 and the early morning
+  of 2026-12-07, the limit is 2026-12-07 07:45. Plan: when that
+  checkpoint is written, cancel and resubmit at once with a limit that
+  ends before the maintenance (`TIME=… make_512.sh submit`), so that the
+  steps after 90 are not run twice.
+  **Done 2026-12-07** (resubmitted 2026-12-06 as job 43900231 from the
+  step-90 checkpoint): §10.9.
+- The older run `rtconv_N256_rays_m1_o2` (§8.3, `moment_inject = 1`)
+  gives the same picture (R = 1.3–1.6 at k = 5–10, crosses in the
+  slices), so the injection does not matter, as §10.5 found for single
+  sources. §8.3's "the cause is not known" for that run's extra P_Γ at
+  k = 2–16 and lower r is answered: beams.
+
+**Step 3 was not done here** (no 512³ run at the time; §10.9 has it,
+with the 512³ run). What the 256³ runs say about its questions:
+
+- *(a) Towards or away from the rays?* In P_Γ at k ≥ 2.7 h/Mpc before
+  overlap, away: from 10–15 % below the rays to 10–40 % above, with r
+  lower by 0.1–0.17 at k = 2.7–5.3. The rise is beams. Away from the
+  coordinate planes second order's P_Γ/P_Γ(rays) is 0.02–0.24 lower than
+  first order's at k = 4–10. After overlap the all-mode amplitude is closer and r is
+  lower.
+- *(b) Does M1's deficit after overlap still shrink toward high k?* Yes:
+  0.39 at k = 0.7, 0.69 at 2.7, 0.93 at 5.3, 0.99 at 16 (z = 4.96; first
+  order 0.22, 0.49, 0.62, 0.76). Away from the planes it shrinks as
+  well, and like first order's: 0.38, 0.48, 0.62, 0.58, 0.59, 0.83 at
+  k = 1.4, 2.7, 4.2, 6.7, 10.4, 16.4 against 0.27, 0.48, 0.63, 0.63,
+  0.65, 0.71.
+- *(c) "The shrinking of M1's deficit toward high k is numerical, and a
+  converged M1 would have less small-scale power":* not supported by
+  these runs, and not tested by them either. The less diffusive scheme
+  keeps the trend after overlap in every direction set, and has as much
+  power as first order away from the planes there (within about 0.1 at
+  k ≤ 10) and more at k = 16. Before overlap it does have less power
+  away from the planes (the 0.02–0.24 of (a)), which is the direction the statement
+  predicts. But second-order M1 in the beam regime is not a converged
+  M1, so neither result can be taken as the converged answer.
+- *(d) Against the differences between closures.* Second order changes
+  M1's P_Γ at k = 2.7–10 by a factor 1.3–1.6 from x_HII,V = 0.3 on (all
+  modes). The paper's M1 and OTVET differ by 1.4–2.1 at k = 5–8 at
+  z = 6.48–5.24 at 512³ (§10.3).
+  So the transport order moves M1 by as much as the closures differ, at
+  the scales where the closures are compared. At k ≤ 1.4 before overlap
+  the change is under 20 %; in x_HII,V it is 0.006–0.024.
+- *(e) Epochs in the beam regime:* all twelve, x_HII,V = 0.12 to
+  z = 4.69.
+
+**Not done, and why.**
+
+- The bit-for-bit check of the current binary against
+  `reion512late_m1_fc`'s first 30 steps and the restart test of a late
+  switch at 256³. The 512³ run, Step 3's paper tools with the label
+  `M1_o2` and A(k) at 512³ were made later: §10.9.
+- The paper's text and figures were not changed.
+
+**Files.** `tools/hyak/rt_convergence.sh` (phase `beam`),
+`tools/analysis/gamma_beams.py`. Data:
+[`figures/moment_beams_256_aniso.txt`](figures/moment_beams_256_aniso.txt),
+[`moment_beams_256_aniso_dir.txt`](figures/moment_beams_256_aniso_dir.txt),
+[`moment_beams_256_stacks.txt`](figures/moment_beams_256_stacks.txt),
+[`moment_beams_256_nsrc.txt`](figures/moment_beams_256_nsrc.txt),
+[`moment_beams_256_pk.txt`](figures/moment_beams_256_pk.txt),
+[`moment_beams_256_tables.txt`](figures/moment_beams_256_tables.txt)
+(every table above with M1 n6, the history, the source cells and
+`igm_stats.py`'s numbers). On klone: `$RUNS/m1o2/step1/` (outputs),
+`$RUNS/m1o2/step1_post.sh` (the job that makes them),
+`$RUNS/m1o2/bin/radhydro` (the binary).
+
+### 10.7 Are the beams an error? A resolved source and an independent solver
+
+*2026-12-03, asked by the user: why are there grid-aligned beams, are they
+not spurious; run a resolved source; implement another second-order
+method to check.*
+
+**Answer.** The beams are not physical (the exact field of a source is
+round), and they are not a coding error in `moment_transport2`. They are
+what M1 does with a source the grid does not resolve once the transport's
+dissipation is low:
+
+- a source three or more cells wide is round at second order;
+- an independent solver reproduces the solver's field;
+- a scheme that never needs the realizability clamp still makes beams;
+- the HLL flux makes beams already at first order;
+- splitting the update by axis changes nothing.
+
+![slices](figures/moment_order2_resolved_source.png)
+
+*N over the exact field in the grid plane through the source, 64³,
+λ = 16 cells. Top: the solver, first order, second order, and second
+order with a Gaussian source of rms width 2 and 4 cells. Bottom: the
+independent solver with the solver's scheme, with slopes that need no
+clamp, and with the HLL flux at first and second order. The frame beyond
+about 27 cells is where the light of the periodic images meets: M1's
+streams cannot cross and pile up there, in every panel. Data:
+[`figures/moment_order2_resolved_source.txt`](figures/moment_order2_resolved_source.txt).*
+
+**The realizability clamp** (for reference). An M1 state is realizable if
+N ≥ 0 and |F| ≤ ĉN: no radiation field has more flux than all its photons
+moving one way, and the closure is defined only there. The second-order
+scheme extrapolates N and each component of F to the faces separately, so
+a face state can have |F| > ĉN; the clamp keeps N and the direction of F
+and sets |F| = ĉN (`face_flux`, and `realizable_cell` after each stage).
+It conserves photons and changes the momentum flux.
+
+**1. A resolved source** (`moment_transfer … sigma`: a Gaussian of rms
+width σ cells instead of one cell; M1, `moment_inject = 2`, first order
+with `moment_nsub = 4`, second with 6; `$RUNS/m1o2/beamcheck/cxx.sh`).
+rms/mean of N over the exact field on shells, and the axis, face-diagonal
+and body-diagonal means at 16 cells:
+
+| N³, λ | σ | order | rms at 8 | 16 | 24 | 32 | 48 cells | axis | face diag. | body diag. |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 64³, 16 | 0 | 1 | 0.04 | 0.01 | 0.02 | | | 0.98 | 0.96 | 0.96 |
+| | 0 | 2 | 0.82 | 1.53 | 1.90 | | | 5.8 | 0.05 | 0.36 |
+| | 1 | 2 | 0.34 | 0.71 | 0.87 | | | 2.0 | 0.22 | 0.25 |
+| | 2 | 2 | 0.02 | 0.11 | 0.18 | | | 1.05 | 0.83 | 0.72 |
+| | 3 | 2 | 0.01 | 0.02 | 0.05 | | | 0.95 | 0.92 | 0.88 |
+| | 4 | 2 | 0.01 | 0.01 | 0.02 | | | 0.95 | 0.95 | 0.94 |
+| 128³, 32 | 0 | 1 | 0.03 | 0.00 | 0.01 | 0.01 | 0.03 | 0.99 | 0.98 | 0.98 |
+| | 0 | 2 | 0.78 | 1.44 | 1.80 | 2.01 | 2.27 | 5.7 | 0.06 | 0.53 |
+| | 2 | 2 | 0.02 | 0.11 | 0.19 | 0.29 | 0.49 | 1.09 | 0.86 | 0.76 |
+| | 4 | 2 | 0.01 | 0.01 | 0.02 | 0.03 | 0.10 | 0.99 | 0.98 | 0.98 |
+| | 8 | 2 | 0.00 | 0.00 | 0.00 | 0.00 | 0.02 | 1.01 | 1.01 | 1.01 |
+
+- First order is at 0.00–0.01 at 16 cells for every σ (data file).
+- **The beams go with the resolution of the source.** σ = 1 halves them,
+  σ = 2 leaves 11 % rms at 16 cells, σ ≥ 3 leaves 2 % or less.
+- **They are set in cells from the source, not by λ.** The one-cell
+  source at 128³ with λ = 32 has the 64³ run's field at the same number
+  of cells (5.7 against 5.8 on the axes at 16 cells).
+- **What is left grows with distance.** σ = 2 at 128³: 0.11, 0.29, 0.49
+  at 16, 32, 48 cells; σ = 4: 0.01, 0.03, 0.10 (the last shells also feel
+  the periodic images, 0.03 at first order). An angular error made near
+  the source is not damped further out, as expected of a flow without
+  transverse pressure. The pattern at those radii was not examined.
+
+**2. An independent solver** (`tools/analysis/m1_order2_check.py`: numpy,
+double precision, N and F only, no code shared with the solver; isotropic
+injection after the transport, the driver's `inject = 1`; 64³, λ = 16,
+400 steps; `$RUNS/m1o2/beamcheck/py.sh`). At 16 cells from a one-cell
+source, and the rms for the σ = 2 source:
+
+| scheme | rms/mean | axis | face diag. | body diag. | faces clamped | rms, σ = 2 |
+|---|---|---|---|---|---|---|
+| the solver (`inject = 1`) | 1.48 | 5.36 | 0.04 | 0.27 | (10.8 %, §10.5) | 0.11 |
+| the solver's scheme (MC slopes, clamp, GLF, unsplit two-stage) | 1.48 | 5.36 | 0.04 | 0.27 | 10.5 % | 0.11 |
+| slopes scaled so the face states are realizable: no clamp | 1.16 | 3.91 | 0.28 | 0.13 | 0.001 % | 0.11 |
+| one axis at a time (split) | 1.45 | 5.23 | 0.04 | 0.26 | 9.9 % | 0.11 |
+| minmod slopes | 0.33 | 0.62 | 0.70 | 0.50 | 2.7 % | |
+| minmod slopes, scaled: no clamp | 0.33 | 0.62 | 0.70 | 0.50 | 2 · 10⁻⁸ | |
+| HLL flux, second order | 3.57 | 11.1 | 0.09 | 0.57 | 10.8 % | 0.04 |
+| first order, GLF | 0.00 | 0.95 | 0.94 | 0.94 | 0 | 0.01 |
+| first order, HLL flux | 0.20 | 1.52 | 1.01 | 0.73 | 0 | 0.19 |
+
+- **The solver's field is reproduced.** First order agrees with
+  `moment_transfer` to 7 · 10⁻⁷ in every cell (float32 against double).
+  Second order has the same shell statistics to the digits shown at every
+  radius and an rms difference of 3 · 10⁻⁵ of the rms field; cell by cell
+  the median difference is 0.2 %, larger only in the nearly empty cells
+  between the beams (the limiter amplifies the rounding there). With
+  σ = 2 the median is 3 · 10⁻⁶ and the maximum 1.6 %.
+- **The clamp is not the cause.** With the slopes of a cell scaled by one
+  factor so that both face states stay realizable, the clamp acts on
+  10⁻⁵ of the face states and the beams are still there: 3.9 times the
+  exact field on the axes and 0.13–0.28 on the diagonals. The clamp makes
+  them narrower and stronger (5.4 on the axes). With minmod the clamp
+  changes nothing.
+- **A less dissipative flux makes it worse.** HLL with the M1 system's
+  own extreme wave speeds (a table in |F|/N and the angle to the face
+  normal, from the numerical Jacobian of the closure; check values in the
+  data file: ±1/√3 at F = 0, the cosine of the angle at |F| = N) is
+  anisotropic at first order already, 1.5 on the axes and 0.73 on the body
+  diagonals at 16 cells, where GLF is round to 1 %. At second order it
+  has 11 times the exact field on the axes. Its second-order field is not
+  symmetric about the source, which the scheme should keep to the
+  accuracy of the table (a few 10⁻⁴); it looks unsteady, and its details are
+  not to be trusted. With σ = 2 second-order HLL is rounder than
+  second-order GLF (0.04 against 0.11), and first-order HLL is not round
+  (0.19).
+- **Unsplit or split makes no difference.**
+- With minmod the excess is no longer on the axes (0.62 there, maxima of
+  1.8 elsewhere on the shell): an anisotropy of 33 %, not axis beams.
+
+**What this establishes about §10.5's explanation.** Its two parts that
+could be tested hold: the anisotropy is made where the source is not
+resolved (item 1), and it grows as the scheme's dissipation falls,
+through the limiter, the flux function and the order alike (item 2 and
+§10.5 item 3). That a free-streaming M1 flow has no transverse pressure
+to undo it is a property of the closure, not tested here. First-order GLF
+is round because its dissipation near the source is as large as the flux.
+
+**For runs.** Every source of a reionization run is one cell, so
+second-order M1 is in the first row of item 1 wherever few sources light
+a cell (§10.6). Spreading the sources over a few cells would remove the
+beams; it would also smooth Γ on the scale of the spreading. Not done, and
+not proposed without the user: it changes what the run means.
+
+**Not done.** No other code was run (a published second-order M1 solver
+would be the independent check of the scheme itself, as distinct from its
+implementation). No third-order or characteristic-wise reconstruction.
+OTVET was not rerun. The second-order HLL field's asymmetry was not
+tracked down.
+
+**Files.** `tools/analysis/moment_transfer.cpp` (the `sigma` argument),
+`tools/analysis/m1_order2_check.py`, `tools/analysis/moment_point_source.py`
+(`shells` for extended sources, `slices`). On klone:
+`$RUNS/m1o2/beamcheck/`.
+
+### 10.8 Can the injection make a one-cell source round? Flux seeding, and what published codes do
+
+*2026-12-04, asked by the user: is there a way to seed the fluxes so the
+emission is more isotropic, does the source injection help; the first
+order looks boxy too; would others not have seen this, or do they
+implement M1 so that it does not occur.*
+
+**Answer.**
+
+- **Seeding the flux does not help.** Giving the injected photons the
+  outward flux of a point source, over the first cell or over a sphere of
+  up to 4 cells, leaves the second-order beams (table). What reduces them
+  is the width of the region the photons are put into, with or without a
+  flux.
+- **First order is round.** The square outline in the first-order panels
+  is the periodic box, not the transport: it moves out with the box.
+- **Published codes have seen it.** RAMSES-RT reports the axis preference
+  for the HLL flux at first order and uses GLF for that reason, which is
+  this solver's first-order scheme. The second-order M1 codes read here
+  spread their sources over several cells.
+
+**1. Flux seeding** (`moment_transfer … ball ballflux`: the photons of a
+step enter as a point source's spread evenly in radius over a sphere of R
+cells, cell-averaged, with the outward free-streaming flux or with none;
+R = 1 with flux is `moment_inject = 2`. M1, second order, 64³, λ = 16
+cells; `$RUNS/m1o2/beamcheck/ball.sh`). rms/mean of N over the exact
+field on shells, and the means at 16 cells:
+
+| injected over | flux | rms radius (cells) | rms at 8 | 16 | 24 cells | axis | face diag. | body diag. |
+|---|---|---|---|---|---|---|---|---|
+| R = 1 | none | 0.6 | 0.66 | 1.30 | 1.62 | 4.6 | 0.03 | 0.28 |
+| R = 1 | outward | 0.6 | 0.82 | 1.53 | 1.90 | 5.8 | 0.05 | 0.37 |
+| R = 2 | none | 1.2 | 0.51 | 1.04 | 1.31 | 3.1 | 0.07 | 0.22 |
+| R = 2 | outward | 1.2 | 0.43 | 0.90 | 1.16 | 2.2 | 0.08 | 0.26 |
+| R = 3 | none | 1.7 | 0.31 | 0.68 | 0.84 | 2.2 | 0.23 | 0.25 |
+| R = 3 | outward | 1.7 | 0.26 | 0.57 | 0.71 | 1.9 | 0.36 | 0.31 |
+| R = 4 | none | 2.3 | 0.12 | 0.33 | 0.43 | 1.13 | 0.58 | 0.52 |
+| R = 4 | outward | 2.3 | 0.19 | 0.41 | 0.52 | 1.24 | 0.35 | 1.35 |
+| Gaussian σ = 1 (§10.7) | none | 1.7 | 0.34 | 0.71 | 0.87 | 2.0 | 0.22 | 0.25 |
+| Gaussian σ = 2 (§10.7) | none | 3.5 | 0.02 | 0.11 | 0.18 | 1.05 | 0.83 | 0.72 |
+| R = 2, first order | outward | 1.2 | 0.01 | 0.02 | 0.04 | 0.95 | 1.01 | 1.03 |
+| R = 3, first order | outward | 1.7 | 0.00 | 0.03 | 0.05 | 0.97 | 1.04 | 1.07 |
+
+![ball](figures/moment_order2_ball_injection.png)
+
+*N over the exact field in the grid plane through the source, second
+order, 64³, λ = 16 cells. Columns: the radius of the injection sphere.
+Top: no flux injected. Bottom: the outward flux. Data:
+[`figures/moment_order2_ball_injection.txt`](figures/moment_order2_ball_injection.txt).*
+
+- **The flux changes the anisotropy by 13–24 %, in either direction:**
+  worse at R = 1 and 4, better at R = 2 and 3. At R = 4 it moves the
+  excess to the body diagonals.
+- **The width of the injection sets it.** The sphere of R = 3 and the
+  Gaussian of σ = 1 have the same rms radius (1.7 cells) and the same
+  anisotropy (0.57–0.68 and 0.71); R = 4 (2.3 cells) lies between σ = 1
+  and σ = 2.
+- **It grows with distance** as in §10.7. At 128³ with λ = 32, with the
+  flux: R = 2 has 0.87, 1.28, 1.48 at 16, 32, 48 cells; R = 3 has 0.53,
+  0.75, 0.83; R = 4 has 0.44, 0.63, 0.72 (0.31, 0.51, 0.66 without).
+- **Why.** The flux of a cell is one vector. Near the source the grid
+  holds a few directions however the cells are filled, and nothing in the
+  free-streaming M1 flow spreads the photons in angle afterwards (no
+  transverse pressure; not tested separately, §10.7). The first-order
+  scheme's dissipation does spread them: with the same injections it is
+  round to 2–3 %.
+
+**2. First order and the box.** The same one-cell source (λ = 16) in a
+box of 128 cells instead of 64:
+
+![box](figures/moment_order2_box128.png)
+
+- The square outline of the first-order field moves from about 27 cells
+  to about 57. It is where the light of the periodic copies of the source
+  meets: M1's opposed streams cannot cross and pile up at the faces of the
+  box.
+- Inside it first order is round: rms/mean 0.02, 0.01, 0.00, 0.01, 0.02
+  at 12, 16, 24, 32, 48 cells.
+- Within 8 cells first order does favour the axes: 1.29 times the exact
+  field on them at 4 cells, 1.10 at 6, 1.07 at 8, 1.03 at 12.
+- The second-order beams go on growing in the larger box: 6.0, 8.8, 9.7
+  times the exact field on the axes at 16, 32, 48 cells.
+
+**3. Published codes** (read 2026-12-04 through a web search and the
+ar5iv copies; what could not be read verbatim is marked).
+
+- **RAMSES-RT** (Rosdahl et al. 2013, arXiv:1304.7126), first order, HLL
+  or GLF. It reports that the HLL flux gives radiation around isotropic
+  sources that is "noticeably asymmetric, due to the preference of the
+  axis directions", shows it in a figure, and that GLF is more diffusive
+  and more isotropic; the later RAMSES-RT papers use GLF for this. That
+  is the first-order HLL row of §10.7 (1.5 on the axes) against the GLF
+  row (round). ATON's scheme is the same first-order GLF (from memory,
+  not checked).
+- **AREPO-RT** (Kannan et al. 2019, arXiv:1804.01987), second order:
+  least-squares gradients with a limiter, Heun's method, HLL (GLF also
+  implemented), on a moving Voronoi mesh. A later paper using the code
+  (arXiv:2309.15900) says a star's photons are shared among its nearest
+  gas cells, 32 by default: an injection region about two cells in
+  radius, on a mesh with no global axes. Its own statement on the
+  sphericity of a point source was not read verbatim.
+- **Athena's M1 module** (Skinner & Ostriker 2013, arXiv:1306.0010),
+  second order: piecewise-linear reconstruction and HLL. Its compact
+  source is a Gaussian profile (seen in a summary of the section, not
+  verbatim; the width in cells was not found). Kim, Kim & Ostriker 2017
+  (arXiv:1711.06277) describe their M1 source as smoothed over the cell
+  scale and needing 4–5 cells to build up the point-source flux (from the
+  search summary, not read).
+- No paper was found that shows second-order M1 with a one-cell source on
+  a fixed Cartesian grid, the case that makes the beams here.
+
+**For runs.** An injection scheme does not rescue second-order M1 with
+one-cell sources: it would have to put the photons over about 3 cells in
+rms radius (§10.7: Gaussian σ ≥ 2), with or without a flux, and the field
+is then smoothed on that scale. First-order GLF is the scheme the
+cosmological M1 codes use, and it is round.
+
+**Not done.** A flux seeded on a Gaussian profile; a shell without the
+central cusp; any change of the solver. The AREPO-RT and Athena papers'
+point-source sections were not read in full.
+
+**Files.** `tools/analysis/moment_transfer.cpp` (`ball`, `ballflux`),
+`tools/analysis/moment_point_source.py` (`slices` for any N). On klone:
+`$RUNS/m1o2/beamcheck/ball.sh`, `shells_ball*.txt`.
+
+### 10.9 Second-order M1 in the paper's box (512³, 40 Mpc/h)
+
+*2026-12-07. The run the user asked for on 2026-12-03 (§10.6):
+`reion512late_m1_fc_o2` is the paper's M1 run `reion512late_m1_fc` with
+`moment_order = 2` and `moment_nsub = 6` and nothing else changed. This
+is Step 3 of §10.6, the paper's tools with the extra label `M1_o2`, and
+the beam measures of §10.6 at 512³.*
+
+**Answer.** The 256³ result holds in the paper's box, and is a little
+stronger. At every epoch second-order M1 has 1.5–1.8 times first-order
+M1's P_Γ at k = 2–10 h/Mpc (up to 2.5 at k = 2–3 at z = 4.99), all of
+the excess in and near the coordinate planes of **k** space, and a lower
+cross-correlation with the rays. Away from the planes it has less power
+than first order at k = 3–6. Below k ≈ 1 the two orders agree to
+10–20 % until the last snapshot.
+
+![P_Γ of the paper's runs and second-order M1](figures/moment_beams_512_pk_gamma.png)
+
+*`rt_suite_figures.py` on the suite's runs and second-order M1 (`M1_o2`,
+dashed purple; first order `M1`, blue). Top: Δ²(k) of δ_Γ; middle: over
+the rays'; bottom: r(k) with the rays.*
+
+**P_Γ against the rays** (the paper's four epochs; `rt_suite_figures.py`
+with the paper's options). P₁, P₂: first and second order; r: the
+cross-correlation coefficient with the rays.
+
+| z, x_V (rays) | k [h/Mpc] | 0.5 | 1.1 | 2.3 | 3.8 | 6.4 | 10.6 |
+|---|---|---|---|---|---|---|---|
+| 6.48, 0.54 | P₁/P_rays | 0.62 | 0.74 | 0.78 | 0.85 | 0.86 | 0.88 |
+| | P₂/P_rays | 0.56 | 0.95 | 1.22 | 1.40 | 1.49 | 1.44 |
+| | P₂/P₁ | 0.90 | 1.28 | 1.56 | 1.65 | 1.73 | 1.64 |
+| | r₁, r₂ | 0.86, 0.84 | 0.68, 0.66 | 0.85, 0.74 | 0.94, 0.79 | 0.98, 0.87 | 0.99, 0.95 |
+| 5.70, 0.80 | P₁/P_rays | 0.66 | 0.82 | 0.82 | 0.95 | 0.99 | 1.00 |
+| | P₂/P_rays | 0.64 | 1.10 | 1.33 | 1.56 | 1.66 | 1.62 |
+| | P₂/P₁ | 0.96 | 1.34 | 1.62 | 1.64 | 1.68 | 1.61 |
+| | r₁, r₂ | 0.65, 0.60 | 0.61, 0.61 | 0.83, 0.70 | 0.93, 0.79 | 0.98, 0.87 | 0.99, 0.95 |
+| 5.24, 0.96 | P₁/P_rays | 0.45 | 0.47 | 0.54 | 0.74 | 0.87 | 0.89 |
+| | P₂/P_rays | 0.40 | 0.63 | 0.95 | 1.21 | 1.40 | 1.42 |
+| | P₂/P₁ | 0.89 | 1.33 | 1.76 | 1.63 | 1.62 | 1.60 |
+| | r₁, r₂ | 0.34, 0.33 | 0.48, 0.51 | 0.79, 0.66 | 0.92, 0.75 | 0.97, 0.85 | 0.99, 0.94 |
+| 4.99, 1.00 | P₁/P_rays | 0.28 | 0.11 | 0.22 | 0.43 | 0.65 | 0.73 |
+| | P₂/P_rays | 0.34 | 0.24 | 0.53 | 0.76 | 1.00 | 1.16 |
+| | P₂/P₁ | 1.22 | 2.17 | 2.46 | 1.76 | 1.52 | 1.60 |
+| | r₁, r₂ | 0.35, 0.23 | 0.65, 0.62 | 0.87, 0.71 | 0.93, 0.76 | 0.97, 0.84 | 0.98, 0.93 |
+
+At 256³ (20 Mpc/h, §10.6) P₂/P₁ is 1.4–1.6 at k = 2–10 at the first
+three epochs; here it is 1.6–1.8.
+
+**Where the power is** (`gamma_beams.py aniso`). A is the power of the
+modes with one wavevector component zero over that of the modes with
+none; R is A over the rays' A.
+
+- R of second order at k = 2.3–10.6 is 1.4–1.8 at the six snapshots from
+  x_V = 0.42 to 0.88, 1.5–1.9 at z = 5.24 and 1.8–2.2 at z = 4.99
+  (k = 2.3–8.2). First order's R is within 5 % of 1 in the same bins.
+- P/P_rays by direction, first order then second order:
+
+| z | k [h/Mpc] | 3.0 | 4.9 | 8.2 | 13.6 |
+|---|---|---|---|---|---|
+| 6.48 | in a plane | 0.88, 2.11 | 0.86, 2.33 | 0.88, 2.22 | 0.92, 1.76 |
+| | more than 17° from the planes | 0.81, 0.76 | 0.86, 0.79 | 0.85, 0.87 | 0.85, 1.06 |
+| 5.70 | in a plane | 0.90, 2.22 | 0.99, 2.64 | 1.02, 2.53 | 1.06, 1.97 |
+| | more than 17° from the planes | 0.90, 0.85 | 0.98, 0.85 | 0.97, 0.96 | 0.98, 1.20 |
+| 5.24 | in a plane | 0.65, 1.70 | 0.84, 2.33 | 0.91, 2.43 | 0.96, 1.83 |
+| | more than 17° from the planes | 0.63, 0.60 | 0.83, 0.65 | 0.87, 0.80 | 0.87, 1.06 |
+| 4.99 | in a plane | 0.31, 1.20 | 0.58, 1.79 | 0.73, 2.08 | 0.79, 1.62 |
+| | more than 17° from the planes | 0.31, 0.29 | 0.56, 0.38 | 0.69, 0.59 | 0.72, 0.90 |
+
+  Away from the planes second order has 5–33 % less power than first
+  order at k = 3–6.4 at every epoch (5–13 % at the first two, 5–33 % at
+  the last two), and more from k ≈ 8–13 up. At 256³
+  the two were equal there after overlap (§10.6 (c)); at 512³ second
+  order is lower after overlap too.
+- Around the 100 brightest source cells (12 % of the luminosity), Γ
+  within 10° of a grid axis over Γ near a face diagonal, each relative to
+  the rays (`gamma_beams.py stacks`; the range over the eight
+  snapshots): 2.0–2.3 at 4 cells, 2.0–2.4 at 8, 1.4–1.7 at 16, 1.1–1.2
+  at 32. First order: 1.27–1.32 at 4 cells, 0.99–1.02 from 8 cells out.
+  Around the 1000 brightest: 1.17–1.34 at 8 cells.
+
+![Γ around the three brightest sources, z = 5.70](figures/moment_beams_512_slices_z5.70.png)
+
+*Γ in the grid plane through the three brightest source cells at
+z = 5.70 (x_V = 0.80): rays, first-order M1, second-order M1.
+[`moment_beams_512_slices_z4.99.png`](figures/moment_beams_512_slices_z4.99.png)
+is the same after overlap.*
+
+**The questions of Step 3 (§10.6), at 512³.**
+
+- *(a) Towards or away from the rays?* In P_Γ at k ≥ 2, away at the
+  first two epochs: from 0–20 % below the rays to 20–70 % above, with r
+  lower by 0.1–0.15 at k = 2–6. At z = 5.24 and 4.99 the amplitude is
+  closer to the rays' (first order is 10–80 % below them, second order
+  within 5–50 %) and r is lower by 0.13–0.17 at k = 2–5. The change is
+  beams at every epoch.
+- *(b) Does M1's deficit after overlap still shrink toward high k?* Yes:
+  P₂/P_rays = 0.24, 0.53, 0.76, 1.00, 1.16 at k = 1.1, 2.3, 3.8, 6.4,
+  10.6 at z = 4.99 (first order 0.11, 0.22, 0.43, 0.65, 0.73). Away from
+  the planes: 0.29, 0.38, 0.59, 0.90 at k = 3.0, 4.9, 8.2, 13.6 (first
+  order 0.31, 0.56, 0.69, 0.72).
+- *(c) "A converged M1 would have less small-scale power":* away from
+  the planes the less diffusive scheme does have less power than first
+  order at k = 3–6.4, by 5–33 %, before and after overlap. That is the
+  direction the statement predicts. Its all-mode power is higher, from
+  the beams, so the run is not a converged M1.
+- *(d) Against the differences between closures.* The transport order
+  changes M1's P_Γ at k = 2–10 by a factor 1.5–1.8. The paper's M1 and
+  OTVET differ by 1.2–1.7 at k = 2–8 at the first two epochs, 2–3 at
+  z = 5.24. Second-order M1's P_Γ/P_rays at k = 5 and 8 (1.46, 1.47;
+  1.63, 1.65; 1.31, 1.42) equals OTVET's at k = 8 and is 15–20 % above it
+  at k = 5 at the first two epochs (OTVET 1.23, 1.47; 1.41, 1.65), and is
+  20–25 % below it at z = 5.24 (1.71, 1.82).
+- *(e) Epochs in the beam regime:* all eight, x_V = 0.42 to z = 4.99.
+
+**The other measures of the paper** (the paper's tools; full tables in
+[`moment_beams_512_tables.txt`](figures/moment_beams_512_tables.txt)).
+
+| | first order | second order | rays |
+|---|---|---|---|
+| Δz of x_V = 0.25, 0.5, 0.75 against the rays | +0.01, +0.01, +0.03 | +0.06, +0.05, +0.07 | – |
+| Δz of x_V = 0.95, 0.99 against the rays | +0.05, +0.09 | +0.07, +0.10 | – |
+| mean free path from ionized starts [pMpc], z = 6.48, 5.70, 5.24, 4.99 | 0.84, 1.93, 6.8, 18.3 | 0.68, 1.74, 6.8, 17.9 | 0.85, 1.95, 6.4, 17.6 |
+| median Γ (x_HI < 0.01) [10⁻¹³ s⁻¹], same z | 0.80, 0.82, 1.63, 3.07 | 0.75, 0.78, 1.63, 3.07 | 0.84, 0.87, 1.69, 3.00 |
+| τ_eff width (84 % − 16 %, 50 Mpc/h, rescaled), z = 5.70, 5.24, 4.99 | 1.78, 0.735, 0.709 | 1.72, 0.731, 0.687 | 1.68, 0.689, 0.649 |
+| P_xHII/P_rays at k = 2, 5, 8, x_V = 0.54 | 1.03, 0.94, 0.85 | 1.05, 1.25, 1.21 | – |
+| r of x_HII with the rays at k = 2, 5, 8, x_V = 0.54 | 0.73, 0.62, 0.56 | 0.53, 0.42, 0.38 | – |
+
+- Second order reionizes earlier than first order by Δz = 0.04–0.05 up
+  to x_V = 0.75 and by 0.01 at x_V = 0.99 (largest x_V difference 0.014).
+- Its mean free path before overlap is 7–20 % shorter than first
+  order's (0.80, 0.81, 0.87, 0.87, 0.90, 0.93 of it at the six snapshots
+  from x_V = 0.42 to 0.88) and the same after (0.98–0.99). The
+  sightlines of `igm_stats.py` have random directions.
+- The ionization field decorrelates from the rays' more than first
+  order's does at k ≥ 1, and has more small-scale power.
+- The width of the τ_eff distribution moves by 0.5–3 % towards the rays.
+
+**Cost.** 96.7 h on one cpu-g2 node with 192 threads (RT 93.3 h, 7152
+substeps, 47 s each) against 12.2 h for the first-order run (RT 8.85 h,
+4.5 s per substep): 10.5 times the RT. The job hit nothing: it was
+cancelled after the step-90 checkpoint, 16.6 h before its 4-day limit
+with about 17 h of work left and no checkpoint due before the end, and
+resumed from that checkpoint (step 91 was run twice, with the same
+substeps and source count).
+
+**Not done.**
+
+- The paper's text and figures were not changed here. The paragraph
+  written for the paper at the user's request (2026-12-04) quotes the
+  256³ numbers of §10.6.
+- The 21cmFAST comparison, the temperature figures and the maps of the
+  paper's regeneration script were not made with the extra run.
+- No run tells how much of the shorter mean free path and the earlier
+  reionization is beams and how much is lower diffusion.
+
+**Files.** Data:
+[`moment_beams_512_pk.txt`](figures/moment_beams_512_pk.txt),
+[`moment_beams_512_tables.txt`](figures/moment_beams_512_tables.txt),
+[`moment_beams_512_aniso.txt`](figures/moment_beams_512_aniso.txt),
+[`moment_beams_512_aniso_dir.txt`](figures/moment_beams_512_aniso_dir.txt),
+[`moment_beams_512_stacks.txt`](figures/moment_beams_512_stacks.txt),
+[`moment_beams_512_nsrc.txt`](figures/moment_beams_512_nsrc.txt). On
+klone: `$RUNS/reion512late_m1_fc_o2` (the run), `$RUNS/m1o2/make_512.sh`
+(set up, submit, resubmit), `$RUNS/m1o2/ana512/regen_o2.sh` (the
+comparison job; outputs beside it).
