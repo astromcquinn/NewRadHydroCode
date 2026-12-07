@@ -3063,9 +3063,9 @@ than first order at k = 3–6. Below k ≈ 1 the two orders agree to
 
 ![P_Γ of the paper's runs and second-order M1](figures/moment_beams_512_pk_gamma.png)
 
-*The paper's Figure 4 (its data, its styles) with second-order M1
-(dashed green). Top: Δ²(k) of δ_Γ; middle: over the rays'; bottom: r(k)
-with the rays.*
+*`rt_suite_figures.py` on the suite's runs and second-order M1 (`M1_o2`,
+dashed purple; first order `M1`, blue). Top: Δ²(k) of δ_Γ; middle: over
+the rays'; bottom: r(k) with the rays.*
 
 **P_Γ against the rays** (the paper's four epochs; `rt_suite_figures.py`
 with the paper's options). P₁, P₂: first and second order; r: the
@@ -3209,5 +3209,4 @@ substeps and source count).
 [`moment_beams_512_nsrc.txt`](figures/moment_beams_512_nsrc.txt). On
 klone: `$RUNS/reion512late_m1_fc_o2` (the run), `$RUNS/m1o2/make_512.sh`
 (set up, submit, resubmit), `$RUNS/m1o2/ana512/regen_o2.sh` (the
-comparison job; outputs beside it), `$RUNS/m1o2/fig4v/fig4_512_o2.py`
-(the figure).
+comparison job; outputs beside it).
