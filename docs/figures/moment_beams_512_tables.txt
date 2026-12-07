@@ -1,0 +1,369 @@
+# Second-order M1 at 512^3 (reion512late_m1_fc_o2, label M1_o2) beside the paper's runs: docs/rt_moments.md section 10.9.
+# Made 2026-12-07 by $RUNS/m1o2/ana512/regen_o2.sh (klone job 43918004): rt_suite_figures.py, igm_stats.py, taueff_plot.py and
+# the suite's tables.py and history.py with the paper's options; the first run (rays) is the reference of every ratio.
+
+# P_Gamma(M1, first order) / P_Gamma(rays), P_Gamma(M1_o2) / P_Gamma(rays), their ratio, and r(k) with the rays, per k bin of moment_beams_512_pk.txt
+## gamma: panel x_V = 0.543 z = 6.476
+#  k[h/Mpc]  P1/Pr  P2/Pr  P2/P1     r1     r2
+     0.157  1.078  1.015  0.942  0.999  0.999
+     0.222  1.100  1.022  0.930  0.995  0.993
+     0.290  0.987  0.931  0.943  0.979  0.978
+     0.368  0.695  0.686  0.988  0.963  0.959
+     0.492  0.621  0.561  0.903  0.861  0.844
+     0.653  0.725  0.781  1.077  0.723  0.697
+     0.838  0.777  0.833  1.072  0.670  0.649
+     1.072  0.742  0.952  1.283  0.685  0.655
+     1.381  0.716  1.009  1.409  0.715  0.678
+     1.777  0.728  1.107  1.522  0.802  0.724
+     2.299  0.781  1.216  1.556  0.854  0.736
+     2.968  0.842  1.352  1.605  0.901  0.759
+     3.825  0.850  1.403  1.650  0.937  0.792
+     4.930  0.858  1.457  1.698  0.963  0.828
+     6.357  0.862  1.488  1.727  0.978  0.868
+     8.196  0.871  1.467  1.685  0.986  0.910
+    10.565  0.877  1.441  1.643  0.991  0.947
+    13.618  0.893  1.406  1.574  0.993  0.974
+    17.556  0.945  1.384  1.464  0.994  0.988
+    22.631  1.053  1.394  1.324  0.993  0.994
+    29.174  1.225  1.445  1.180  0.993  0.995
+    37.555  1.362  1.476  1.084  0.992  0.994
+    47.221  1.255  1.318  1.051  0.992  0.994
+    57.530  1.058  1.075  1.017  0.992  0.994
+## gamma: panel x_V = 0.803 z = 5.695
+#  k[h/Mpc]  P1/Pr  P2/Pr  P2/P1     r1     r2
+     0.157  0.980  0.925  0.944  0.995  0.994
+     0.222  0.707  0.663  0.937  0.962  0.955
+     0.290  0.963  0.940  0.976  0.790  0.794
+     0.368  0.574  0.620  1.080  0.797  0.770
+     0.492  0.662  0.637  0.962  0.649  0.599
+     0.653  0.641  0.718  1.120  0.549  0.509
+     0.838  0.915  1.025  1.121  0.583  0.564
+     1.072  0.820  1.101  1.342  0.608  0.605
+     1.381  0.706  1.016  1.439  0.667  0.619
+     1.777  0.769  1.237  1.608  0.746  0.679
+     2.299  0.823  1.335  1.622  0.830  0.701
+     2.968  0.906  1.461  1.612  0.893  0.746
+     3.825  0.955  1.564  1.638  0.931  0.786
+     4.930  0.985  1.629  1.654  0.960  0.826
+     6.357  0.988  1.662  1.683  0.976  0.867
+     8.196  0.994  1.646  1.655  0.985  0.911
+    10.565  1.002  1.616  1.613  0.990  0.948
+    13.618  1.022  1.586  1.552  0.992  0.973
+    17.556  1.081  1.558  1.441  0.993  0.985
+    22.631  1.204  1.564  1.300  0.993  0.990
+    29.174  1.401  1.622  1.159  0.993  0.990
+    37.555  1.559  1.661  1.066  0.992  0.988
+    47.221  1.443  1.489  1.032  0.991  0.986
+    57.530  1.221  1.222  1.001  0.989  0.982
+## gamma: panel x_V = 0.963 z = 5.243
+#  k[h/Mpc]  P1/Pr  P2/Pr  P2/P1     r1     r2
+     0.157  0.443  0.374  0.845  0.944  0.944
+     0.222  0.357  0.357  1.002  0.677  0.681
+     0.290  0.243  0.237  0.976  0.752  0.760
+     0.368  0.620  0.551  0.889  0.619  0.644
+     0.492  0.446  0.399  0.894  0.340  0.332
+     0.653  0.396  0.475  1.201  0.430  0.399
+     0.838  0.584  0.675  1.156  0.445  0.446
+     1.072  0.474  0.628  1.327  0.484  0.513
+     1.381  0.471  0.708  1.505  0.568  0.559
+     1.777  0.463  0.829  1.791  0.702  0.629
+     2.299  0.539  0.946  1.757  0.789  0.662
+     2.968  0.639  1.078  1.687  0.868  0.706
+     3.825  0.740  1.206  1.629  0.916  0.752
+     4.930  0.824  1.306  1.585  0.951  0.799
+     6.357  0.867  1.403  1.618  0.970  0.849
+     8.196  0.881  1.419  1.611  0.981  0.899
+    10.565  0.892  1.423  1.596  0.987  0.939
+    13.618  0.915  1.400  1.530  0.988  0.964
+    17.556  0.971  1.365  1.406  0.988  0.976
+    22.631  1.080  1.368  1.267  0.987  0.980
+    29.174  1.260  1.425  1.131  0.986  0.980
+    37.555  1.406  1.462  1.040  0.986  0.979
+    47.221  1.308  1.318  1.008  0.985  0.977
+    57.530  1.092  1.066  0.977  0.982  0.973
+## gamma: panel x_V = 0.999 z = 4.987
+#  k[h/Mpc]  P1/Pr  P2/Pr  P2/P1     r1     r2
+     0.157  0.623  0.474  0.761 -0.690 -0.534
+     0.222  0.218  0.167  0.765  0.053  0.210
+     0.290  0.467  0.962  2.059  0.439  0.377
+     0.368  0.827  0.863  1.042  0.654  0.691
+     0.492  0.283  0.345  1.216  0.348  0.231
+     0.653  0.234  0.380  1.624  0.105  0.193
+     0.838  0.152  0.311  2.041  0.560  0.563
+     1.072  0.111  0.242  2.172  0.647  0.623
+     1.381  0.108  0.299  2.762  0.749  0.660
+     1.777  0.151  0.414  2.742  0.821  0.691
+     2.299  0.216  0.533  2.464  0.874  0.707
+     2.968  0.308  0.635  2.061  0.910  0.724
+     3.825  0.431  0.760  1.764  0.932  0.757
+     4.930  0.561  0.874  1.556  0.952  0.796
+     6.357  0.654  0.996  1.523  0.966  0.839
+     8.196  0.702  1.086  1.546  0.975  0.888
+    10.565  0.725  1.159  1.598  0.979  0.929
+    13.618  0.751  1.167  1.554  0.978  0.954
+    17.556  0.800  1.146  1.432  0.975  0.965
+    22.631  0.888  1.144  1.288  0.971  0.965
+    29.174  1.036  1.188  1.148  0.964  0.959
+    37.555  1.154  1.221  1.058  0.958  0.951
+    47.221  1.087  1.113  1.024  0.950  0.939
+    57.530  0.903  0.894  0.990  0.938  0.921
+
+# P_Gamma over the reference's and r(k) with it, at k = 0.3 0.5 1 2 5 8 h/Mpc (log interpolation between the bins of pk.txt)
+## gamma: panel x_V = 0.543 z = 6.476
+  M1         P/P_ref   0.95   0.63   0.75   0.75   0.86   0.87  | r  0.977  0.853  0.681  0.826  0.963  0.986
+  OTVET      P/P_ref   0.79   0.76   0.78   0.88   1.23   1.47  | r  0.992  0.984  0.961  0.968  0.981  0.987
+  split      P/P_ref   0.78   0.77   0.84   1.00   1.51   1.91  | r  0.991  0.984  0.963  0.969  0.979  0.985
+  screen     P/P_ref   0.64   0.99   1.53   2.13   2.59   2.73  | r  0.972  0.980  0.955  0.950  0.963  0.976
+  cone       P/P_ref   0.88   1.10   1.23   1.35   1.85   1.91  | r  0.996  0.996  0.984  0.979  0.978  0.985
+  rays_A+RR  P/P_ref   0.95   0.95   0.91   0.89   0.87   0.87  | r  1.000  0.999  0.999  0.998  0.994  0.987
+  M1_o2      P/P_ref   0.90   0.57   0.92   1.16   1.46   1.47  | r  0.975  0.836  0.654  0.730  0.830  0.906
+## gamma: panel x_V = 0.803 z = 5.695
+  M1         P/P_ref   0.91   0.66   0.85   0.79   0.98   0.99  | r  0.791  0.643  0.601  0.785  0.960  0.984
+  OTVET      P/P_ref   0.92   0.87   1.03   1.10   1.41   1.65  | r  0.986  0.959  0.949  0.954  0.976  0.985
+  split      P/P_ref   0.90   0.84   1.02   1.15   1.60   1.98  | r  0.985  0.957  0.945  0.949  0.968  0.972
+  screen     P/P_ref   0.90   1.28   2.16   2.63   2.89   2.95  | r  0.974  0.973  0.933  0.939  0.960  0.975
+  cone       P/P_ref   1.10   1.24   1.41   1.46   1.93   1.93  | r  0.991  0.991  0.971  0.966  0.969  0.979
+  rays_A+RR  P/P_ref   0.95   0.94   0.96   0.96   0.95   0.96  | r  1.000  0.999  0.998  0.996  0.987  0.972
+  M1_o2      P/P_ref   0.89   0.64   1.08   1.28   1.63   1.65  | r  0.791  0.594  0.594  0.689  0.829  0.907
+## gamma: panel x_V = 0.963 z = 5.243
+  M1         P/P_ref   0.30   0.44   0.50   0.50   0.83   0.88  | r  0.733  0.345  0.473  0.742  0.952  0.980
+  OTVET      P/P_ref   1.36   1.21   1.45   1.58   1.71   1.82  | r  0.794  0.875  0.883  0.918  0.965  0.979
+  split      P/P_ref   1.33   1.18   1.44   1.63   1.89   2.08  | r  0.774  0.864  0.876  0.912  0.963  0.977
+  screen     P/P_ref   1.00   1.22   1.78   2.11   2.25   2.26  | r  0.778  0.850  0.863  0.902  0.958  0.975
+  cone       P/P_ref   1.27   1.13   1.26   1.35   1.85   1.82  | r  0.968  0.967  0.954  0.953  0.966  0.977
+  rays_A+RR  P/P_ref   0.92   0.92   0.93   0.93   0.94   0.94  | r  0.999  0.998  0.996  0.996  0.993  0.989
+  M1_o2      P/P_ref   0.28   0.40   0.64   0.88   1.31   1.42  | r  0.743  0.336  0.494  0.644  0.802  0.894
+## gamma: panel x_V = 0.999 z = 4.987
+  M1         P/P_ref   0.52   0.28   0.12   0.18   0.57   0.70  | r  0.470  0.335  0.622  0.845  0.953  0.974
+  OTVET      P/P_ref   7.44   3.59   3.92   3.84   3.42   3.13  | r  0.838  0.811  0.902  0.939  0.957  0.959
+  split      P/P_ref   4.19   1.83   2.12   2.14   2.15   2.13  | r  0.838  0.845  0.917  0.942  0.963  0.972
+  screen     P/P_ref   2.26   1.42   1.79   1.91   1.91   1.89  | r  0.881  0.907  0.904  0.940  0.963  0.973
+  cone       P/P_ref   1.63   1.01   1.21   1.27   1.77   1.73  | r  0.947  0.931  0.944  0.952  0.965  0.973
+  rays_A+RR  P/P_ref   0.88   0.87   0.92   0.91   0.92   0.93  | r  0.983  0.990  0.983  0.980  0.982  0.965
+  M1_o2      P/P_ref   0.95   0.35   0.26   0.47   0.88   1.08  | r  0.421  0.229  0.606  0.698  0.799  0.884
+
+# P_xHII over the reference's and r(k) with it, at k = 0.3 0.5 1 2 5 8 h/Mpc (log interpolation between the bins of pk.txt)
+## xHII: panel x_V = 0.543 z = 6.476
+  M1         P/P_ref   1.06   0.98   0.99   1.03   0.94   0.85  | r  0.993  0.972  0.848  0.727  0.620  0.564
+  OTVET      P/P_ref   1.05   1.02   1.02   0.99   0.88   0.79  | r  0.998  0.998  0.986  0.954  0.828  0.728
+  split      P/P_ref   1.05   1.02   1.02   0.98   0.88   0.79  | r  0.998  0.998  0.986  0.953  0.825  0.724
+  screen     P/P_ref   1.03   1.01   1.03   1.00   0.89   0.80  | r  0.998  0.998  0.987  0.957  0.846  0.756
+  cone       P/P_ref   1.02   1.01   1.02   1.01   0.93   0.83  | r  0.999  0.999  0.995  0.979  0.904  0.825
+  rays_A+RR  P/P_ref   1.00   1.00   1.00   0.99   0.99   0.99  | r  1.000  1.000  0.999  0.997  0.988  0.976
+  M1_o2      P/P_ref   0.99   0.87   0.86   1.05   1.25   1.21  | r  0.992  0.960  0.733  0.533  0.417  0.378
+## xHII: panel x_V = 0.803 z = 5.695
+  M1         P/P_ref   1.16   0.83   0.91   0.98   0.88   0.79  | r  0.964  0.905  0.713  0.536  0.440  0.397
+  OTVET      P/P_ref   1.03   1.00   0.94   0.96   0.83   0.73  | r  0.996  0.989  0.964  0.897  0.697  0.580
+  split      P/P_ref   1.00   0.97   0.92   0.94   0.81   0.72  | r  0.995  0.986  0.959  0.886  0.675  0.559
+  screen     P/P_ref   0.98   0.94   0.92   0.95   0.82   0.71  | r  0.995  0.985  0.959  0.878  0.661  0.544
+  cone       P/P_ref   0.97   0.96   0.98   1.00   0.90   0.79  | r  0.999  0.995  0.983  0.946  0.806  0.684
+  rays_A+RR  P/P_ref   0.97   0.96   0.96   0.97   0.97   0.97  | r  1.000  0.999  0.998  0.994  0.977  0.956
+  M1_o2      P/P_ref   1.03   0.70   0.79   1.00   1.12   1.11  | r  0.957  0.874  0.621  0.381  0.305  0.279
+## xHII: panel x_V = 0.963 z = 5.243
+  M1         P/P_ref   0.55   0.73   0.57   0.58   0.51   0.46  | r  0.969  0.807  0.550  0.372  0.222  0.216
+  OTVET      P/P_ref   0.76   0.75   0.63   0.61   0.53   0.46  | r  0.961  0.910  0.832  0.591  0.290  0.265
+  split      P/P_ref   0.68   0.70   0.54   0.54   0.46   0.41  | r  0.950  0.879  0.768  0.496  0.227  0.226
+  screen     P/P_ref   0.49   0.63   0.46   0.48   0.40   0.34  | r  0.955  0.854  0.692  0.311  0.092  0.153
+  cone       P/P_ref   0.76   0.82   0.77   0.78   0.74   0.64  | r  0.988  0.971  0.942  0.802  0.498  0.351
+  rays_A+RR  P/P_ref   0.89   0.93   0.90   0.90   0.90   0.91  | r  0.999  0.997  0.993  0.979  0.926  0.863
+  M1_o2      P/P_ref   0.44   0.54   0.44   0.52   0.58   0.56  | r  0.963  0.774  0.411  0.252  0.175  0.172
+
+# Gamma PDF (volume-weighted, Gamma/<Gamma>_V): fraction of the volume below / above
+## gamma: panel x_V = 0.543 z = 6.476
+  run        <10^-1.0  <10^-0.5  <10^-0.3   >10^0.3   >10^0.5   >10^1.0   >10^1.5     log10 G/<G> at 1%, 16%, 50%, 84%, 99%, 99.9% of the volume
+  rays        0.49082  0.53609  0.57314  1.89e-01 9.05e-02 2.08e-03 1.67e-04      nan    nan  -0.85   0.35   0.81   1.11
+  M1          0.49124  0.53985  0.57734  1.91e-01 9.80e-02 1.09e-03 1.34e-04      nan    nan  -0.87   0.36   0.78   1.02
+  OTVET       0.48608  0.52115  0.55034  1.96e-01 7.61e-02 1.55e-03 1.75e-04      nan    nan  -0.74   0.35   0.77   1.09
+  split       0.48454  0.51959  0.54899  1.94e-01 7.42e-02 1.63e-03 1.97e-04      nan    nan  -0.72   0.35   0.77   1.09
+  screen      0.47901  0.51524  0.54558  1.85e-01 6.30e-02 3.29e-03 3.43e-04      nan    nan  -0.65   0.33   0.80   1.24
+  cone        0.48976  0.53361  0.56905  1.89e-01 8.37e-02 2.69e-03 2.55e-04      nan    nan  -0.84   0.35   0.81   1.20
+  rays_A+RR   0.48293  0.52895  0.56673  1.89e-01 8.91e-02 1.88e-03 1.51e-04      nan    nan  -0.75   0.35   0.80   1.10
+  M1_o2       0.48220  0.53833  0.57942  1.87e-01 9.52e-02 2.14e-03 1.89e-04      nan    nan  -0.79   0.36   0.80   1.14
+## gamma: panel x_V = 0.803 z = 5.695
+  run        <10^-1.0  <10^-0.5  <10^-0.3   >10^0.3   >10^0.5   >10^1.0   >10^1.5     log10 G/<G> at 1%, 16%, 50%, 84%, 99%, 99.9% of the volume
+  rays        0.23028  0.28158  0.33396  1.10e-01 2.21e-02 4.96e-04 6.48e-05      nan  -3.74  -0.03   0.24   0.59   0.87
+  M1          0.21900  0.27028  0.32094  9.61e-02 1.55e-02 3.76e-04 6.13e-05      nan  -3.01  -0.01   0.24   0.54   0.77
+  OTVET       0.21320  0.24680  0.28199  8.72e-02 1.93e-02 5.48e-04 8.34e-05      nan  -3.17  -0.01   0.20   0.58   0.88
+  split       0.20760  0.24080  0.27586  8.43e-02 1.82e-02 5.57e-04 9.21e-05      nan  -2.98  -0.01   0.20   0.57   0.87
+  screen      0.20064  0.23185  0.26688  7.80e-02 2.03e-02 1.13e-03 1.38e-04      nan  -2.67  -0.02   0.19   0.61   1.03
+  cone        0.21727  0.26220  0.31225  1.00e-01 2.19e-02 7.86e-04 9.91e-05      nan  -3.05  -0.03   0.22   0.59   0.95
+  rays_A+RR   0.22130  0.27181  0.32425  1.06e-01 2.05e-02 4.73e-04 6.18e-05      nan  -3.45  -0.03   0.24   0.58   0.86
+  M1_o2       0.21042  0.26852  0.32508  1.01e-01 1.78e-02 5.75e-04 7.80e-05      nan  -2.60  -0.03   0.23   0.56   0.89
+## gamma: panel x_V = 0.963 z = 5.243
+  run        <10^-1.0  <10^-0.5  <10^-0.3   >10^0.3   >10^0.5   >10^1.0   >10^1.5     log10 G/<G> at 1%, 16%, 50%, 84%, 99%, 99.9% of the volume
+  rays        0.04715  0.06543  0.09416  1.81e-02 2.15e-03 1.36e-04 2.10e-05      nan  -0.15   0.00   0.11   0.35   0.61
+  M1          0.02648  0.03419  0.04729  3.34e-03 7.79e-04 1.06e-04 1.96e-05      nan  -0.09   0.01   0.08   0.23   0.45
+  OTVET       0.02956  0.03516  0.04455  2.40e-02 3.61e-03 2.06e-04 3.18e-05      nan  -0.11  -0.03   0.09   0.39   0.68
+  split       0.02614  0.03118  0.03914  2.28e-02 3.49e-03 2.18e-04 3.58e-05      nan  -0.11  -0.03   0.09   0.39   0.68
+  screen      0.02083  0.02536  0.03079  1.87e-02 3.69e-03 2.54e-04 3.73e-05      nan  -0.09  -0.03   0.07   0.37   0.72
+  cone        0.03627  0.05094  0.07978  2.17e-02 3.09e-03 2.09e-04 3.05e-05      nan  -0.14  -0.01   0.10   0.38   0.68
+  rays_A+RR   0.04234  0.05877  0.08546  1.60e-02 1.94e-03 1.29e-04 2.01e-05      nan  -0.14   0.00   0.10   0.34   0.60
+  M1_o2       0.02210  0.03036  0.04500  6.61e-03 1.47e-03 1.31e-04 2.49e-05      nan  -0.09   0.01   0.08   0.26   0.56
+## gamma: panel x_V = 0.999 z = 4.987
+  run        <10^-1.0  <10^-0.5  <10^-0.3   >10^0.3   >10^0.5   >10^1.0   >10^1.5     log10 G/<G> at 1%, 16%, 50%, 84%, 99%, 99.9% of the volume
+  rays        0.00119  0.00207  0.00326  2.66e-03 5.30e-04 5.43e-05 8.20e-06    -0.14  -0.05  -0.01   0.04   0.20   0.41
+  M1          0.00004  0.00005  0.00005  5.85e-04 2.40e-04 3.89e-05 7.50e-06    -0.09  -0.04  -0.01   0.04   0.12   0.20
+  OTVET       0.00001  0.00001  0.00001  1.61e-02 2.38e-03 1.39e-04 1.76e-05    -0.16  -0.10  -0.04   0.07   0.35   0.62
+  split       0.00002  0.00002  0.00002  7.64e-03 1.20e-03 9.29e-05 1.40e-05    -0.14  -0.08  -0.03   0.05   0.28   0.53
+  screen      0.00001  0.00001  0.00001  5.03e-03 9.83e-04 8.45e-05 1.23e-05    -0.10  -0.07  -0.02   0.04   0.24   0.50
+  cone        0.00063  0.00137  0.00255  3.57e-03 7.84e-04 7.71e-05 1.18e-05    -0.15  -0.05  -0.02   0.04   0.22   0.46
+  rays_A+RR   0.00078  0.00135  0.00210  2.38e-03 4.95e-04 5.15e-05 7.90e-06    -0.10  -0.05  -0.01   0.04   0.19   0.40
+  M1_o2       0.00005  0.00006  0.00008  1.21e-03 3.33e-04 4.85e-05 8.77e-06    -0.10  -0.04  -0.01   0.05   0.13   0.33
+
+# igm_stats.py: median Gamma over x_HI < 0.01 [1e-12 s^-1], lambda (1/e, random and ionized starts) [pMpc]
+  rays       z 6.925  x_V 0.4164  G_med 0.08366  G_ion 0.1189  lam_e_rnd 0.01348  lam_e_ion 0.5537  A nan
+  rays       z 6.476  x_V 0.5426  G_med 0.08366  G_ion 0.1089  lam_e_rnd 0.2135  lam_e_ion 0.8461  A nan
+  rays       z 6.228  x_V 0.6209  G_med 0.08082  G_ion 0.1009  lam_e_rnd 0.4181  lam_e_ion 1.043  A nan
+  rays       z 5.967  x_V 0.7076  G_med 0.07989  G_ion 0.0943  lam_e_rnd 0.7593  lam_e_ion 1.347  A 0.4939
+  rays       z 5.695  x_V 0.8026  G_med 0.0866  G_ion 0.0985  lam_e_rnd 1.428  lam_e_ion 1.954  A 0.4216
+  rays       z 5.483  x_V 0.8835  G_med 0.1128  G_ion 0.1227  lam_e_rnd 2.573  lam_e_ion 3.083  A 0.413
+  rays       z 5.243  x_V 0.9626  G_med 0.1688  G_ion 0.1779  lam_e_rnd 6.071  lam_e_ion 6.357  A 0.5443
+  rays       z 4.987  x_V 0.9992  G_med 0.3003  G_ion 0.3108  lam_e_rnd 17.58  lam_e_ion 17.61  A 0.9668
+  M1         z 6.925  x_V 0.4185  G_med 0.07989  G_ion 0.1137  lam_e_rnd 0.01265  lam_e_ion 0.5531  A nan
+  M1         z 6.477  x_V 0.5471  G_med 0.07989  G_ion 0.1032  lam_e_rnd 0.2159  lam_e_ion 0.8386  A nan
+  M1         z 6.229  x_V 0.6269  G_med 0.0763  G_ion 0.09219  lam_e_rnd 0.4208  lam_e_ion 1.025  A nan
+  M1         z 5.968  x_V 0.7174  G_med 0.07286  G_ion 0.08268  lam_e_rnd 0.738  lam_e_ion 1.301  A 0.5333
+  M1         z 5.695  x_V 0.8155  G_med 0.08175  G_ion 0.08617  lam_e_rnd 1.437  lam_e_ion 1.926  A 0.4539
+  M1         z 5.483  x_V 0.8978  G_med 0.1116  G_ion 0.1102  lam_e_rnd 2.739  lam_e_ion 3.167  A 0.4545
+  M1         z 5.243  x_V 0.9791  G_med 0.1631  G_ion 0.1632  lam_e_rnd 6.652  lam_e_ion 6.797  A 0.5964
+  M1         z 4.987  x_V 1  G_med 0.3073  G_ion 0.3173  lam_e_rnd 18.32  lam_e_ion 18.27  A 1.079
+  OTVET      z 6.925  x_V 0.4142  G_med 0.07807  G_ion 0.1032  lam_e_rnd 0.01138  lam_e_ion 0.5701  A nan
+  OTVET      z 6.477  x_V 0.5441  G_med 0.0763  G_ion 0.08978  lam_e_rnd 0.2246  lam_e_ion 0.8457  A nan
+  OTVET      z 6.228  x_V 0.6237  G_med 0.06958  G_ion 0.07901  lam_e_rnd 0.4368  lam_e_ion 1.047  A nan
+  OTVET      z 5.968  x_V 0.7134  G_med 0.06494  G_ion 0.0722  lam_e_rnd 0.7729  lam_e_ion 1.306  A 0.4054
+  OTVET      z 5.695  x_V 0.8121  G_med 0.068  G_ion 0.07666  lam_e_rnd 1.437  lam_e_ion 1.878  A 0.3509
+  OTVET      z 5.483  x_V 0.8959  G_med 0.09173  G_ion 0.1003  lam_e_rnd 2.729  lam_e_ion 3.145  A 0.3641
+  OTVET      z 5.243  x_V 0.9759  G_med 0.1454  G_ion 0.1591  lam_e_rnd 7.157  lam_e_ion 7.361  A 0.5182
+  OTVET      z 4.987  x_V 1  G_med 0.2802  G_ion 0.31  lam_e_rnd 21.39  lam_e_ion 21.24  A 0.9512
+  split      z 6.925  x_V 0.4159  G_med 0.07898  G_ion 0.1054  lam_e_rnd 0.01208  lam_e_ion 0.5619  A nan
+  split      z 6.476  x_V 0.546  G_med 0.07542  G_ion 0.0893  lam_e_rnd 0.2261  lam_e_ion 0.835  A nan
+  split      z 6.228  x_V 0.6268  G_med 0.0712  G_ion 0.081  lam_e_rnd 0.4487  lam_e_ion 1.052  A nan
+  split      z 5.967  x_V 0.7176  G_med 0.06645  G_ion 0.07381  lam_e_rnd 0.7956  lam_e_ion 1.309  A 0.4152
+  split      z 5.695  x_V 0.8177  G_med 0.07039  G_ion 0.07936  lam_e_rnd 1.499  lam_e_ion 1.949  A 0.3665
+  split      z 5.482  x_V 0.9016  G_med 0.09386  G_ion 0.1035  lam_e_rnd 2.858  lam_e_ion 3.283  A 0.3782
+  split      z 5.243  x_V 0.9788  G_med 0.1505  G_ion 0.1655  lam_e_rnd 7.559  lam_e_ion 7.888  A 0.5425
+  split      z 4.987  x_V 1  G_med 0.2968  G_ion 0.317  lam_e_rnd 20.96  lam_e_ion 20.88  A 1.011
+  screen     z 6.925  x_V 0.4203  G_med 0.0763  G_ion 0.1023  lam_e_rnd 0.01481  lam_e_ion 0.577  A nan
+  screen     z 6.476  x_V 0.5514  G_med 0.07286  G_ion 0.0874  lam_e_rnd 0.2414  lam_e_ion 0.8566  A nan
+  screen     z 6.228  x_V 0.6323  G_med 0.06645  G_ion 0.07764  lam_e_rnd 0.4607  lam_e_ion 1.059  A nan
+  screen     z 5.967  x_V 0.7239  G_med 0.0606  G_ion 0.0698  lam_e_rnd 0.8029  lam_e_ion 1.356  A 0.3598
+  screen     z 5.695  x_V 0.8232  G_med 0.06346  G_ion 0.07423  lam_e_rnd 1.493  lam_e_ion 1.947  A 0.3177
+  screen     z 5.483  x_V 0.9075  G_med 0.0876  G_ion 0.09785  lam_e_rnd 2.904  lam_e_ion 3.31  A 0.3447
+  screen     z 5.243  x_V 0.9831  G_med 0.1505  G_ion 0.1637  lam_e_rnd 7.901  lam_e_ion 8.072  A 0.5424
+  screen     z 4.987  x_V 1  G_med 0.3073  G_ion 0.3225  lam_e_rnd 21.45  lam_e_ion 21.26  A 1.025
+  cone       z 6.925  x_V 0.4174  G_med 0.08175  G_ion 0.1155  lam_e_rnd 0.01258  lam_e_ion 0.5901  A nan
+  cone       z 6.476  x_V 0.5459  G_med 0.0827  G_ion 0.1044  lam_e_rnd 0.2369  lam_e_ion 0.89  A nan
+  cone       z 6.228  x_V 0.6265  G_med 0.07898  G_ion 0.09497  lam_e_rnd 0.4657  lam_e_ion 1.127  A nan
+  cone       z 5.967  x_V 0.716  G_med 0.0763  G_ion 0.08843  lam_e_rnd 0.8273  lam_e_ion 1.432  A 0.4467
+  cone       z 5.695  x_V 0.8141  G_med 0.0827  G_ion 0.09345  lam_e_rnd 1.561  lam_e_ion 2.083  A 0.3878
+  cone       z 5.483  x_V 0.8966  G_med 0.1103  G_ion 0.1193  lam_e_rnd 2.858  lam_e_ion 3.251  A 0.3963
+  cone       z 5.243  x_V 0.9722  G_med 0.1708  G_ion 0.1821  lam_e_rnd 7.126  lam_e_ion 7.422  A 0.5665
+  cone       z 4.987  x_V 0.9997  G_med 0.3108  G_ion 0.3261  lam_e_rnd 20.8  lam_e_ion 20.58  A 1.038
+  rays_A+RR  z 6.925  x_V 0.4242  G_med 0.08861  G_ion 0.1256  lam_e_rnd 0.01883  lam_e_ion 0.5313  A nan
+  rays_A+RR  z 6.477  x_V 0.5511  G_med 0.0876  G_ion 0.1129  lam_e_rnd 0.231  lam_e_ion 0.8719  A nan
+  rays_A+RR  z 6.23  x_V 0.6294  G_med 0.08175  G_ion 0.1018  lam_e_rnd 0.4478  lam_e_ion 1.054  A nan
+  rays_A+RR  z 5.97  x_V 0.7165  G_med 0.08082  G_ion 0.09473  lam_e_rnd 0.7986  lam_e_ion 1.376  A 0.4977
+  rays_A+RR  z 5.699  x_V 0.8109  G_med 0.08861  G_ion 0.1002  lam_e_rnd 1.493  lam_e_ion 1.999  A 0.4388
+  rays_A+RR  z 5.486  x_V 0.8907  G_med 0.1155  G_ion 0.1261  lam_e_rnd 2.714  lam_e_ion 3.2  A 0.4313
+  rays_A+RR  z 5.245  x_V 0.9665  G_med 0.1728  G_ion 0.183  lam_e_rnd 6.391  lam_e_ion 6.722  A 0.5621
+  rays_A+RR  z 4.99  x_V 0.9995  G_med 0.3108  G_ion 0.3206  lam_e_rnd 18.1  lam_e_ion 18.01  A 0.9858
+  M1_o2      z 6.925  x_V 0.4297  G_med 0.0763  G_ion 0.1144  lam_e_rnd 0.01727  lam_e_ion 0.4442  A nan
+  M1_o2      z 6.477  x_V 0.56  G_med 0.07456  G_ion 0.1006  lam_e_rnd 0.1849  lam_e_ion 0.682  A nan
+  M1_o2      z 6.228  x_V 0.6404  G_med 0.07203  G_ion 0.09108  lam_e_rnd 0.3691  lam_e_ion 0.8944  A nan
+  M1_o2      z 5.968  x_V 0.7315  G_med 0.06958  G_ion 0.08188  lam_e_rnd 0.6442  lam_e_ion 1.135  A 0.534
+  M1_o2      z 5.695  x_V 0.8274  G_med 0.07807  G_ion 0.08521  lam_e_rnd 1.325  lam_e_ion 1.736  A 0.4504
+  M1_o2      z 5.483  x_V 0.9072  G_med 0.1065  G_ion 0.108  lam_e_rnd 2.581  lam_e_ion 2.952  A 0.4435
+  M1_o2      z 5.243  x_V 0.9827  G_med 0.1631  G_ion 0.1654  lam_e_rnd 6.589  lam_e_ion 6.753  A 0.5964
+  M1_o2      z 4.987  x_V 1  G_med 0.3073  G_ion 0.319  lam_e_rnd 17.95  lam_e_ion 17.88  A 1.053
+
+# tau_eff: 84% - 16% width (and median) with tau rescaled to the observed <F> (A); box-length (40 Mpc/h) and joined 50 Mpc/h segments
+  rays       z 6.228 x_V 0.6209 A    nan | box A: med nan width nan | joined A: med nan width nan | raw box: med 8.906 width 11.313
+  rays       z 5.968 x_V 0.7076 A  0.494 | box A: med 5.111 width 4.055 | joined A: med 4.959 width 2.834 | raw box: med 7.202 width 6.568
+  rays       z 5.695 x_V 0.8026 A  0.422 | box A: med 3.789 width 2.174 | joined A: med 3.747 width 1.677 | raw box: med 5.722 width 3.431
+  rays       z 5.483 x_V 0.8835 A  0.413 | box A: med 2.844 width 1.309 | joined A: med 2.824 width 1.085 | raw box: med 4.335 width 1.934
+  rays       z 5.243 x_V 0.9626 A  0.544 | box A: med 2.195 width 0.798 | joined A: med 2.191 width 0.689 | raw box: med 2.971 width 1.055
+  rays       z 4.987 x_V 0.9992 A  0.967 | box A: med 1.859 width 0.754 | joined A: med 1.854 width 0.649 | raw box: med 1.891 width 0.767
+  M1         z 6.229 x_V 0.6269 A    nan | box A: med nan width nan | joined A: med nan width nan | raw box: med 8.434 width 11.427
+  M1         z 5.968 x_V 0.7174 A  0.533 | box A: med 5.184 width 4.216 | joined A: med 5.005 width 2.987 | raw box: med 7.023 width 6.528
+  M1         z 5.695 x_V 0.8155 A  0.454 | box A: med 3.868 width 2.289 | joined A: med 3.797 width 1.776 | raw box: med 5.570 width 3.517
+  M1         z 5.483 x_V 0.8978 A  0.455 | box A: med 2.857 width 1.324 | joined A: med 2.834 width 1.124 | raw box: med 4.115 width 1.942
+  M1         z 5.243 x_V 0.9791 A  0.596 | box A: med 2.193 width 0.846 | joined A: med 2.190 width 0.735 | raw box: med 2.829 width 1.090
+  M1         z 4.987 x_V 1.0000 A  1.079 | box A: med 1.869 width 0.820 | joined A: med 1.859 width 0.709 | raw box: med 1.796 width 0.792
+  OTVET      z 6.229 x_V 0.6237 A    nan | box A: med nan width nan | joined A: med nan width nan | raw box: med 9.450 width 11.370
+  OTVET      z 5.968 x_V 0.7134 A  0.405 | box A: med 5.010 width 3.390 | joined A: med 4.907 width 2.486 | raw box: med 7.852 width 6.363
+  OTVET      z 5.695 x_V 0.8121 A  0.351 | box A: med 3.774 width 1.830 | joined A: med 3.734 width 1.462 | raw box: med 6.250 width 3.304
+  OTVET      z 5.483 x_V 0.8959 A  0.364 | box A: med 2.833 width 1.114 | joined A: med 2.819 width 0.966 | raw box: med 4.599 width 1.877
+  OTVET      z 5.243 x_V 0.9759 A  0.518 | box A: med 2.195 width 0.730 | joined A: med 2.189 width 0.639 | raw box: med 3.056 width 1.029
+  OTVET      z 4.987 x_V 1.0000 A  0.951 | box A: med 1.873 width 0.701 | joined A: med 1.864 width 0.611 | raw box: med 1.924 width 0.721
+  split      z 6.228 x_V 0.6268 A    nan | box A: med nan width nan | joined A: med nan width nan | raw box: med 9.288 width 10.966
+  split      z 5.967 x_V 0.7176 A  0.415 | box A: med 5.002 width 3.321 | joined A: med 4.904 width 2.445 | raw box: med 7.745 width 6.126
+  split      z 5.695 x_V 0.8177 A  0.366 | box A: med 3.771 width 1.800 | joined A: med 3.731 width 1.445 | raw box: med 6.109 width 3.160
+  split      z 5.482 x_V 0.9016 A  0.378 | box A: med 2.829 width 1.096 | joined A: med 2.814 width 0.948 | raw box: med 4.513 width 1.805
+  split      z 5.243 x_V 0.9788 A  0.542 | box A: med 2.194 width 0.732 | joined A: med 2.189 width 0.638 | raw box: med 2.989 width 1.006
+  split      z 4.987 x_V 1.0000 A  1.011 | box A: med 1.872 width 0.740 | joined A: med 1.862 width 0.640 | raw box: med 1.862 width 0.736
+  screen     z 6.228 x_V 0.6323 A    nan | box A: med nan width nan | joined A: med nan width nan | raw box: med 10.110 width 11.931
+  screen     z 5.968 x_V 0.7239 A  0.360 | box A: med 4.986 width 3.189 | joined A: med 4.894 width 2.359 | raw box: med 8.373 width 6.633
+  screen     z 5.695 x_V 0.8232 A  0.318 | box A: med 3.772 width 1.716 | joined A: med 3.732 width 1.400 | raw box: med 6.589 width 3.396
+  screen     z 5.483 x_V 0.9075 A  0.345 | box A: med 2.836 width 1.077 | joined A: med 2.818 width 0.929 | raw box: med 4.735 width 1.917
+  screen     z 5.243 x_V 0.9831 A  0.542 | box A: med 2.195 width 0.771 | joined A: med 2.190 width 0.671 | raw box: med 2.988 width 1.058
+  screen     z 4.987 x_V 1.0000 A  1.025 | box A: med 1.864 width 0.737 | joined A: med 1.857 width 0.641 | raw box: med 1.840 width 0.728
+  cone       z 6.228 x_V 0.6265 A    nan | box A: med nan width nan | joined A: med nan width nan | raw box: med 9.243 width 11.302
+  cone       z 5.967 x_V 0.7160 A  0.447 | box A: med 5.045 width 3.624 | joined A: med 4.922 width 2.603 | raw box: med 7.524 width 6.302
+  cone       z 5.695 x_V 0.8141 A  0.388 | box A: med 3.767 width 1.894 | joined A: med 3.728 width 1.497 | raw box: med 5.960 width 3.188
+  cone       z 5.483 x_V 0.8966 A  0.396 | box A: med 2.831 width 1.175 | joined A: med 2.817 width 0.983 | raw box: med 4.442 width 1.807
+  cone       z 5.243 x_V 0.9722 A  0.567 | box A: med 2.193 width 0.736 | joined A: med 2.187 width 0.643 | raw box: med 2.925 width 0.973
+  cone       z 4.987 x_V 0.9997 A  1.038 | box A: med 1.857 width 0.735 | joined A: med 1.852 width 0.636 | raw box: med 1.821 width 0.722
+  rays_A+RR  z 6.230 x_V 0.6294 A    nan | box A: med nan width nan | joined A: med nan width nan | raw box: med 8.810 width 10.882
+  rays_A+RR  z 5.970 x_V 0.7165 A  0.498 | box A: med 5.094 width 3.954 | joined A: med 4.954 width 2.779 | raw box: med 7.163 width 6.362
+  rays_A+RR  z 5.699 x_V 0.8109 A  0.439 | box A: med 3.819 width 2.139 | joined A: med 3.771 width 1.651 | raw box: med 5.662 width 3.300
+  rays_A+RR  z 5.487 x_V 0.8907 A  0.431 | box A: med 2.857 width 1.275 | joined A: med 2.836 width 1.063 | raw box: med 4.267 width 1.865
+  rays_A+RR  z 5.245 x_V 0.9665 A  0.562 | box A: med 2.199 width 0.791 | joined A: med 2.195 width 0.682 | raw box: med 2.930 width 1.030
+  rays_A+RR  z 4.990 x_V 0.9995 A  0.986 | box A: med 1.865 width 0.771 | joined A: med 1.859 width 0.663 | raw box: med 1.879 width 0.777
+  M1_o2      z 6.229 x_V 0.6404 A    nan | box A: med nan width nan | joined A: med nan width nan | raw box: med 8.226 width 9.615
+  M1_o2      z 5.968 x_V 0.7315 A  0.534 | box A: med 5.146 width 3.873 | joined A: med 4.980 width 2.793 | raw box: med 6.932 width 5.914
+  M1_o2      z 5.695 x_V 0.8274 A  0.450 | box A: med 3.854 width 2.180 | joined A: med 3.793 width 1.722 | raw box: med 5.564 width 3.384
+  M1_o2      z 5.483 x_V 0.9072 A  0.444 | box A: med 2.849 width 1.303 | joined A: med 2.829 width 1.099 | raw box: med 4.151 width 1.943
+  M1_o2      z 5.243 x_V 0.9827 A  0.596 | box A: med 2.197 width 0.840 | joined A: med 2.192 width 0.731 | raw box: med 2.835 width 1.088
+  M1_o2      z 4.987 x_V 1.0000 A  1.053 | box A: med 1.867 width 0.794 | joined A: med 1.857 width 0.687 | raw box: med 1.818 width 0.776
+
+# z at which x_HII,V first reaches the value (linear interpolation between hydro steps)
+run            0.100   0.250   0.500   0.750   0.900   0.950   0.990   0.999   last step: z, x_V, x_M
+rays          10.023   7.744   6.619   5.844   5.440   5.289   5.105   4.992   4.9871 0.999224 0.997692
+M1            10.036   7.752   6.631   5.876   5.477   5.338   5.196   5.123   4.9869 0.999956 0.996994
+OTVET         10.015   7.730   6.620   5.864   5.473   5.335   5.165   5.062   4.9870 0.999967 0.999055
+split         10.027   7.735   6.625   5.877   5.486   5.348   5.177   5.078   4.9869 0.999965 0.998382
+screen        10.024   7.745   6.642   5.894   5.502   5.365   5.203   5.104   4.9872 0.999968 0.998872
+cone          10.019   7.741   6.627   5.871   5.474   5.326   5.141   5.015   4.9870 0.999718 0.998640
+rays_A+RR     10.075   7.786   6.647   5.873   5.461   5.308   5.122   5.006   4.9897 0.999522 0.997912
+M1_o2         10.079   7.805   6.673   5.915   5.502   5.356   5.206   5.129   4.9870 0.999953 0.996740
+dz M1_o2-ray  +0.057  +0.060  +0.054  +0.071  +0.063  +0.067  +0.101  +0.137
+dz M1-rays    +0.013  +0.008  +0.012  +0.032  +0.038  +0.049  +0.090  +0.131
+dz M1_o2-M1   +0.043  +0.052  +0.042  +0.039  +0.025  +0.017  +0.011  +0.006
+dz OTVET-ray  -0.007  -0.015  +0.001  +0.020  +0.033  +0.046  +0.060  +0.070
+dz split-ray  +0.005  -0.009  +0.007  +0.033  +0.047  +0.059  +0.072  +0.085
+dz screen-ra  +0.001  +0.001  +0.023  +0.050  +0.063  +0.076  +0.098  +0.111
+dz cone-rays  -0.004  -0.003  +0.009  +0.027  +0.034  +0.037  +0.036  +0.022
+dz rays_A+RR  +0.053  +0.041  +0.028  +0.029  +0.021  +0.019  +0.017  +0.014
+
+# x_HII,V and x_HII,M at the steps of the snapshots (same step numbers in every run)
+rays         62: z 6.925 xV 0.4164 xM 0.5298  69: z 6.476 xV 0.5426 xM 0.6456  74: z 6.228 xV 0.6209 xM 0.7121  79: z 5.967 xV 0.7076 xM 0.7819  84: z 5.695 xV 0.8026 xM 0.8543  88: z 5.483 xV 0.8835 xM 0.9145  93: z 5.243 xV 0.9626 xM 0.9725  99: z 4.987 xV 0.9992 xM 0.9977
+M1           62: z 6.925 xV 0.4185 xM 0.5330  69: z 6.477 xV 0.5471 xM 0.6499  74: z 6.229 xV 0.6269 xM 0.7172  79: z 5.968 xV 0.7174 xM 0.7888  84: z 5.695 xV 0.8155 xM 0.8632  88: z 5.483 xV 0.8978 xM 0.9246  93: z 5.243 xV 0.9791 xM 0.9834  99: z 4.987 xV 1.0000 xM 0.9970
+OTVET        62: z 6.925 xV 0.4142 xM 0.5338  69: z 6.477 xV 0.5441 xM 0.6527  74: z 6.228 xV 0.6237 xM 0.7199  79: z 5.968 xV 0.7134 xM 0.7912  84: z 5.695 xV 0.8121 xM 0.8648  88: z 5.483 xV 0.8959 xM 0.9264  93: z 5.243 xV 0.9759 xM 0.9830  99: z 4.987 xV 1.0000 xM 0.9991
+split        62: z 6.925 xV 0.4159 xM 0.5350  69: z 6.476 xV 0.5460 xM 0.6539  74: z 6.228 xV 0.6268 xM 0.7219  79: z 5.967 xV 0.7176 xM 0.7940  84: z 5.695 xV 0.8177 xM 0.8684  88: z 5.482 xV 0.9016 xM 0.9301  93: z 5.243 xV 0.9788 xM 0.9847  99: z 4.987 xV 1.0000 xM 0.9984
+screen       62: z 6.925 xV 0.4203 xM 0.5388  69: z 6.476 xV 0.5514 xM 0.6585  74: z 6.228 xV 0.6323 xM 0.7268  79: z 5.967 xV 0.7239 xM 0.7995  84: z 5.695 xV 0.8232 xM 0.8736  88: z 5.483 xV 0.9075 xM 0.9353  93: z 5.243 xV 0.9831 xM 0.9882  99: z 4.987 xV 1.0000 xM 0.9989
+cone         62: z 6.925 xV 0.4174 xM 0.5356  69: z 6.476 xV 0.5459 xM 0.6531  74: z 6.228 xV 0.6265 xM 0.7212  79: z 5.967 xV 0.7160 xM 0.7926  84: z 5.695 xV 0.8141 xM 0.8662  88: z 5.483 xV 0.8966 xM 0.9266  93: z 5.243 xV 0.9722 xM 0.9804  99: z 4.987 xV 0.9997 xM 0.9986
+rays_A+RR    62: z 6.925 xV 0.4242 xM 0.5366  69: z 6.477 xV 0.5511 xM 0.6525  74: z 6.230 xV 0.6294 xM 0.7188  79: z 5.970 xV 0.7165 xM 0.7887  84: z 5.699 xV 0.8109 xM 0.8604  88: z 5.486 xV 0.8907 xM 0.9197  93: z 5.245 xV 0.9665 xM 0.9753  99: z 4.990 xV 0.9995 xM 0.9979
+M1_o2        62: z 6.925 xV 0.4297 xM 0.5359  69: z 6.477 xV 0.5600 xM 0.6537  74: z 6.228 xV 0.6404 xM 0.7213  79: z 5.968 xV 0.7315 xM 0.7937  84: z 5.695 xV 0.8274 xM 0.8675  88: z 5.483 xV 0.9072 xM 0.9286  93: z 5.243 xV 0.9827 xM 0.9849  99: z 4.987 xV 1.0000 xM 0.9967
+M1_o2 - rays: max |dx_V| = 0.0248 at step 83 (z = 5.750); max |dx_M| = 0.0142
+M1 - rays: max |dx_V| = 0.0166 at step 93 (z = 5.243); max |dx_M| = 0.0110
+M1_o2 - M1: max |dx_V| = 0.0141 at step 76 (z = 6.123); max |dx_M| = 0.0048
+OTVET - rays: max |dx_V| = 0.0141 at step 92 (z = 5.288); max |dx_M| = 0.0120
+split - rays: max |dx_V| = 0.0182 at step 91 (z = 5.335); max |dx_M| = 0.0156
+screen - rays: max |dx_V| = 0.0240 at step 88 (z = 5.483); max |dx_M| = 0.0208
+cone - rays: max |dx_V| = 0.0131 at step 88 (z = 5.483); max |dx_M| = 0.0123
+rays_A+RR - rays: max |dx_V| = 0.0091 at step 78 (z = 6.023); max |dx_M| = 0.0071
+
+# wall time on one cpu-g2 node, 192 threads (timing.txt summed, each step once: step 91 was run twice, before and after the restart from the step-90 checkpoint)
+
+reion512late_m1_fc           total 12.19 h, RT 8.85 h, 7092 substeps, 4.49 s per substep
+reion512late_m1_fc_o2        total 96.67 h, RT 93.30 h, 7152 substeps, 46.96 s per substep

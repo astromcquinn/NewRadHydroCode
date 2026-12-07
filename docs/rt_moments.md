@@ -2288,7 +2288,8 @@ the power of Γ_HI in the wavevectors that lie in a coordinate plane is
 within 9 % of it. Around the 100 brightest sources Γ along the axes is
 1.25–1.5 times Γ along the face diagonals at 8 cells, relative to the
 rays. By the user's rule the 512³ run `reion512late_m1_fc_o2` was not
-made.
+made. (The user then asked for it; it is in §10.9, with the same
+result.)
 
 **Runs** (`tools/hyak/rt_convergence.sh beam`, 256³, 20 Mpc/h, the
 `rtconv` series' ICs and physics, the frozen binary of `main` 8248903,
@@ -2716,14 +2717,16 @@ overlap too").
   checkpoint is written, cancel and resubmit at once with a limit that
   ends before the maintenance (`TIME=… make_512.sh submit`), so that the
   steps after 90 are not run twice.
+  **Done 2026-12-07** (resubmitted 2026-12-06 as job 43900231 from the
+  step-90 checkpoint): §10.9.
 - The older run `rtconv_N256_rays_m1_o2` (§8.3, `moment_inject = 1`)
   gives the same picture (R = 1.3–1.6 at k = 5–10, crosses in the
   slices), so the injection does not matter, as §10.5 found for single
   sources. §8.3's "the cause is not known" for that run's extra P_Γ at
   k = 2–16 and lower r is answered: beams.
 
-**Step 3 was not done** (no 512³ run, no epoch outside the beam regime).
-What the 256³ runs say about its questions:
+**Step 3 was not done here** (no 512³ run at the time; §10.9 has it,
+with the 512³ run). What the 256³ runs say about its questions:
 
 - *(a) Towards or away from the rays?* In P_Γ at k ≥ 2.7 h/Mpc before
   overlap, away: from 10–15 % below the rays to 10–40 % above, with r
@@ -2758,11 +2761,10 @@ What the 256³ runs say about its questions:
 
 **Not done, and why.**
 
-- The 512³ run, the bit-for-bit check of the current binary against
-  `reion512late_m1_fc`'s first 30 steps, the restart test of a late
-  switch at 256³, and Step 3's paper tools with the label `M1_o2`: all
-  follow from a 512³ run that the rule excludes.
-- A(k) at 512³: no second-order run to measure.
+- The bit-for-bit check of the current binary against
+  `reion512late_m1_fc`'s first 30 steps and the restart test of a late
+  switch at 256³. The 512³ run, Step 3's paper tools with the label
+  `M1_o2` and A(k) at 512³ were made later: §10.9.
 - The paper's text and figures were not changed.
 
 **Files.** `tools/hyak/rt_convergence.sh` (phase `beam`),
@@ -3042,3 +3044,170 @@ point-source sections were not read in full.
 **Files.** `tools/analysis/moment_transfer.cpp` (`ball`, `ballflux`),
 `tools/analysis/moment_point_source.py` (`slices` for any N). On klone:
 `$RUNS/m1o2/beamcheck/ball.sh`, `shells_ball*.txt`.
+
+### 10.9 Second-order M1 in the paper's box (512³, 40 Mpc/h)
+
+*2026-12-07. The run the user asked for on 2026-12-03 (§10.6):
+`reion512late_m1_fc_o2` is the paper's M1 run `reion512late_m1_fc` with
+`moment_order = 2` and `moment_nsub = 6` and nothing else changed. This
+is Step 3 of §10.6, the paper's tools with the extra label `M1_o2`, and
+the beam measures of §10.6 at 512³.*
+
+**Answer.** The 256³ result holds in the paper's box, and is a little
+stronger. At every epoch second-order M1 has 1.5–1.8 times first-order
+M1's P_Γ at k = 2–10 h/Mpc (up to 2.5 at k = 2–3 at z = 4.99), all of
+the excess in and near the coordinate planes of **k** space, and a lower
+cross-correlation with the rays. Away from the planes it has less power
+than first order at k = 3–6. Below k ≈ 1 the two orders agree to
+10–20 % until the last snapshot.
+
+![P_Γ of the paper's runs and second-order M1](figures/moment_beams_512_pk_gamma.png)
+
+*The paper's Figure 4 (its data, its styles) with second-order M1
+(dashed green). Top: Δ²(k) of δ_Γ; middle: over the rays'; bottom: r(k)
+with the rays.*
+
+**P_Γ against the rays** (the paper's four epochs; `rt_suite_figures.py`
+with the paper's options). P₁, P₂: first and second order; r: the
+cross-correlation coefficient with the rays.
+
+| z, x_V (rays) | k [h/Mpc] | 0.5 | 1.1 | 2.3 | 3.8 | 6.4 | 10.6 |
+|---|---|---|---|---|---|---|---|
+| 6.48, 0.54 | P₁/P_rays | 0.62 | 0.74 | 0.78 | 0.85 | 0.86 | 0.88 |
+| | P₂/P_rays | 0.56 | 0.95 | 1.22 | 1.40 | 1.49 | 1.44 |
+| | P₂/P₁ | 0.90 | 1.28 | 1.56 | 1.65 | 1.73 | 1.64 |
+| | r₁, r₂ | 0.86, 0.84 | 0.68, 0.66 | 0.85, 0.74 | 0.94, 0.79 | 0.98, 0.87 | 0.99, 0.95 |
+| 5.70, 0.80 | P₁/P_rays | 0.66 | 0.82 | 0.82 | 0.95 | 0.99 | 1.00 |
+| | P₂/P_rays | 0.64 | 1.10 | 1.33 | 1.56 | 1.66 | 1.62 |
+| | P₂/P₁ | 0.96 | 1.34 | 1.62 | 1.64 | 1.68 | 1.61 |
+| | r₁, r₂ | 0.65, 0.60 | 0.61, 0.61 | 0.83, 0.70 | 0.93, 0.79 | 0.98, 0.87 | 0.99, 0.95 |
+| 5.24, 0.96 | P₁/P_rays | 0.45 | 0.47 | 0.54 | 0.74 | 0.87 | 0.89 |
+| | P₂/P_rays | 0.40 | 0.63 | 0.95 | 1.21 | 1.40 | 1.42 |
+| | P₂/P₁ | 0.89 | 1.33 | 1.76 | 1.63 | 1.62 | 1.60 |
+| | r₁, r₂ | 0.34, 0.33 | 0.48, 0.51 | 0.79, 0.66 | 0.92, 0.75 | 0.97, 0.85 | 0.99, 0.94 |
+| 4.99, 1.00 | P₁/P_rays | 0.28 | 0.11 | 0.22 | 0.43 | 0.65 | 0.73 |
+| | P₂/P_rays | 0.34 | 0.24 | 0.53 | 0.76 | 1.00 | 1.16 |
+| | P₂/P₁ | 1.22 | 2.17 | 2.46 | 1.76 | 1.52 | 1.60 |
+| | r₁, r₂ | 0.35, 0.23 | 0.65, 0.62 | 0.87, 0.71 | 0.93, 0.76 | 0.97, 0.84 | 0.98, 0.93 |
+
+At 256³ (20 Mpc/h, §10.6) P₂/P₁ is 1.4–1.6 at k = 2–10 at the first
+three epochs; here it is 1.6–1.8.
+
+**Where the power is** (`gamma_beams.py aniso`). A is the power of the
+modes with one wavevector component zero over that of the modes with
+none; R is A over the rays' A.
+
+- R of second order at k = 2.3–10.6 is 1.4–1.8 at the six snapshots from
+  x_V = 0.42 to 0.88, 1.5–1.9 at z = 5.24 and 1.8–2.2 at z = 4.99
+  (k = 2.3–8.2). First order's R is within 5 % of 1 in the same bins.
+- P/P_rays by direction, first order then second order:
+
+| z | k [h/Mpc] | 3.0 | 4.9 | 8.2 | 13.6 |
+|---|---|---|---|---|---|
+| 6.48 | in a plane | 0.88, 2.11 | 0.86, 2.33 | 0.88, 2.22 | 0.92, 1.76 |
+| | more than 17° from the planes | 0.81, 0.76 | 0.86, 0.79 | 0.85, 0.87 | 0.85, 1.06 |
+| 5.70 | in a plane | 0.90, 2.22 | 0.99, 2.64 | 1.02, 2.53 | 1.06, 1.97 |
+| | more than 17° from the planes | 0.90, 0.85 | 0.98, 0.85 | 0.97, 0.96 | 0.98, 1.20 |
+| 5.24 | in a plane | 0.65, 1.70 | 0.84, 2.33 | 0.91, 2.43 | 0.96, 1.83 |
+| | more than 17° from the planes | 0.63, 0.60 | 0.83, 0.65 | 0.87, 0.80 | 0.87, 1.06 |
+| 4.99 | in a plane | 0.31, 1.20 | 0.58, 1.79 | 0.73, 2.08 | 0.79, 1.62 |
+| | more than 17° from the planes | 0.31, 0.29 | 0.56, 0.38 | 0.69, 0.59 | 0.72, 0.90 |
+
+  Away from the planes second order has 5–33 % less power than first
+  order at k = 3–6.4 at every epoch (5–13 % at the first two, 5–33 % at
+  the last two), and more from k ≈ 8–13 up. At 256³
+  the two were equal there after overlap (§10.6 (c)); at 512³ second
+  order is lower after overlap too.
+- Around the 100 brightest source cells (12 % of the luminosity), Γ
+  within 10° of a grid axis over Γ near a face diagonal, each relative to
+  the rays (`gamma_beams.py stacks`; the range over the eight
+  snapshots): 2.0–2.3 at 4 cells, 2.0–2.4 at 8, 1.4–1.7 at 16, 1.1–1.2
+  at 32. First order: 1.27–1.32 at 4 cells, 0.99–1.02 from 8 cells out.
+  Around the 1000 brightest: 1.17–1.34 at 8 cells.
+
+![Γ around the three brightest sources, z = 5.70](figures/moment_beams_512_slices_z5.70.png)
+
+*Γ in the grid plane through the three brightest source cells at
+z = 5.70 (x_V = 0.80): rays, first-order M1, second-order M1.
+[`moment_beams_512_slices_z4.99.png`](figures/moment_beams_512_slices_z4.99.png)
+is the same after overlap.*
+
+**The questions of Step 3 (§10.6), at 512³.**
+
+- *(a) Towards or away from the rays?* In P_Γ at k ≥ 2, away at the
+  first two epochs: from 0–20 % below the rays to 20–70 % above, with r
+  lower by 0.1–0.15 at k = 2–6. At z = 5.24 and 4.99 the amplitude is
+  closer to the rays' (first order is 10–80 % below them, second order
+  within 5–50 %) and r is lower by 0.13–0.17 at k = 2–5. The change is
+  beams at every epoch.
+- *(b) Does M1's deficit after overlap still shrink toward high k?* Yes:
+  P₂/P_rays = 0.24, 0.53, 0.76, 1.00, 1.16 at k = 1.1, 2.3, 3.8, 6.4,
+  10.6 at z = 4.99 (first order 0.11, 0.22, 0.43, 0.65, 0.73). Away from
+  the planes: 0.29, 0.38, 0.59, 0.90 at k = 3.0, 4.9, 8.2, 13.6 (first
+  order 0.31, 0.56, 0.69, 0.72).
+- *(c) "A converged M1 would have less small-scale power":* away from
+  the planes the less diffusive scheme does have less power than first
+  order at k = 3–6.4, by 5–33 %, before and after overlap. That is the
+  direction the statement predicts. Its all-mode power is higher, from
+  the beams, so the run is not a converged M1.
+- *(d) Against the differences between closures.* The transport order
+  changes M1's P_Γ at k = 2–10 by a factor 1.5–1.8. The paper's M1 and
+  OTVET differ by 1.2–1.7 at k = 2–8 at the first two epochs, 2–3 at
+  z = 5.24. Second-order M1's P_Γ/P_rays at k = 5 and 8 (1.46, 1.47;
+  1.63, 1.65; 1.31, 1.42) equals OTVET's at k = 8 and is 15–20 % above it
+  at k = 5 at the first two epochs (OTVET 1.23, 1.47; 1.41, 1.65), and is
+  20–25 % below it at z = 5.24 (1.71, 1.82).
+- *(e) Epochs in the beam regime:* all eight, x_V = 0.42 to z = 4.99.
+
+**The other measures of the paper** (the paper's tools; full tables in
+[`moment_beams_512_tables.txt`](figures/moment_beams_512_tables.txt)).
+
+| | first order | second order | rays |
+|---|---|---|---|
+| Δz of x_V = 0.25, 0.5, 0.75 against the rays | +0.01, +0.01, +0.03 | +0.06, +0.05, +0.07 | – |
+| Δz of x_V = 0.95, 0.99 against the rays | +0.05, +0.09 | +0.07, +0.10 | – |
+| mean free path from ionized starts [pMpc], z = 6.48, 5.70, 5.24, 4.99 | 0.84, 1.93, 6.8, 18.3 | 0.68, 1.74, 6.8, 17.9 | 0.85, 1.95, 6.4, 17.6 |
+| median Γ (x_HI < 0.01) [10⁻¹³ s⁻¹], same z | 0.80, 0.82, 1.63, 3.07 | 0.75, 0.78, 1.63, 3.07 | 0.84, 0.87, 1.69, 3.00 |
+| τ_eff width (84 % − 16 %, 50 Mpc/h, rescaled), z = 5.70, 5.24, 4.99 | 1.78, 0.735, 0.709 | 1.72, 0.731, 0.687 | 1.68, 0.689, 0.649 |
+| P_xHII/P_rays at k = 2, 5, 8, x_V = 0.54 | 1.03, 0.94, 0.85 | 1.05, 1.25, 1.21 | – |
+| r of x_HII with the rays at k = 2, 5, 8, x_V = 0.54 | 0.73, 0.62, 0.56 | 0.53, 0.42, 0.38 | – |
+
+- Second order reionizes earlier than first order by Δz = 0.04–0.05 up
+  to x_V = 0.75 and by 0.01 at x_V = 0.99 (largest x_V difference 0.014).
+- Its mean free path before overlap is 7–20 % shorter than first
+  order's (0.80, 0.81, 0.87, 0.87, 0.90, 0.93 of it at the six snapshots
+  from x_V = 0.42 to 0.88) and the same after (0.98–0.99). The
+  sightlines of `igm_stats.py` have random directions.
+- The ionization field decorrelates from the rays' more than first
+  order's does at k ≥ 1, and has more small-scale power.
+- The width of the τ_eff distribution moves by 0.5–3 % towards the rays.
+
+**Cost.** 96.7 h on one cpu-g2 node with 192 threads (RT 93.3 h, 7152
+substeps, 47 s each) against 12.2 h for the first-order run (RT 8.85 h,
+4.5 s per substep): 10.5 times the RT. The job hit nothing: it was
+cancelled after the step-90 checkpoint, 16.6 h before its 4-day limit
+with about 17 h of work left and no checkpoint due before the end, and
+resumed from that checkpoint (step 91 was run twice, with the same
+substeps and source count).
+
+**Not done.**
+
+- The paper's text and figures were not changed here. The paragraph
+  written for the paper at the user's request (2026-12-04) quotes the
+  256³ numbers of §10.6.
+- The 21cmFAST comparison, the temperature figures and the maps of the
+  paper's regeneration script were not made with the extra run.
+- No run tells how much of the shorter mean free path and the earlier
+  reionization is beams and how much is lower diffusion.
+
+**Files.** Data:
+[`moment_beams_512_pk.txt`](figures/moment_beams_512_pk.txt),
+[`moment_beams_512_tables.txt`](figures/moment_beams_512_tables.txt),
+[`moment_beams_512_aniso.txt`](figures/moment_beams_512_aniso.txt),
+[`moment_beams_512_aniso_dir.txt`](figures/moment_beams_512_aniso_dir.txt),
+[`moment_beams_512_stacks.txt`](figures/moment_beams_512_stacks.txt),
+[`moment_beams_512_nsrc.txt`](figures/moment_beams_512_nsrc.txt). On
+klone: `$RUNS/reion512late_m1_fc_o2` (the run), `$RUNS/m1o2/make_512.sh`
+(set up, submit, resubmit), `$RUNS/m1o2/ana512/regen_o2.sh` (the
+comparison job; outputs beside it), `$RUNS/m1o2/fig4v/fig4_512_o2.py`
+(the figure).
