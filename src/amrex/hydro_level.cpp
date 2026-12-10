@@ -627,11 +627,36 @@ class HydroLevel {
 
   // Regrid levels 1..max_level from the tags (the data where a level
   // existed, the parent interpolated elsewhere)
+  // zoom_gas_ics (armed once, by a run from initial conditions): the passes
+  // are repeated while they add a level (a pass tags the levels that exist,
+  // so it adds one at most), then every refined level's valid cells are set
+  // from its file where the file covers them, the coarser levels take the
+  // averages (finest first), and the state's copies follow.
   void regrid() {
     const double t0 = now();
     const bool ics = g_zoom.ics;  // (one shot)
     g_zoom.ics = false;
-    bool ics_filled = false;
+    for (;;) {
+      const int before = finest;
+      regrid_pass();
+      if (!ics || finest <= before || finest >= max_level) break;
+    }
+    if (ics && finest > 0) {
+      bool filled = false;
+      for (int lev = 1; lev <= finest; ++lev)
+        if (fill_from_ics(lev, U(lev))) filled = true;
+      if (filled) {
+        for (int lev = finest; lev > 0; --lev)
+          ax::average_down(U(lev), U(lev - 1), geom_of(lev), geom_of(lev - 1), 0, NC, kRef);
+        for (int lev = 1; lev <= finest; ++lev) state_define_fine(lev);
+        for (int lev = 1; lev <= finest; ++lev) check(lev, "after the levels' initial conditions", false);
+      }
+    }
+    T.regrid += now() - t0;
+    T.regrids += 1;
+  }
+
+  void regrid_pass() {
     int new_finest = 0;
     ax::Vector<ax::BoxArray> new_grids(static_cast<std::size_t>(max_level) + 1);
     mesh->MakeNewGrids(0, 0.0, new_finest, new_grids);
@@ -651,7 +676,6 @@ class HydroLevel {
         ax::PhysBCFunctNoOp cbc, fbc;
         ax::InterpFromCoarseLevel(nU, ax::IntVect(0), 0.0, P, 0, 0, NC, geom_of(lev - 1), geom_of(lev), cbc, 0,
                                   fbc, 0, ax::IntVect(kRef), interpolater(), bcs, 0);
-        if (ics && fill_from_ics(lev, nU)) ics_filled = true;
       }
       L.define(nba, ndm, lev);
       ax::MultiFab::Copy(L.U, nU, 0, 0, NC, 0);
@@ -671,14 +695,6 @@ class HydroLevel {
     finest = new_finest;
     finest_ever = std::max(finest_ever, finest);
     mesh->SetFinestLevel(finest);
-    // zoom_gas_ics: the parents take the average of the levels' initial
-    // conditions (finest first), and the state's copies of the changed
-    // refined parents follow
-    if (ics_filled) {
-      for (int lev = finest; lev > 0; --lev)
-        ax::average_down(U(lev), U(lev - 1), geom_of(lev), geom_of(lev - 1), 0, NC, kRef);
-      for (int lev = 1; lev < finest; ++lev) state_define_fine(lev);
-    }
     for (int lev = 1; lev <= finest; ++lev) check(lev, "after regrid", false);
     if (debug && ax::ParallelDescriptor::IOProcessor())
       std::fprintf(stderr, "AMR debug: regrid: finest %d, level boxes:%s\n", finest,
@@ -695,8 +711,6 @@ class HydroLevel {
                      return s;
                    }()
                        .c_str());
-    T.regrid += now() - t0;
-    T.regrids += 1;
   }
 
   // The changes others made to level 0 since the last copy-out (the RT:
