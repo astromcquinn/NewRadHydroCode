@@ -1860,7 +1860,10 @@ int main(int argc, char** argv) {
         amrex_pm_load_particles(pm);
         // zoom_gas_ics: the refined levels of the first regrid from the level files
         if (cfg.zoom_levels && cfg.zoom_gas_ics && cfg.amrex_max_level > 0)
-          amrex_hydro_set_level_ics(ics_dir, ics_Tinit, s.units);
+          amrex_hydro_set_level_ics(ics_dir, [Tinit = ics_Tinit, un = s.units](float* u, float* w, float& e) {
+            pm::ics_gas_cell(u, w, Tinit);
+            e = unsplit_init_e(u, un);
+          });
       }
       summaries();
       const std::string d = step_dir();
@@ -1887,13 +1890,36 @@ int main(int argc, char** argv) {
     // tag boxes, the levels' boxes, and the contamination: the particles of
     // the coarser classes inside the finest level, and the fraction of the
     // finest class still inside it. Collective.
-    auto zoom_diag = [&](const std::string& d) {
+    auto zoom_diag = [&](const std::string& d, bool with_fields) {
       if (!cfg.zoom_levels) return;
+      if (!zoom_tagging) amrex_pm_zoom_boxes(pm, pm.classes.nclass() - 1, zoom_tag_boxes);
       ZoomContamination zc;
-      amrex_pm_zoom_contamination(pm, zc);
+      amrex_pm_zoom_contamination(pm, zoom_tag_boxes, zc);
+      // with every field output: the gas of the levels on one plane at the
+      // finest resolution (zoom_gas_slice.bin; the plane of fields_levels_axis
+      // and fields_levels_index, as the RT cells' levels_slice.bin)
+      if (with_fields && cfg.amrex_max_level > 0) {
+        std::vector<float> sl;
+        int nf = 0, fin = 0, plane = 0;
+        const int idx = P.fields_levels_index >= 0 ? P.fields_levels_index : cfg.Ngas / 2;
+        amrex_hydro_gas_slice(P.fields_levels_axis, idx, sl, nf, fin, plane);
+        if (io) {
+          write_f32(d + "/zoom_gas_slice.bin", sl.data(), sl.size());
+          std::ofstream t(d + "/zoom_gas_slice.txt");
+          const char* names = "xyz";
+          const int axis = P.fields_levels_axis, ia = axis == 0 ? 1 : 0, ib = axis == 2 ? 1 : 2;
+          t << "# zoom_levels: one plane of the gas levels at the finest resolution\n"
+            << "# zoom_gas_slice.bin: float32 (ncomp, n, n) in Fortran order, the first in-plane axis fastest\n"
+            << "ncomp = " << kGasSliceComps << "\ncomponents = rho px py pz E e level\n"
+            << "n = " << nf << "\nfinest = " << fin << "\ncells_per_base_cell = " << (1 << fin) << "\naxis = "
+            << names[axis] << "\nin_plane = " << names[ia] << " " << names[ib] << "\nbase_index = " << idx
+            << "\nplane = " << plane << "\n";
+        }
+      }
       if (!io) return;
       const std::vector<std::int64_t> lb = amrex_hydro_level_boxes();
-      std::int64_t coarse = 0, fine_in = 0, fine_tot = 0;
+      std::int64_t coarse = 0, fine_in = 0, fine_tot = 0, coarse_box = 0;
+      for (int c = 0; c + 1 < pm.classes.nclass(); ++c) coarse_box += zc.in_box[static_cast<std::size_t>(c)];
       for (int c = 0; c < pm.classes.nclass(); ++c) {
         if (c < zc.level) {
           coarse += zc.inside[static_cast<std::size_t>(c)];
@@ -1913,10 +1939,13 @@ int main(int argc, char** argv) {
                        "inside, all, fraction\n");
       std::fprintf(fp, "contamination = %lld\nfine_inside = %lld\nfine_total = %lld\nfine_fraction = %.9f\n",
                    static_cast<long long>(coarse), static_cast<long long>(fine_in), static_cast<long long>(fine_tot), frac);
-      std::fprintf(fp, "# per class: particles inside the level, all particles\n");
+      std::fprintf(fp, "# particles of the coarser classes inside the tag box of the finest class (the bounding box of "
+                       "the finest-class particles)\ncontamination_box = %lld\n", static_cast<long long>(coarse_box));
+      std::fprintf(fp, "# per class: particles inside the level, all particles, particles inside that tag box\n");
       for (int c = 0; c < pm.classes.nclass(); ++c)
-        std::fprintf(fp, "class %d = %lld %lld\n", c, static_cast<long long>(zc.inside[static_cast<std::size_t>(c)]),
-                     static_cast<long long>(zc.total[static_cast<std::size_t>(c)]));
+        std::fprintf(fp, "class %d = %lld %lld %lld\n", c, static_cast<long long>(zc.inside[static_cast<std::size_t>(c)]),
+                     static_cast<long long>(zc.total[static_cast<std::size_t>(c)]),
+                     static_cast<long long>(zc.in_box[static_cast<std::size_t>(c)]));
       std::fprintf(fp, "# per level l: the tag box (cells with a particle of class > l; first cell and count per axis, "
                        "level-l cells)\n");
       for (std::size_t l = 0; 6 * l + 5 < zoom_tag_boxes.size(); ++l)
@@ -1933,8 +1962,8 @@ int main(int argc, char** argv) {
       std::fclose(fp);
       if (out)
         *out << " zoom: level " << zc.level << " (" << zc.cells << " cells): contamination " << coarse
-             << " coarse particles inside, " << fine_in << " of " << fine_tot << " fine particles inside ("
-             << static_cast<float>(frac) << ")\n";
+             << " coarse particles inside (" << coarse_box << " in the finest class's box), " << fine_in << " of "
+             << fine_tot << " fine particles inside (" << static_cast<float>(frac) << ")\n";
     };
 
     std::ofstream timing;
@@ -2102,7 +2131,6 @@ int main(int argc, char** argv) {
       // IO
       th = Clock::now();
       const std::string d = step_dir();
-      zoom_diag(d);
       bool fields = (P.fields_every > 0 && s.clk.istep % P.fields_every == 0);
       if (data2_out) {  // write_data_2 (F1 fix: all files)
         sync_mirror();
@@ -2169,6 +2197,7 @@ int main(int argc, char** argv) {
       const bool last = s.clk.redshift <= zdata1[Ndata1 - 1] || (cfg.land_outputs && idata1 > Ndata1);
       write_stats(d);
       update_sched_x();
+      zoom_diag(d, fields || last);
       if (fields || last) {
         sync_mirror();
         write_fields(d);

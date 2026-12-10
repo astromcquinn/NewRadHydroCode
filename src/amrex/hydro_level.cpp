@@ -90,9 +90,7 @@
 #include "gas_state.hpp"
 #include "pm_subcycle.hpp"
 #include "radray/hydro_backend.hpp"
-#include "radray/hydro_unsplit.hpp"
 #include "radray/kernels/hydro_mh.hpp"
-#include "radray/pm.hpp"
 #include "radray/zoom_levels.hpp"
 
 namespace radray {
@@ -196,8 +194,7 @@ struct ZoomHooks {
   std::vector<std::int64_t> boxes;
   bool ics = false;
   zoom::LevelsFile levels;
-  double Tinit = 0;
-  Units un;
+  LevelIcsCell cell;
 };
 ZoomHooks g_zoom;
 
@@ -588,6 +585,61 @@ class HydroLevel {
                            geom_of(lev), cbc, 0, fbc, 0, ax::IntVect(kRef), interpolater(), bcs, 0);
   }
 
+  // One plane of the gas at the finest resolution from the state's levels
+  // (amrex_hydro_gas_slice): the finest level covering each fine cell of
+  // the plane. Collective; every rank gets the result.
+  void gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& fin, int& plane) {
+    if (!state) throw std::runtime_error("the gas slice of the levels needs amrex_state = 1");
+    if (axis < 0 || axis > 2 || base_index < 0 || base_index >= N)
+      throw std::runtime_error("gas slice: the axis must be x, y or z and the index within 0..N-1");
+    fin = state->finest;
+    const int F = 1 << fin, nc = kGasSliceComps;
+    nf = N * F;
+    plane = base_index * F + F / 2;
+    const int ia = axis == 0 ? 1 : 0, ib = axis == 2 ? 1 : 2;
+    const std::size_t nn = static_cast<std::size_t>(nc) * nf * nf;
+    out.assign(nn, 0.0f);
+    std::vector<float> buf(nn);
+    for (int l = 0; l <= fin; ++l) {
+      std::fill(buf.begin(), buf.end(), 0.0f);
+      const gs::FFab& G = l == 0 ? state->G : state->fine[static_cast<std::size_t>(l) - 1].G;
+      const int sh = fin - l, pl = plane >> sh, w = 1 << sh;
+      for (ax::MFIter mfi(G); mfi.isValid(); ++mfi) {
+        ax::Box bx = mfi.validbox();
+        if (pl < bx.smallEnd(axis) || pl > bx.bigEnd(axis)) continue;
+        bx.setSmall(axis, pl);
+        bx.setBig(axis, pl);
+        auto g = G.const_array(mfi);
+        const auto lo = ax::lbound(bx), hi = ax::ubound(bx);
+        for (int k = lo.z; k <= hi.z; ++k)
+          for (int j = lo.y; j <= hi.y; ++j)
+            for (int i = lo.x; i <= hi.x; ++i) {
+              const int idx[3] = {i, j, k};
+              for (int db = 0; db < w; ++db)
+                for (int da = 0; da < w; ++da) {
+                  float* o = buf.data() + static_cast<std::size_t>(nc) *
+                                              (static_cast<std::size_t>((idx[ia] << sh) + da) +
+                                               static_cast<std::size_t>(nf) * static_cast<std::size_t>((idx[ib] << sh) + db));
+                  for (int m = 0; m < NV; ++m) o[m] = g(i, j, k, m);
+                  o[NV] = g(i, j, k, NV);
+                  o[nc - 1] = static_cast<float>(l + 1);
+                }
+            }
+      }
+#ifdef AMREX_USE_MPI
+      // (each cell comes from one rank; the others add zeros)
+      if (ax::ParallelDescriptor::NProcs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, buf.data(), static_cast<int>(nn), MPI_FLOAT, MPI_SUM,
+                      ax::ParallelDescriptor::Communicator());
+#endif
+      for (std::size_t c = 0; c < nn; c += static_cast<std::size_t>(nc)) {
+        if (!(buf[c + nc - 1] > 0)) continue;
+        for (int m = 0; m < nc - 1; ++m) out[c + m] = buf[c + m];
+        out[c + nc - 1] = static_cast<float>(l);
+      }
+    }
+  }
+
   // zoom_gas_ics: the valid cells of a new level from u_gas.init.L<lev>
   // where the file's grid covers them, cell by cell as the base level's
   // initial conditions are set (the thermal energy of the initial
@@ -599,7 +651,6 @@ class HydroLevel {
     zoom::GasLevelFile gf(g_zoom.levels, lev);
     std::vector<float> row;
     std::vector<char> have;
-    const double Tinit = g_zoom.Tinit;
     for (ax::MFIter mfi(nU); mfi.isValid(); ++mfi) {
       auto u = nU.array(mfi);
       const ax::Box bx = mfi.validbox();
@@ -613,11 +664,11 @@ class HydroLevel {
           for (int q = 0; q < ni; ++q) {
             if (!have[static_cast<std::size_t>(q)]) continue;
             float* ug = &row[static_cast<std::size_t>(5 * q)];
-            float w[4];
-            pm::ics_gas_cell(ug, w, Tinit);
+            float w[4], e = 0;
+            g_zoom.cell(ug, w, e);
             const int i = lo.x + q;
             for (int m = 0; m < NV; ++m) u(i, j, k, m) = ug[m];
-            u(i, j, k, NV) = unsplit_init_e(ug, g_zoom.un);
+            u(i, j, k, NV) = e;
             for (int sp = 0; sp < 4; ++sp) u(i, j, k, NV + 1 + sp) = w[sp];
           }
         }
@@ -1517,11 +1568,14 @@ void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool dens
   g_zoom.density = density_tag;
   g_zoom.boxes = boxes;
 }
-void amrex_hydro_set_level_ics(const std::string& ics_dir, double Tinit, const Units& un) {
+void amrex_hydro_set_level_ics(const std::string& ics_dir, LevelIcsCell cell) {
   g_zoom.levels = zoom::read_levels_file(ics_dir);
-  g_zoom.Tinit = Tinit;
-  g_zoom.un = un;
+  g_zoom.cell = std::move(cell);
   g_zoom.ics = true;
+}
+void amrex_hydro_gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& finest, int& plane) {
+  if (!g_level) throw std::runtime_error("the gas slice of the levels: no hydro level yet");
+  g_level->gas_slice(axis, base_index, out, nf, finest, plane);
 }
 std::vector<std::int64_t> amrex_hydro_level_boxes() {
   std::vector<std::int64_t> out;

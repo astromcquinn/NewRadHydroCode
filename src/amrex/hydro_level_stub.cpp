@@ -18,9 +18,12 @@ void amrex_hydro_release() {}
 void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>&, bool) {
   throw std::runtime_error("zoom_levels = 1: this build has no AMReX (cmake -DRADRAY_AMREX=ON)");
 }
-void amrex_hydro_set_level_ics(const std::string&, double, const Units&) {
+void amrex_hydro_set_level_ics(const std::string&, LevelIcsCell) {
   throw std::runtime_error("zoom_levels = 1: this build has no AMReX (cmake -DRADRAY_AMREX=ON)");
 }
 std::vector<std::int64_t> amrex_hydro_level_boxes() { return {}; }
+void amrex_hydro_gas_slice(int, int, std::vector<float>&, int&, int&, int&) {
+  throw std::runtime_error("zoom_levels = 1: this build has no AMReX (cmake -DRADRAY_AMREX=ON)");
+}
 
 }  // namespace radray

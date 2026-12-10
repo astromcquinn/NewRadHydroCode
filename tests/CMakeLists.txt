@@ -1941,7 +1941,7 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                     --set pm_backend=amrex --set amrex_state=1 --set amrex_max_grid_size=16
                     --set amrex_max_level=2 --set pm_level_solve=1 --set pm_refine=1 --set pm_level_subcycle=1
                     --set zoom_levels=1 --set sf_overdensity=1.02 --set sf_efficiency=1 --set movie_dz=0
-                    --set fields_levels=1 --set run_steps=4)
+                    --set run_steps=4)
       add_test(NAME amrex_zoom_levels_ranks
                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rank_check.py
                        ${amrex_runs}/zoom_levels_ranks "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"

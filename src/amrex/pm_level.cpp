@@ -1127,12 +1127,13 @@ struct PMLevel {
   // The contamination diagnostic: per class the particles whose cell lies in
   // the gas hierarchy's level zc.level = min(the finest class, the finest
   // level in use), and all of them. Collective.
-  void zoom_contamination(const pm::PMState& s, ZoomContamination& zc) {
+  void zoom_contamination(const pm::PMState& s, const std::vector<std::int64_t>& boxes, ZoomContamination& zc) {
     const ParticleClasses& pcl = s.classes;
     const int nc = pcl.nclass();
     zc.level = std::min(nc - 1, state ? state->finest : 0);
     zc.inside.assign(static_cast<std::size_t>(std::max(nc, 0)), 0);
     zc.total.assign(static_cast<std::size_t>(std::max(nc, 0)), 0);
+    zc.in_box.assign(static_cast<std::size_t>(std::max(nc, 0)), 0);
     zc.cells = zc.level > 0 ? static_cast<std::int64_t>(state->fine[static_cast<std::size_t>(zc.level) - 1].ba.numPts())
                             : static_cast<std::int64_t>(Nm) * Nm * Nm;
     if (nc < 1) return;
@@ -1140,6 +1141,13 @@ struct PMLevel {
     const double t0 = now();
     const int L = zc.level;
     const ax::BoxArray* lba = L > 0 ? &state->fine[static_cast<std::size_t>(L) - 1].ba : nullptr;
+    // the tag box of the finest class (zoom_boxes: level nc - 2's cells)
+    const int lb = nc - 2;
+    std::int64_t tb[6] = {0, 0, 0, 0, 0, 0};
+    if (lb >= 0 && boxes.size() >= static_cast<std::size_t>(6 * lb + 6))
+      for (int m = 0; m < 6; ++m) tb[m] = boxes[static_cast<std::size_t>(6 * lb + m)];
+    const bool have_tb = tb[3] > 0 && tb[4] > 0 && tb[5] > 0;
+    const int NLb = lb >= 0 ? Nm << lb : Nm;
     for_tiles([&](int lev, const ax::MFIter& mfi) {
       auto& pt = tile(lev, mfi);
       const int np = static_cast<int>(pt.numParticles());
@@ -1151,17 +1159,25 @@ struct PMLevel {
         if (!lba || lba->contains(ax::IntVect(cell_l(pd.m_rdata[kX][n], L), cell_l(pd.m_rdata[kX + 1][n], L),
                                               cell_l(pd.m_rdata[kX + 2][n], L))))
           zc.inside[static_cast<std::size_t>(cls)] += 1;
+        if (have_tb) {
+          bool in = true;
+          for (int c = 0; c < 3 && in; ++c)
+            in = f::mod(cell_l(pd.m_rdata[kX + c][n], lb) - static_cast<int>(tb[c]) + NLb, NLb) < tb[3 + c];
+          if (in) zc.in_box[static_cast<std::size_t>(cls)] += 1;
+        }
       }
     });
-    std::vector<Long> cnt(static_cast<std::size_t>(2 * nc));
+    std::vector<Long> cnt(static_cast<std::size_t>(3 * nc));
     for (int c = 0; c < nc; ++c) {
       cnt[static_cast<std::size_t>(c)] = zc.inside[static_cast<std::size_t>(c)];
       cnt[static_cast<std::size_t>(nc + c)] = zc.total[static_cast<std::size_t>(c)];
+      cnt[static_cast<std::size_t>(2 * nc + c)] = zc.in_box[static_cast<std::size_t>(c)];
     }
-    ax::ParallelDescriptor::ReduceLongSum(cnt.data(), 2 * nc);
+    ax::ParallelDescriptor::ReduceLongSum(cnt.data(), 3 * nc);
     for (int c = 0; c < nc; ++c) {
       zc.inside[static_cast<std::size_t>(c)] = cnt[static_cast<std::size_t>(c)];
       zc.total[static_cast<std::size_t>(c)] = cnt[static_cast<std::size_t>(nc + c)];
+      zc.in_box[static_cast<std::size_t>(c)] = cnt[static_cast<std::size_t>(2 * nc + c)];
     }
     T.prep += now() - t0;
   }
@@ -3589,7 +3605,9 @@ void amrex_pm_load_particles(pm::PMState& s) { level_of(s).load_particles(s); }
 void amrex_pm_zoom_boxes(pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes) {
   level_of(s).zoom_boxes(s, nlev, boxes);
 }
-void amrex_pm_zoom_contamination(pm::PMState& s, ZoomContamination& zc) { level_of(s).zoom_contamination(s, zc); }
+void amrex_pm_zoom_contamination(pm::PMState& s, const std::vector<std::int64_t>& boxes, ZoomContamination& zc) {
+  level_of(s).zoom_contamination(s, boxes, zc);
+}
 void amrex_pm_power_spectrum(pm::PMState& s, double box, std::vector<double>& pk_dm, std::vector<double>& pk_gas) {
   level_of(s).power_spectrum(s, box, pk_dm, pk_gas);
 }

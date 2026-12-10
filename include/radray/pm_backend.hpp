@@ -85,15 +85,20 @@ void amrex_pm_load_particles(pm::PMState& s);
 // of class > l (count 0: none; first + count may exceed the level's width,
 // a box across the periodic boundary).
 // zoom_contamination: per mass class, the particles inside the hierarchy's
-// level `level` = min(finest class, finest level in use) and their total.
+// level `level` = min(finest class, finest level in use), their total, and
+// those inside the tag box of the finest class (boxes of zoom_boxes: the
+// bounding box of the finest-class particles in the cells of the level
+// above; the particles of coarser classes in it are the contamination of the
+// Lagrangian region itself, whatever the level's padding).
 struct ZoomContamination {
   int level = 0;
   std::int64_t cells = 0;             // the cells of that level
   std::vector<std::int64_t> inside;   // per class
   std::vector<std::int64_t> total;    // per class
+  std::vector<std::int64_t> in_box;   // per class: inside the finest class's tag box
 };
 void amrex_pm_zoom_boxes(pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes);
-void amrex_pm_zoom_contamination(pm::PMState& s, ZoomContamination& zc);
+void amrex_pm_zoom_contamination(pm::PMState& s, const std::vector<std::int64_t>& boxes, ZoomContamination& zc);
 void amrex_pm_gather_particles(pm::PMState& s);
 void amrex_pm_drift(pm::PMState& s, double dt_sim);
 // The star-formation sink's particles (docs/stage_f.md section 2; needs

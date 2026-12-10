@@ -22,9 +22,9 @@ Compared inside the region (the central eighth, in fine cells):
     (Chebyshev distance below 3/4 of the half-width);
   - the contamination diagnostic of Z's last step;
   - the gas density on the finest level's plane through the centre
-    (fields_levels) against A's: the rms of log10 of the ratio, the mass
-    in the plane, the fractions above overdensities 1, 10, 100; the
-    mass-weighted temperature of the plane;
+    (zoom_gas_slice.bin) against A's: the rms of log10
+    of the ratio, the mass in the plane, the fractions above overdensities
+    1, 10, 100; the mass-weighted specific thermal energy of the plane;
   - the FoF halos (find_halos; Z with --zoom, mass-weighted) with centres
     in the region and >= 4 NMIN fine particles' mass: matched within 2 fine
     cells, masses within 40 %;
@@ -32,11 +32,11 @@ Compared inside the region (the central eighth, in fine cells):
 
 Passes when Z's finest-class particles in the inner half stay within 0.3
 fine cells rms of A's, 90 % of A's halos in the region have a Z halo within
-2 fine cells and 75 % within 40 % in mass (when A has >= 5), no coarse
-particle is inside the finest level at the end... the last relaxed to the
-contaminating mass being under 1 % of the level's dark matter, and the
-plane's gas density PDF fractions agree to 25 % where A has >= 100 cells
-above the threshold.
+2 fine cells and 75 % within 40 % in mass (when A has >= 5), the mass of
+coarser particles inside the bounding box of the finest class is under 1 %
+of the box's dark matter at the end (none at the start), and the plane's
+gas density PDF fractions agree to 25 % where A has >= 100 cells above the
+threshold.
 """
 import argparse
 import glob
@@ -52,7 +52,7 @@ BASE = ["--quiet", "--set", "legacy_rt=0", "--set", "legacy_physics=0", "--set",
         "--set", "hydro_scheme=unsplit", "--set", "hydro_backend=amrex", "--set", "amrex_hydro_max_grid_size=0",
         "--set", "pm_backend=amrex", "--set", "amrex_state=1", "--set", "amrex_max_grid_size=16",
         "--set", "deterministic_parallel=0", "--set", "tvir_min=1e30", "--set", "movie_dz=0",
-        "--set", "pm_refine=1", "--set", "fields_levels=1", "--set", "fields_levels_axis=z"]
+        "--set", "pm_refine=1"]
 NMIN = 32
 
 
@@ -90,11 +90,20 @@ def read_catalog(path):
 
 
 def last_slice(run_dir):
-    d = sorted(x for x in glob.glob(os.path.join(run_dir, "step_*")) if os.path.exists(os.path.join(x, "levels_slice.bin")))[-1]
-    kv = keyvals(os.path.join(d, "levels_slice.txt"))
+    """Z: the gas levels' plane of the last step (rho, e, level), the finest level, the fine plane index"""
+    d = sorted(x for x in glob.glob(os.path.join(run_dir, "step_*")) if os.path.exists(os.path.join(x, "zoom_gas_slice.bin")))[-1]
+    kv = keyvals(os.path.join(d, "zoom_gas_slice.txt"))
     n, nc = int(kv["n"]), int(kv["ncomp"])
-    a = np.fromfile(os.path.join(d, "levels_slice.bin"), "<f4").reshape((nc, n, n), order="F").astype(float)
-    return d, a, int(kv["finest"]), int(kv["plane"])
+    a = np.fromfile(os.path.join(d, "zoom_gas_slice.bin"), "<f4").reshape((nc, n, n), order="F").astype(float)
+    return d, (a[0], a[5], a[6]), int(kv["finest"]), int(kv["plane"])
+
+
+def uniform_plane(run_dir, n, plane):
+    """A: the same plane of the uniform run's last step (rho, e)"""
+    d = sorted(x for x in glob.glob(os.path.join(run_dir, "step_*")) if os.path.exists(os.path.join(x, "u_gas.bin")))[-1]
+    u = np.memmap(os.path.join(d, "u_gas.bin"), "<f4", "r", shape=(5, n, n, n), order="F")
+    e = np.memmap(os.path.join(d, "e_gas.bin"), "<f4", "r", shape=(n, n, n), order="F")
+    return d, (np.array(u[0][:, :, plane], dtype=float), np.array(e[:, :, plane], dtype=float))
 
 
 def main():
@@ -146,9 +155,10 @@ def main():
                 txt = re.sub(rf"(?m)^{k} = .*$", f"{k} = {v}", txt)
             open(os.path.join(p, "params.txt"), "w").write(txt)
     sink = sets("sf_overdensity=200", "sf_efficiency=0.1")
-    common = sets(f"run_steps={a.max_steps}", "step_timers=1", f"fields_levels_index={nb // 2}", "fields_every=0")
+    common = sets(f"run_steps={a.max_steps}", "step_timers=1", "fields_every=0")
     runs = {"A": (pa, sets("amrex_max_level=0")),
-            "Z": (pz, sets(f"amrex_max_level={nlev}", "pm_level_solve=1", "pm_level_subcycle=1", "zoom_levels=1",
+            "Z": (pz, sets("fields_levels_axis=z", f"fields_levels_index={nb // 2}",
+                           f"amrex_max_level={nlev}", "pm_level_solve=1", "pm_level_subcycle=1", "zoom_levels=1",
                            "amrex_fine_max_grid_size=32"))}
     for name, (p, extra) in runs.items():
         o = os.path.join(work, name)
@@ -202,42 +212,46 @@ def main():
     # contamination
     zsteps = sorted(glob.glob(os.path.join(work, "Z", "step_*", "zoom.txt")))
     z0, z1 = keyvals(zsteps[0]), keyvals(zsteps[-1])
-    lev_dm = int(z1["fine_inside"]) + 8.0 ** nlev * 0  # fine particles (fine masses)
-    cont_mass = sum(int(z1[f"class {c}"].split()[0]) * 8.0 ** (nlev - c) for c in range(nlev))
-    cfrac = cont_mass / max(1.0, lev_dm + cont_mass)
-    print(f"contamination: first step {z0['contamination']} coarse particles in level {z0['level']}, fine fraction "
-          f"{z0['fine_fraction']}; last step ({len(zsteps)} steps) {z1['contamination']} coarse particles "
-          f"({cfrac:.3e} of the level's dark matter mass), fine fraction {z1['fine_fraction']}; level "
+    # the contaminating mass inside the finest class's box, in fine particle masses
+    cont_mass = sum(int(z1[f"class {c}"].split()[2]) * 8.0 ** (nlev - c) for c in range(nlev))
+    box_fine = int(z1[f"class {nlev}"].split()[2])
+    cfrac = cont_mass / max(1.0, box_fine + cont_mass)
+    print(f"contamination: first step: {z0['contamination']} coarse particles in level {z0['level']}, "
+          f"{z0['contamination_box']} in the finest class's box, fine fraction {z0['fine_fraction']}; last step "
+          f"({len(zsteps)} steps): {z1['contamination']} in the level, {z1['contamination_box']} in the box "
+          f"({cfrac:.3e} of the box's dark matter mass), fine fraction {z1['fine_fraction']}; level "
           f"{z1['level']} has {z1['cells']} cells")
-    if int(z0["contamination"]) != 0:
-        fails.append("contamination at the first step")
+    if int(z0["contamination_box"]) != 0:
+        fails.append("contamination of the finest class's box at the first step")
     if not cfrac < 0.01:
         fails.append(f"contaminating mass fraction {cfrac:.3e} >= 0.01")
 
     # gas on the central plane
-    da, sa, fina, _ = last_slice(os.path.join(work, "A"))
-    dz, sz, finz, _ = last_slice(os.path.join(work, "Z"))
+    dz, sz, finz, plane = last_slice(os.path.join(work, "Z"))
     nz = nb << finz
-    if nz != nf or sa.shape[1] != nf:
-        fails.append(f"the slices are not at the fine resolution (Z finest {finz})")
+    if nz != nf:
+        fails.append(f"Z's slice is not at the fine resolution (finest level {finz})")
     else:
+        da, sa = uniform_plane(os.path.join(work, "A"), nf, plane)
+        if os.path.basename(da) != os.path.basename(dz):
+            print(f"note: the last steps differ: A {os.path.basename(da)}, Z {os.path.basename(dz)}")
         r = slice(lo, hi)
         ra, rz = sa[0][r, r], sz[0][r, r]
-        ta, tz = sa[4][r, r], sz[4][r, r]
-        onfine = float((sz[-1][r, r] == finz).mean())
-        mean_b = ra.mean()
+        ta, tz = sa[1][r, r] / ra, sz[1][r, r] / rz  # the specific thermal energy
+        onfine = float((sz[2][r, r] == finz).mean())
+        mean_b = sa[0].mean()
         rlog = float(np.sqrt((np.log10(rz / ra) ** 2).mean()))
         # the same comparison at 4-cell smoothing
         blk = lambda x: x.reshape(m // 4, 4, m // 4, 4).mean(axis=(1, 3))  # noqa: E731
         rlog4 = float(np.sqrt((np.log10(blk(rz) / blk(ra)) ** 2).mean()))
         ref4 = float(np.sqrt((np.log10(blk(ra) / mean_b) ** 2).mean()))
-        fr = {n: [float((x > t * sa[0].mean()).mean()) for t in (2, 11, 101)] for n, x in (("A", ra), ("Z", rz))}
-        print(f"gas, plane z = {nb // 2} of the region ({onfine:.2f} on level {finz}): mass Z/A {rz.sum() / ra.sum():.4f}; rms "
+        fr = {n: [float((x > t * mean_b).mean()) for t in (2, 11, 101)] for n, x in (("A", ra), ("Z", rz))}
+        print(f"gas, fine plane z = {plane} of the region ({onfine:.2f} on level {finz}): mass Z/A {rz.sum() / ra.sum():.4f}; rms "
               f"log10(rho_Z/rho_A) {rlog:.3f} per cell, {rlog4:.3f} in 4-cell blocks (A's rms log10 overdensity in "
-              f"blocks {ref4:.3f}); mass-weighted T: A {np.sum(ra * ta) / ra.sum():.4g}, Z {np.sum(rz * tz) / rz.sum():.4g} K")
+              f"blocks {ref4:.3f}); mass-weighted specific thermal energy Z/A {(np.sum(rz * tz) / rz.sum()) / (np.sum(ra * ta) / ra.sum()):.4f}")
         for n in ("A", "Z"):
             print(f"   {n}: cells above overdensity 1 / 10 / 100: {fr[n][0]:.4f} / {fr[n][1]:.4f} / {fr[n][2]:.5f}; max "
-                  f"{(ra if n == 'A' else rz).max() / sa[0].mean():.1f}")
+                  f"{(ra if n == 'A' else rz).max() / mean_b:.1f}")
         for t, (x, y) in enumerate(zip(fr["A"], fr["Z"])):
             if x * m * m >= 100 and not abs(y / x - 1) < 0.25:
                 fails.append(f"gas density PDF fraction {t}: Z {y:.4g} vs A {x:.4g}")

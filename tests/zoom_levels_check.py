@@ -12,8 +12,9 @@ the rank and restart tests of tests/CMakeLists.txt run from it) and checks:
    class, the levels' gas from u_gas.init.L<l>) for STEPS steps:
    - the particle count of the snapshot is the classes' total, and the
      summed class masses the box's dark matter;
-   - step 1's zoom.txt: no coarse particle inside the finest level, every
-     finest-class particle inside it; the tag box of each level covers the
+   - step 1's zoom.txt: no base-class particle inside the finest level,
+     every finest-class particle inside it, and few particles of the
+     coarser classes inside the finest class's bounding box; the tag box of each level covers the
      cells of the initial conditions' next level and each level's grids
      cover its tag box refined (the nesting);
    - the gas of the finest level after one step is the level file's and not
@@ -80,9 +81,9 @@ def run(cmd, log, expect_fail=False):
 
 
 def slice_density(step_dir):
-    kv = keyvals(os.path.join(step_dir, "levels_slice.txt"))
+    kv = keyvals(os.path.join(step_dir, "zoom_gas_slice.txt"))
     n, nc = int(kv["n"]), int(kv["ncomp"])
-    a = np.fromfile(os.path.join(step_dir, "levels_slice.bin"), "<f4").reshape((nc, n, n), order="F")
+    a = np.fromfile(os.path.join(step_dir, "zoom_gas_slice.bin"), "<f4").reshape((nc, n, n), order="F")
     return a[0].astype(float), a[nc - 1], int(kv["plane"]), int(kv["finest"])
 
 
@@ -108,7 +109,7 @@ def main():
     info, _ = mc.convert(md, ics, pc.ORIGINAL)
     N = int(info["N"])
     txt = open(os.path.join(src, "tests", "problems_full", "smoke", "params.txt")).read()
-    for k, v in (("N", N), ("Ndm", N), ("box", md.boxlength), ("z_init", md.zstart), ("zdata1", "50"),
+    for k, v in (("N", N), ("Ndm", N), ("box", md.boxlength), ("z_init", md.zstart), ("zdata1", "75"),
                  ("legacy_rt", 0), ("legacy_physics", 0)):
         txt = re.sub(rf"(?m)^{k} = .*$", f"{k} = {v}", txt)
     open(os.path.join(prob, "params.txt"), "w").write(txt)
@@ -131,17 +132,23 @@ def main():
     offf, sizef = ivec(L[nlev - 1]["offset"]), ivec(L[nlev - 1]["size"])
     sc = 1 << (nlev - 1)
     kbase = int(((offf[2] + sizef[2] // 2) // sc) % N)
-    sl = ["--set", "fields_levels=1", "--set", "fields_levels_axis=z", "--set", f"fields_levels_index={kbase}",
+    sl = ["--set", "fields_levels_axis=z", "--set", f"fields_levels_index={kbase}",
           "--set", "fields_every=1"]
     o = os.path.join(work, "zoom")
     run([a.exe, prob, o] + ZOOM + sl + ["--set", f"run_steps={a.steps}"], o + ".log")
     z1 = keyvals(os.path.join(o, "step_0001", "zoom.txt"))
-    print("step 1: level {level}, {cells} cells; contamination {contamination}; fine particles inside "
-          "{fine_inside} of {fine_total} ({fine_fraction})".format(**z1))
+    print("step 1: level {level}, {cells} cells; coarse particles inside it {contamination}, inside the finest "
+          "class's box {contamination_box}; fine particles inside {fine_inside} of {fine_total} "
+          "({fine_fraction})".format(**z1))
     if int(z1["level"]) != nlev - 1:
         fails.append(f"the finest level in use is {z1['level']}, not {nlev - 1}")
-    if int(z1["contamination"]) != 0:
-        fails.append(f"contamination {z1['contamination']} at step 1")
+    # (the level is its tag box refined, buffered and blocked, so it holds
+    # particles of the next coarser class around the region; inside the box
+    # of the finest class only the few the displacements carried across)
+    if int(z1["class 0"].split()[0]) != 0:
+        fails.append(f"base-class particles inside the finest level at step 1: {z1['class 0']}")
+    if int(z1["contamination_box"]) > 0.05 * counts[-1]:
+        fails.append(f"contamination of the finest class's box {z1['contamination_box']} at step 1")
     if int(z1["fine_inside"]) != int(z1["fine_total"]) or int(z1["fine_total"]) != counts[-1]:
         fails.append(f"fine particles inside {z1['fine_inside']} of {z1['fine_total']} (class count {counts[-1]})")
     for lv in range(nlev - 1):
@@ -160,7 +167,8 @@ def main():
             fails.append(f"level {lv + 1}: {g[6]} cells, fewer than its tag box refined ({8 * t[3:].prod()})")
     last = sorted(glob.glob(os.path.join(o, "step_*")))[-1]
     zl = keyvals(os.path.join(last, "zoom.txt"))
-    print(f"{os.path.basename(last)}: contamination {zl['contamination']}, fine fraction {zl['fine_fraction']}")
+    print(f"{os.path.basename(last)}: coarse particles inside the level {zl['contamination']}, inside the finest class's "
+          f"box {zl['contamination_box']}, fine fraction {zl['fine_fraction']}")
 
     # the finest level's gas against the level file and against the parent's
     def fine_plane(run_dir):
