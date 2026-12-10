@@ -69,5 +69,19 @@ void amrex_hydro_release();
 int amrex_hydro_finest_level();
 void amrex_hydro_write_levels(const std::string& dir);
 void amrex_hydro_read_levels(const Config& cfg, int N, const std::string& dir);
+// zoom_levels = 1 (docs/zoom_turbulence.md section 4.2; config.hpp).
+// set_zoom_tags: the tags by particle mass class for the regrids that
+// follow, one box per level (amrex_pm_zoom_boxes: boxes[6 l ..] = the first
+// level-l cell and the count per axis, a periodic arc); density_tag keeps
+// the gas-overdensity tagging in addition.
+// set_level_ics: the refined levels the next regrid makes are filled from
+// <ics_dir>/u_gas.init.L<l> where the file covers them (Tinit: the thermal
+// energy per unit density of the initial conditions, pm::ics_tinit) and the
+// parents averaged down; one shot, for a run from initial conditions.
+// level_boxes: per refined level in use, the bounding box of its grids in
+// its own cells (lo(3), hi(3)) and its cell count: 7 numbers per level.
+void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag);
+void amrex_hydro_set_level_ics(const std::string& ics_dir, double Tinit, const Units& un);
+std::vector<std::int64_t> amrex_hydro_level_boxes();
 
 }  // namespace radray

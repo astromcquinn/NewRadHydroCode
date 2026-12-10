@@ -9,6 +9,7 @@
 // rt_backend.hpp: one amrex::Initialize serves both backends.
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include <vector>
@@ -26,7 +27,8 @@ struct PMState;
 // Parameters: pm_backend, amrex_pm_max_grid_size, amrex_pm_fft, amrex_pk,
 // pm_gas_levels; the level Poisson solve (docs/stage_g.md): pm_level_solve,
 // pm_mlmg_iters, pm_mlmg_tol, pm_mlmg_bottom_sweeps, pm_mlmg_bottom_scale,
-// pm_mlmg_verbose, pm_level_subcycle; false for any other key.
+// pm_mlmg_verbose, pm_level_subcycle; the static zoom levels: zoom_levels,
+// zoom_tag, zoom_density_tag, zoom_gas_ics; false for any other key.
 bool set_pm_backend_param(Config& c, const std::string& key, const std::string& val);
 void copy_pm_backend_param(const Config& from, Config& to);
 std::string pm_backend_summary(const Config& c);
@@ -75,6 +77,23 @@ std::string amrex_pm_timers(const pm::PMState& s);
 // the halo finder, the summaries, the outputs and the checkpoint); drift:
 // calc_drift on the level followed by a Redistribute. All collective.
 void amrex_pm_load_particles(pm::PMState& s);
+// zoom_levels = 1 (zoom_levels.hpp, docs/zoom_turbulence.md section 4.2;
+// amrex_state = 1, pm_refine = 1). Both collective, the result on every rank.
+// zoom_boxes: the tags by particle mass class as one box per level l = 0 ..
+// nlev - 1, boxes[6 l ..] = the first level-l cell and the cell count per
+// axis of the shortest periodic arcs that hold every cell with a particle
+// of class > l (count 0: none; first + count may exceed the level's width,
+// a box across the periodic boundary).
+// zoom_contamination: per mass class, the particles inside the hierarchy's
+// level `level` = min(finest class, finest level in use) and their total.
+struct ZoomContamination {
+  int level = 0;
+  std::int64_t cells = 0;             // the cells of that level
+  std::vector<std::int64_t> inside;   // per class
+  std::vector<std::int64_t> total;    // per class
+};
+void amrex_pm_zoom_boxes(pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes);
+void amrex_pm_zoom_contamination(pm::PMState& s, ZoomContamination& zc);
 void amrex_pm_gather_particles(pm::PMState& s);
 void amrex_pm_drift(pm::PMState& s, double dt_sim);
 // The star-formation sink's particles (docs/stage_f.md section 2; needs

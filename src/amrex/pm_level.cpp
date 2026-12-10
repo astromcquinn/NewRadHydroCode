@@ -96,8 +96,9 @@ using FFab = ax::FabArray<ax::BaseFab<float>>;
 using LFab = ax::FabArray<ax::BaseFab<Long>>;
 using CFab = ax::FabArray<ax::BaseFab<ax::GpuComplex<float>>>;
 // 3 positions (the home cell) + x(3) + v(3) + the star's mass and formation
-// scale factor (0 for dark matter); one int: the type (0 dark matter, 1 a
-// star of the sink, docs/stage_f.md section 2)
+// scale factor (0 for dark matter; with zoom_levels = 1 the mass component
+// of a dark-matter particle is its class weight, dm_mass_of); one int: the
+// type (0 dark matter, 1 a star of the sink, docs/stage_f.md section 2)
 using PC = ax::ParticleContainerPureSoA<11, 1>;
 using PTD = PC::ParticleTileType::ParticleTileDataType;
 constexpr int kX = 3, kV = 6, kM = 9, kA = 10;  // SoA real components
@@ -124,6 +125,12 @@ using xs::i128;
 using xs::to_fx128;
 
 inline Long to_fx(double x, int bits) { return static_cast<Long>(std::floor(std::ldexp(x, bits) + 0.5)); }
+
+// The mass of a dark-matter particle: the run's particle mass, times the
+// particle's class weight when it carries one (zoom_levels = 1: the mass
+// component kM holds the class mass relative to the base particle's, 8^-l;
+// 0, the single-mass run, leaves the mass untouched)
+AMREX_FORCE_INLINE double dm_mass_of(double mass, float mk) { return mk == 0.0f ? mass : mass * static_cast<double>(mk); }
 
 // In-place bitwise OR of an array over all ranks (exact gather of disjoint
 // pieces: every rank holds its own values and zeros elsewhere).
@@ -885,6 +892,10 @@ struct PMLevel {
     for (ax::MFIter mfi(pot); mfi.isValid(); ++mfi)
       pc->DefineAndReturnParticleTile(0, mfi.index(), mfi.LocalTileIndex()).resize(0);
     const auto assign = locator.getGridAssignor();
+    // zoom_levels = 1: the class weight of every particle by its index
+    const ParticleClasses& pcl = s.classes;
+    const bool classes = !pcl.weight.empty();
+    if (classes && pcl.npart() != Npart) throw std::runtime_error("zoom_levels: the classes do not hold Npart particles");
     constexpr std::int64_t kChunk = std::int64_t(1) << 22;  // 4 M particles, 100 MB
     std::vector<float> buf;
     Long nmine = 0;
@@ -917,7 +928,7 @@ struct PMLevel {
             pd.m_rdata[kX + c][n_] = p[c];
             pd.m_rdata[kV + c][n_] = p[3 + c];
           }
-          pd.m_rdata[kM][n_] = 0.0f;
+          pd.m_rdata[kM][n_] = classes ? static_cast<float>(pcl.weight_of(ip0 + L[q] - 1)) : 0.0f;
           pd.m_rdata[kA][n_] = 0.0f;
           pd.m_idata[kType][n_] = 0;
           pd.m_idcpu[n_] = ax::SetParticleIDandCPU(ip0 + L[q], myproc);
@@ -1030,6 +1041,129 @@ struct PMLevel {
 #endif
     }
     T.gather += now() - t0;
+  }
+
+  // ---- zoom_levels = 1 (docs/zoom_turbulence.md section 4.2) -----------------
+
+  // The level-l mesh cell of a position (DM-grid units): link_dm's home cell
+  // at level l's resolution (home() for l = 0)
+  AMREX_FORCE_INLINE int cell_l(float x, int l) const {
+    return f::mod(f::int4(static_cast<double>(x) * x_dm_m * static_cast<double>(1 << l)), Nm << l);
+  }
+
+  // Tagging by particle mass class: for each level l = 0 .. nlev - 1 the
+  // bounding box, in level-l cells, of the cells holding a dark-matter
+  // particle of class > l: boxes[6 l .. 6 l + 5] = the first cell and the
+  // cell count per axis (count 0: none). Per axis the box is the shortest
+  // arc of the periodic box that holds every such cell (the complement of the
+  // longest empty run), so a region across the periodic boundary is one arc
+  // with first + count > the level's width. Exact and independent of the
+  // rank count: per level and axis an occupancy line, combined over the
+  // ranks by a maximum. Collective.
+  void zoom_boxes(const pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes) {
+    boxes.assign(static_cast<std::size_t>(6 * std::max(nlev, 0)), 0);
+    const ParticleClasses& pcl = s.classes;
+    if (nlev <= 0 || !pcl.multi()) return;
+    if (!loaded) throw std::runtime_error("zoom_levels: the particles are not on the level");
+    const double t0 = now();
+    std::vector<std::vector<unsigned char>> occ(static_cast<std::size_t>(3 * nlev));
+    for (int l = 0; l < nlev; ++l)
+      for (int c = 0; c < 3; ++c) occ[static_cast<std::size_t>(3 * l + c)].assign(static_cast<std::size_t>(Nm) << l, 0);
+    for_tiles([&](int lev, const ax::MFIter& mfi) {
+      auto& pt = tile(lev, mfi);
+      const int np = static_cast<int>(pt.numParticles());
+      const PTD pd = pt.getParticleTileData();
+      for (int n = 0; n < np; ++n) {
+        if (pd.m_idata[kType][n] != 0) continue;
+        const int cls = pcl.class_of(static_cast<Long>(ax::ParticleIDWrapper(pd.m_idcpu[n])) - 1);
+        for (int l = 0; l < cls && l < nlev; ++l)
+          for (int c = 0; c < 3; ++c)
+            occ[static_cast<std::size_t>(3 * l + c)][static_cast<std::size_t>(cell_l(pd.m_rdata[kX + c][n], l))] = 1;
+      }
+    });
+#ifdef AMREX_USE_MPI
+    if (ax::ParallelDescriptor::NProcs() > 1)
+      for (auto& o : occ)
+        MPI_Allreduce(MPI_IN_PLACE, o.data(), static_cast<int>(o.size()), MPI_UNSIGNED_CHAR, MPI_MAX,
+                      ax::ParallelDescriptor::Communicator());
+#endif
+    for (int l = 0; l < nlev; ++l) {
+      std::int64_t lo[3] = {0, 0, 0}, cnt[3] = {0, 0, 0};
+      bool any = true;
+      for (int c = 0; c < 3; ++c) {
+        const std::vector<unsigned char>& o = occ[static_cast<std::size_t>(3 * l + c)];
+        const std::int64_t NL = static_cast<std::int64_t>(o.size());
+        std::int64_t ones = 0;
+        for (unsigned char v : o) ones += v;
+        if (ones == 0) {
+          any = false;
+          break;
+        }
+        // the longest run of empty cells on the circle (the first of equals)
+        std::int64_t best = 0, best_start = 0, run = 0;
+        for (std::int64_t q = 0; q < 2 * NL; ++q) {
+          if (o[static_cast<std::size_t>(q % NL)]) {
+            run = 0;
+            continue;
+          }
+          ++run;
+          if (run > best && run <= NL) {
+            best = run;
+            best_start = q - run + 1;
+          }
+        }
+        lo[c] = (best_start + best) % NL;
+        cnt[c] = NL - best;
+      }
+      if (!any) continue;
+      for (int c = 0; c < 3; ++c) {
+        boxes[static_cast<std::size_t>(6 * l + c)] = lo[c];
+        boxes[static_cast<std::size_t>(6 * l + 3 + c)] = cnt[c];
+      }
+    }
+    T.prep += now() - t0;
+  }
+
+  // The contamination diagnostic: per class the particles whose cell lies in
+  // the gas hierarchy's level zc.level = min(the finest class, the finest
+  // level in use), and all of them. Collective.
+  void zoom_contamination(const pm::PMState& s, ZoomContamination& zc) {
+    const ParticleClasses& pcl = s.classes;
+    const int nc = pcl.nclass();
+    zc.level = std::min(nc - 1, state ? state->finest : 0);
+    zc.inside.assign(static_cast<std::size_t>(std::max(nc, 0)), 0);
+    zc.total.assign(static_cast<std::size_t>(std::max(nc, 0)), 0);
+    zc.cells = zc.level > 0 ? static_cast<std::int64_t>(state->fine[static_cast<std::size_t>(zc.level) - 1].ba.numPts())
+                            : static_cast<std::int64_t>(Nm) * Nm * Nm;
+    if (nc < 1) return;
+    if (!loaded) throw std::runtime_error("zoom_levels: the particles are not on the level");
+    const double t0 = now();
+    const int L = zc.level;
+    const ax::BoxArray* lba = L > 0 ? &state->fine[static_cast<std::size_t>(L) - 1].ba : nullptr;
+    for_tiles([&](int lev, const ax::MFIter& mfi) {
+      auto& pt = tile(lev, mfi);
+      const int np = static_cast<int>(pt.numParticles());
+      const PTD pd = pt.getParticleTileData();
+      for (int n = 0; n < np; ++n) {
+        if (pd.m_idata[kType][n] != 0) continue;
+        const int cls = pcl.class_of(static_cast<Long>(ax::ParticleIDWrapper(pd.m_idcpu[n])) - 1);
+        zc.total[static_cast<std::size_t>(cls)] += 1;
+        if (!lba || lba->contains(ax::IntVect(cell_l(pd.m_rdata[kX][n], L), cell_l(pd.m_rdata[kX + 1][n], L),
+                                              cell_l(pd.m_rdata[kX + 2][n], L))))
+          zc.inside[static_cast<std::size_t>(cls)] += 1;
+      }
+    });
+    std::vector<Long> cnt(static_cast<std::size_t>(2 * nc));
+    for (int c = 0; c < nc; ++c) {
+      cnt[static_cast<std::size_t>(c)] = zc.inside[static_cast<std::size_t>(c)];
+      cnt[static_cast<std::size_t>(nc + c)] = zc.total[static_cast<std::size_t>(c)];
+    }
+    ax::ParallelDescriptor::ReduceLongSum(cnt.data(), 2 * nc);
+    for (int c = 0; c < nc; ++c) {
+      zc.inside[static_cast<std::size_t>(c)] = cnt[static_cast<std::size_t>(c)];
+      zc.total[static_cast<std::size_t>(c)] = cnt[static_cast<std::size_t>(nc + c)];
+    }
+    T.prep += now() - t0;
   }
 
   // ---- the star-formation sink's particles (docs/stage_f.md section 2) ------
@@ -1407,7 +1541,8 @@ struct PMLevel {
           // dark matter: the particle mass; a star: its gas mass (mean-matter
           // x level-0 gas-cell volumes) spread over the r^3 mesh cells of a
           // gas cell, i.e. mass_gas r^3 per mesh cell of full weight
-          const double m = (pd.m_idata[kType][n] == 0 ? mass : static_cast<double>(pd.m_rdata[kM][n]) * r3) * scale;
+          const double m = (pd.m_idata[kType][n] == 0 ? dm_mass_of(mass, pd.m_rdata[kM][n])
+                                                       : static_cast<double>(pd.m_rdata[kM][n]) * r3) * scale;
           const rpk::Cic c = rpk::cic_weights(g, x);
           rpk::cic_corners(c, [&](int i, int j, int k, double w) {
             const int ii = near_image(i - 1, h[0], NN), jj = near_image(j - 1, h[1], NN),
@@ -1875,7 +2010,8 @@ struct PMLevel {
       const int np = static_cast<int>(pt.numParticles());
       const PTD pd = pt.getParticleTileData();
       for (int n = 0; n < np; ++n) {
-        const double mp = pd.m_idata[kType][n] == 0 ? mass : static_cast<double>(pd.m_rdata[kM][n]) * r3;
+        const double mp = pd.m_idata[kType][n] == 0 ? dm_mass_of(mass, pd.m_rdata[kM][n])
+                                                     : static_cast<double>(pd.m_rdata[kM][n]) * r3;
         for (int m = 0; m < 3; ++m) out[m] += mp * xg * pd.m_rdata[kV + m][n];
       }
     });
@@ -2143,7 +2279,8 @@ struct PMLevel {
           for (int m = 0; m < 3; ++m) {
             v[m] = static_cast<float>(static_cast<double>(pd.m_rdata[kV + m][n]) + (fv[m] / xdg) * dt_sim);
             if (pk) {
-              const double mp = pd.m_idata[kType][n] == 0 ? mass : static_cast<double>(pd.m_rdata[kM][n]);
+              const double mp = pd.m_idata[kType][n] == 0 ? dm_mass_of(mass, pd.m_rdata[kM][n])
+                                                           : static_cast<double>(pd.m_rdata[kM][n]);
               lp[m] += mp * x_dm_gas * (static_cast<double>(v[m]) - pd.m_rdata[kV + m][n]);
             }
             pd.m_rdata[kV + m][n] = v[m];
@@ -2386,7 +2523,7 @@ struct PMLevel {
               return;
             }
             mine[(ii - glo.x) + glen.x * ((jj - glo.y) + static_cast<Long>(glen.y) * (kk - glo.z))] +=
-                to_fx(w * mass, kDensBits);
+                to_fx(w * dm_mass_of(mass, pd.m_rdata[kM][n]), kDensBits);
           });
         }
       }
@@ -3449,6 +3586,10 @@ void amrex_pm_force_at(pm::PMState& s, const std::vector<float>& xs, std::vector
 }
 
 void amrex_pm_load_particles(pm::PMState& s) { level_of(s).load_particles(s); }
+void amrex_pm_zoom_boxes(pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes) {
+  level_of(s).zoom_boxes(s, nlev, boxes);
+}
+void amrex_pm_zoom_contamination(pm::PMState& s, ZoomContamination& zc) { level_of(s).zoom_contamination(s, zc); }
 void amrex_pm_power_spectrum(pm::PMState& s, double box, std::vector<double>& pk_dm, std::vector<double>& pk_gas) {
   level_of(s).power_spectrum(s, box, pk_dm, pk_gas);
 }

@@ -4,6 +4,7 @@
 //                   [--b 0.2] [--nmin 20] [--so] [--potmin]
 //                   [--model global|dynamical] [--sfr Halo/sfr.txt]
 //                   [--tvir 1e4] [--seq]
+//                   [--zoom ICSDIR] [--min-mass Msun]
 //
 // xv_dm: raw float32 xv_dm(6,Npart) as written by io_tools.f90
 // (form='binary', no header), positions in DM-grid units [0,Ndm). Ndm is
@@ -11,6 +12,10 @@
 // is a legacy halo catalog (stream format unless --seq), readable by the
 // original read_halo. --synthetic generates a clustered test distribution
 // (for timing).
+// --zoom ICSDIR: the snapshot of a zoom_levels = 1 run (multi-mass dark
+// matter, docs/zoom_turbulence.md section 4.2): the mass classes from
+// ICSDIR/ics_levels.txt, Ndm = its N; the FoF and the masses are then
+// weighted by the class mass. --min-mass: the minimum halo mass (fof_min_mass).
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -25,6 +30,7 @@
 #include "radray/cosmology.hpp"
 #include "radray/halo_sources.hpp"
 #include "radray/halos.hpp"
+#include "radray/zoom_levels.hpp"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -77,6 +83,9 @@ int main(int argc, char** argv) {
     int a = 1;
     std::vector<float> xv;
     int Ndm = 0;
+    bool cube = true;
+    for (int q = 1; q < argc; ++q)
+      if (std::string(argv[q]) == "--zoom") cube = false;
     if (std::string(argv[a]) == "--synthetic") {
       Ndm = std::atoi(argv[a + 1]);
       xv = synthetic(Ndm, 1);
@@ -86,7 +95,7 @@ int main(int argc, char** argv) {
       const auto size = std::filesystem::file_size(fn);
       const std::int64_t np = static_cast<std::int64_t>(size / 24);
       Ndm = static_cast<int>(std::llround(std::cbrt(static_cast<double>(np))));
-      if (static_cast<std::int64_t>(Ndm) * Ndm * Ndm != np || size % 24)
+      if (cube && (static_cast<std::int64_t>(Ndm) * Ndm * Ndm != np || size % 24))
         throw std::runtime_error(fn + ": size is not 24*Ndm^3 bytes");
       xv.resize(6 * np);
       std::ifstream in(fn, std::ios::binary);
@@ -101,6 +110,7 @@ int main(int argc, char** argv) {
     std::vector<SfrHistoryRow> table;
     double box = cp::box_default;
     int ngas = 0;
+    std::string zoom_dir;
     Cosmology cosmo;  // --cosmo key=value (the original's by default)
     for (; a < argc; ++a) {
       const std::string s = argv[a];
@@ -114,6 +124,8 @@ int main(int argc, char** argv) {
       else if (s == "--seq") fmt = CatalogFormat::Sequential;
       else if (s == "--box") box = std::atof(argv[++a]);
       else if (s == "--ngas") ngas = std::atoi(argv[++a]);
+      else if (s == "--zoom") zoom_dir = argv[++a];
+      else if (s == "--min-mass") fp.min_mass = std::atof(argv[++a]);
       else if (s == "--cosmo") {
         const std::string kv = argv[++a];
         const auto eq = kv.find('=');
@@ -121,8 +133,16 @@ int main(int argc, char** argv) {
           throw std::runtime_error("--cosmo omegam|omegab|hubble0|sigma8|ns=value");
       } else throw std::runtime_error("unknown option " + s);
     }
-    Config cfg = Config::make(ngas > 0 ? ngas : 2 * Ndm, 64, Ndm, box);
     cosmo.derive();
+    if (!zoom_dir.empty()) {
+      const zoom::LevelsFile zl = zoom::read_levels_file(zoom_dir);
+      fp.classes = zoom::particle_classes(zl, 1 - cosmo.omegab / cosmo.omegam);
+      Ndm = zl.N;
+      if (ngas <= 0) ngas = Ndm;
+      if (fp.classes.npart() != static_cast<std::int64_t>(xv.size() / 6))
+        throw std::runtime_error("--zoom: the snapshot does not hold the particles of " + zoom_dir + "/ics_levels.txt");
+    }
+    Config cfg = Config::make(ngas > 0 ? ngas : 2 * Ndm, 64, Ndm, box);
     cfg.cosmo = cosmo;
     SimClock clk;
     init_variables(cfg.cosmo, z, clk);

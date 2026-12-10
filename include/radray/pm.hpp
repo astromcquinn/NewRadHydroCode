@@ -26,6 +26,7 @@
 #include "radray/fortran.hpp"
 #include "radray/cosmology.hpp"
 #include "radray/simulation.hpp"
+#include "radray/zoom_levels.hpp"
 
 namespace radray {
 
@@ -161,6 +162,11 @@ struct PMState {
   // running count of stars ever made (ids = Npart + 1 .. Npart + nstar)
   std::vector<Star> stars;
   std::int64_t nstar = 0;
+  // zoom_levels = 1 (zoom_levels.hpp; pm_backend = amrex with amrex_state =
+  // 1 only): the mass classes of the dark matter by particle index. Empty
+  // (the default): every particle has the mass of pc.dm_mass_ratio. With
+  // classes pc.Npart is their total count, no longer Ndm^3.
+  ParticleClasses classes;
 
   float* xv_p(std::int64_t ip) { return &xv[(ip - 1) * 6]; }
   const float* xv_p(std::int64_t ip) const { return &xv[(ip - 1) * 6]; }
@@ -184,6 +190,11 @@ struct PMState {
 // other than 0 with amrex_state = 1, whose particles and mesh live on the
 // PM level (docs/stage_e_state.md), would free them right away.
 void init_pm(PMState& s, const PMConfig& pc, const Domains& dom, bool host_arrays = true);
+// zoom_levels = 1: the mass classes into s and the particle count into
+// s.pc.Npart and dm_cpu; the host particle arrays that are allocated (xv,
+// ll) are resized (and zeroed). Throws unless the PM runs on the AMReX
+// level with amrex_state = 1 and pm_refine = 1 (the serial PM is single-mass).
+void set_particle_classes(PMState& s, const ParticleClasses& pc);
 
 // pm_tools.f90 routines. u_gas is (5,Ngas^3), v_gas is (3,Ngas^3).
 void calc_drift(PMState& s, double dt_sim);

@@ -70,6 +70,7 @@
 #include "radray/rt_tensor_diag.hpp"
 #include "radray/igm_diag.hpp"
 #include "radray/simulation.hpp"
+#include "radray/zoom_levels.hpp"
 
 namespace {
 
@@ -1003,8 +1004,35 @@ int main(int argc, char** argv) {
       if (P.ics_check) check_ics_info(ics_dir, P.z_init, cfg.cosmo);  // z_init, cosmology
       const double T_init_K = cfg.thermal_init == 1 ? recfast_T(s.clk.redshift) : -1.0;
       ics_Tinit = pm::ics_tinit(s.units, T_init_K);
-      pm::read_init_conditions(ics_dir, pm, on_level ? empty_grid : s.gas.u, s.gas.w, s.units, T_init_K);
+      if (cfg.zoom_levels) {
+        // zoom_levels = 1 (zoom_levels.hpp): the mass classes of
+        // <ics>/ics_levels.txt on every rank; rank 0 reads the base particles
+        // not superseded and the classes' streams into its mirror (the gas
+        // of the base level goes through ics_to_level, as in every
+        // amrex_state = 1 run; the levels' gas at the first regrid)
+        const zoom::LevelsFile zl = zoom::read_levels_file(ics_dir);
+        if (zl.N != cfg.Ngas || std::fabs(zl.box / cfg.box - 1) > 1e-6)
+          throw std::runtime_error("zoom_levels = 1: ics_levels.txt is for N = " + std::to_string(zl.N) + ", box = " +
+                                   std::to_string(zl.box) + "; params.txt has another N or box");
+        const double m0 = 1 - cfg.cosmo.omegab / cfg.cosmo.omegam;
+        pm::set_particle_classes(pm, zoom::particle_classes(zl, m0));
+        if (io) {
+          ParticleClasses pcl;
+          zoom::read_particles(zl, m0, pm.xv, pcl);
+        }
+      } else {
+        pm::read_init_conditions(ics_dir, pm, on_level ? empty_grid : s.gas.u, s.gas.w, s.units, T_init_K);
+      }
     }
+    // zoom_levels = 1: the tags by particle mass class for the regrids of the
+    // hydro call that follows (collective; docs/zoom_turbulence.md section 4.2)
+    const bool zoom_tagging = cfg.zoom_levels && cfg.zoom_tag && cfg.amrex_max_level > 0;
+    std::vector<std::int64_t> zoom_tag_boxes;
+    auto zoom_tags = [&]() {
+      if (!zoom_tagging) return;
+      amrex_pm_zoom_boxes(pm, cfg.amrex_max_level, zoom_tag_boxes);
+      amrex_hydro_set_zoom_tags(zoom_tag_boxes, cfg.zoom_density_tag != 0);
+    };
     // amrex_state = 1 (docs/rank0_streaming.md): u_gas.init onto the gas
     // state, rank 0 reading it slab by slab; per cell the thermal energy, w
     // (read_init_conditions) and e (init_unsplit_state). Collective.
@@ -1830,6 +1858,9 @@ int main(int argc, char** argv) {
       if (on_level) {  // the initial conditions onto the levels
         ics_to_level();
         amrex_pm_load_particles(pm);
+        // zoom_gas_ics: the refined levels of the first regrid from the level files
+        if (cfg.zoom_levels && cfg.zoom_gas_ics && cfg.amrex_max_level > 0)
+          amrex_hydro_set_level_ics(ics_dir, ics_Tinit, s.units);
       }
       summaries();
       const std::string d = step_dir();
@@ -1840,6 +1871,71 @@ int main(int argc, char** argv) {
         if (!use_amrex(cfg) || s.amrex) write_levels_slice(d);  // (the RT level is made at the first RT step)
       }
     }
+
+    // zoom_levels = 1: the halo finder weights the particles by their class
+    // mass (from the initial conditions or the checkpoint), and the classes
+    // go into the log
+    P.halo.finder.classes = pm.classes;
+    if (cfg.zoom_levels && out) {
+      *out << " zoom_levels: " << pm.classes.nclass() << " mass classes, " << pm.pc.Npart << " particles;";
+      for (int c = 0; c < pm.classes.nclass(); ++c)
+        *out << " class " << c << ": " << pm.classes.first[c + 1] - pm.classes.first[c] << " x "
+             << static_cast<float>(pm.classes.weight[c] * s.units.Msun_unit) << " Msun";
+      *out << "\n";
+    }
+    // The zoom diagnostic of a step (step_NNNN/zoom.txt and one log line): the
+    // tag boxes, the levels' boxes, and the contamination: the particles of
+    // the coarser classes inside the finest level, and the fraction of the
+    // finest class still inside it. Collective.
+    auto zoom_diag = [&](const std::string& d) {
+      if (!cfg.zoom_levels) return;
+      ZoomContamination zc;
+      amrex_pm_zoom_contamination(pm, zc);
+      if (!io) return;
+      const std::vector<std::int64_t> lb = amrex_hydro_level_boxes();
+      std::int64_t coarse = 0, fine_in = 0, fine_tot = 0;
+      for (int c = 0; c < pm.classes.nclass(); ++c) {
+        if (c < zc.level) {
+          coarse += zc.inside[static_cast<std::size_t>(c)];
+        } else {
+          fine_in += zc.inside[static_cast<std::size_t>(c)];
+          fine_tot += zc.total[static_cast<std::size_t>(c)];
+        }
+      }
+      const double frac = fine_tot > 0 ? static_cast<double>(fine_in) / static_cast<double>(fine_tot) : 0.0;
+      std::FILE* fp = std::fopen((d + "/zoom.txt").c_str(), "w");
+      if (!fp) throw std::runtime_error("cannot write " + d + "/zoom.txt");
+      std::fprintf(fp, "# zoom_levels diagnostic (docs/zoom_turbulence.md section 4.2)\n");
+      std::fprintf(fp, "istep = %d\nredshift = %.9g\n", s.clk.istep, s.clk.redshift);
+      std::fprintf(fp, "# the level examined (min of the finest class and the finest level in use) and its cells\n");
+      std::fprintf(fp, "level = %d\ncells = %lld\n", zc.level, static_cast<long long>(zc.cells));
+      std::fprintf(fp, "# particles of the classes coarser than that level inside it; of its own and finer classes: "
+                       "inside, all, fraction\n");
+      std::fprintf(fp, "contamination = %lld\nfine_inside = %lld\nfine_total = %lld\nfine_fraction = %.9f\n",
+                   static_cast<long long>(coarse), static_cast<long long>(fine_in), static_cast<long long>(fine_tot), frac);
+      std::fprintf(fp, "# per class: particles inside the level, all particles\n");
+      for (int c = 0; c < pm.classes.nclass(); ++c)
+        std::fprintf(fp, "class %d = %lld %lld\n", c, static_cast<long long>(zc.inside[static_cast<std::size_t>(c)]),
+                     static_cast<long long>(zc.total[static_cast<std::size_t>(c)]));
+      std::fprintf(fp, "# per level l: the tag box (cells with a particle of class > l; first cell and count per axis, "
+                       "level-l cells)\n");
+      for (std::size_t l = 0; 6 * l + 5 < zoom_tag_boxes.size(); ++l)
+        std::fprintf(fp, "tags %zu = %lld %lld %lld  %lld %lld %lld\n", l, static_cast<long long>(zoom_tag_boxes[6 * l]),
+                     static_cast<long long>(zoom_tag_boxes[6 * l + 1]), static_cast<long long>(zoom_tag_boxes[6 * l + 2]),
+                     static_cast<long long>(zoom_tag_boxes[6 * l + 3]), static_cast<long long>(zoom_tag_boxes[6 * l + 4]),
+                     static_cast<long long>(zoom_tag_boxes[6 * l + 5]));
+      std::fprintf(fp, "# per refined level in use: the bounding box of its grids (lo, hi; its own cells) and its cells\n");
+      for (std::size_t l = 0; 7 * l + 6 < lb.size(); ++l)
+        std::fprintf(fp, "grid %zu = %lld %lld %lld  %lld %lld %lld  %lld\n", l + 1, static_cast<long long>(lb[7 * l]),
+                     static_cast<long long>(lb[7 * l + 1]), static_cast<long long>(lb[7 * l + 2]),
+                     static_cast<long long>(lb[7 * l + 3]), static_cast<long long>(lb[7 * l + 4]),
+                     static_cast<long long>(lb[7 * l + 5]), static_cast<long long>(lb[7 * l + 6]));
+      std::fclose(fp);
+      if (out)
+        *out << " zoom: level " << zc.level << " (" << zc.cells << " cells): contamination " << coarse
+             << " coarse particles inside, " << fine_in << " of " << fine_tot << " fine particles inside ("
+             << static_cast<float>(frac) << ")\n";
+    };
 
     std::ofstream timing;
     if (io) timing.open(odir + "/timing.txt", logmode);
@@ -1877,6 +1973,7 @@ int main(int argc, char** argv) {
       // (docs/stage_g.md section 6)
       const bool pm_sub = use_amrex_pm(cfg) && amrex_pm_subcycled(pm);
       if (pm_sub) amrex_pm_subcycle_call(pm, s.clk);
+      zoom_tags();
       hydro_half_step(cfg, s.units, s.clk, HydroHalf::First, s.gas, hs);
       sink_to_stars();
       T.hydro += std::chrono::duration<double>(Clock::now() - th).count();
@@ -1900,6 +1997,7 @@ int main(int argc, char** argv) {
       // second unsplit step over dt_sim/2
       th = Clock::now();
       if (pm_sub) amrex_pm_subcycle_call(pm, s.clk);
+      zoom_tags();
       hydro_half_step(cfg, s.units, s.clk, HydroHalf::Second, s.gas, hs);
       if (pm_sub) {  // level 0's second drift, the particles onto their levels (before this call's stars)
         const auto tp = Clock::now();
@@ -2004,6 +2102,7 @@ int main(int argc, char** argv) {
       // IO
       th = Clock::now();
       const std::string d = step_dir();
+      zoom_diag(d);
       bool fields = (P.fields_every > 0 && s.clk.istep % P.fields_every == 0);
       if (data2_out) {  // write_data_2 (F1 fix: all files)
         sync_mirror();
@@ -2024,7 +2123,10 @@ int main(int argc, char** argv) {
         // (amrex_state = 1: the host P(k) on rank 0's PM mesh; its FFT and
         // the DM linking are the host's, redundant until Stage E's P(k) on
         // the level)
-        if (pk_level) {
+        if (cfg.zoom_levels) {
+          // zoom_levels = 1: no P(k) output (the host's CIC is single-mass,
+          // and the level's P(k) needs the particles on level 0)
+        } else if (pk_level) {
           // on the PM and gas levels (every rank gets the result)
           amrex_pm_power_spectrum(pm, cfg.box, pk_dm, pk_gas);
         } else if (on_level) {
@@ -2040,7 +2142,7 @@ int main(int argc, char** argv) {
         } else {
           pm::calc_power_spectrum(pm, s.gas.u.data(), cfg.box, pk_dm, pk_gas);
         }
-        if (io)
+        if (io && !cfg.zoom_levels)
           pm::write_power_spectrum(odir + "/Pk/pk." + pm::ztag(s.clk.redshift), pm, pk_dm,
                                    pk_gas);
         T.pk += std::chrono::duration<double>(Clock::now() - tp).count();
