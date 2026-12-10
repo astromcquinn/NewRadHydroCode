@@ -10,6 +10,12 @@ add_test(NAME healpix COMMAND test_healpix)
 add_executable(healpix_tool healpix_tool.cpp)
 target_link_libraries(healpix_tool PRIVATE radray)
 
+# HEALPix levels 14-17 with 64-bit pixel indices, the packed ray index and
+# the ray kernels there (ray_lside_max, docs/zoom_turbulence.md section 4.4)
+add_executable(test_healpix_deep test_healpix_deep.cpp)
+target_link_libraries(test_healpix_deep PRIVATE radray)
+add_test(NAME healpix_deep COMMAND test_healpix_deep)
+
 add_executable(test_rays test_rays.cpp)
 target_link_libraries(test_rays PRIVATE radray)
 add_test(NAME rays COMMAND test_rays)

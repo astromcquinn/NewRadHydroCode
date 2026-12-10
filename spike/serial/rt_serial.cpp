@@ -138,7 +138,7 @@ int main(int argc, char** argv) {
               const double ntot = rrk::sum_ngam(rays[r]);
               const int b = rrk::pdf_bin(ntot, Np);
               h[b] += 1;
-              if (rays[r].dr < 0 && rays[r].nside < radray::rayp::nside_max) hs[b] += 1;
+              if (rays[r].dr < 0 && rays[r].nside() < radray::rayp::nside_max) hs[b] += 1;
               if (ntot > 0) np += 1;
             }
 #pragma omp critical

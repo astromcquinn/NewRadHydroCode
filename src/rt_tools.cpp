@@ -907,16 +907,17 @@ void rt_step_1(Simulation& s) {
   // this substep (dr < 0, nside < nside_max)
   std::vector<std::int64_t> spl_pdf(N_pdf + 1, 0);
   const std::int64_t top = R.hwm();
+  const int nside_cap = 1 << s.cfg.ray_lside_max;  // 8192 in the original
   if (!det) {
     for (std::int64_t ir = 1; ir <= top; ++ir) {
       const Ray& ry = R.at(ir);
-      if (ry.nside > 0) {
+      if (ry.nside() > 0) {
         const double ntot = static_cast<double>(f::sum4<kNfreq>(ry.ngam));
         int n = 1 + f::int4((std::log10(ntot) - lgn_min) / lgn_del);
         n = f::min(f::max(n, 1), N_pdf);
         ngam_avg = ngam_avg + ntot;
         ngam_pdf[n] = ngam_pdf[n] + 1;
-        if (ry.dr < 0 && ry.nside < rayp::nside_max) spl_pdf[n] = spl_pdf[n] + 1;
+        if (ry.dr < 0 && ry.nside() < nside_cap) spl_pdf[n] = spl_pdf[n] + 1;
       }
     }
   } else {
@@ -931,13 +932,13 @@ void rt_step_1(Simulation& s) {
 #pragma omp for schedule(static)
       for (std::int64_t ir = 1; ir <= top; ++ir) {
         const Ray& ry = R.at(ir);
-        if (ry.nside > 0) {
+        if (ry.nside() > 0) {
           const double ntot = static_cast<double>(f::sum4<kNfreq>(ry.ngam));
           int n = 1 + f::int4((std::log10(ntot) - lgn_min) / lgn_del);
           n = f::min(f::max(n, 1), N_pdf);
           fix_t += static_cast<__int128>(std::ldexp(ntot, 40));
           pdf_t[n] = pdf_t[n] + 1;
-          if (ry.dr < 0 && ry.nside < rayp::nside_max) spl_t[n] = spl_t[n] + 1;
+          if (ry.dr < 0 && ry.nside() < nside_cap) spl_t[n] = spl_t[n] + 1;
         }
       }
 #pragma omp critical(radray_calc_ray_1)
@@ -1448,7 +1449,7 @@ std::string format_rt_timers(const RTTimers& t) {
 std::int64_t count_live_rays(const Simulation& s) {
   std::int64_t n = 0;
   for (std::int64_t ir = 1; ir <= s.rays.hwm(); ++ir)
-    if (s.rays.at(ir).nside > 0) ++n;
+    if (s.rays.at(ir).nside() > 0) ++n;
   return n;
 }
 
@@ -1481,7 +1482,7 @@ double ngam_rays_total_serial(const Simulation& s) {
   }
   for (std::int64_t ir = 1; ir <= s.rays.hwm(); ++ir) {
     const Ray& r = s.rays.at(ir);
-    if (r.nside > 0) {
+    if (r.nside() > 0) {
       // ngam_tot + sum(real(ray(ir)%ngam,8)) of the harnesses: the ray's sum
       // first, then added (not five separate additions)
       double sr = 0;

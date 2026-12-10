@@ -47,7 +47,17 @@ constexpr char kMagic[8] = {'R', 'A', 'D', 'R', 'A', 'Y', 'C', 'K'};
 // Version 10 (otvet_background = ga01, docs/otvet_background.md): the
 // background field of the moment RT (n, fx, fy, fz, e) and its cumulative
 // transfer after the star particles (empty when off).
-constexpr std::int32_t kVersion = 10;
+// Version 11 (ray_lside_max > 13, docs/zoom_turbulence.md section 4.4):
+// ray_lside_max before the trailer; the rays (host and backend) may hold
+// nside > 8192 with the 64-bit pixel index packed into the two int32 words
+// of the same layout (rrk::RayP). Written only by a run with ray_lside_max
+// > 13: a run with the original cap writes version 10, byte for byte as
+// before. A version-11 checkpoint needs ray_lside_max >= the stored value.
+constexpr std::int32_t kVersion = 11;
+constexpr std::int32_t kVersionCap13 = 10;  // written with the original cap
+inline std::int32_t version_to_write(const Config& c) {
+  return c.ray_lside_max > rayp::lside_max ? kVersion : kVersionCap13;
+}
 
 // The ray layout of versions <= 4
 struct RayV4 {
@@ -195,7 +205,8 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     o.f.open(tmp, std::ios::binary);
     if (!o.f) throw std::runtime_error("cannot write " + tmp);
     o.f.write(kMagic, 8);
-    o.pod(kVersion);
+    const std::int32_t ver_out = version_to_write(s.cfg);
+    o.pod(ver_out);
     o.pod(s.cfg.Ngas);
     o.pod(s.cfg.Ndm);
     o.pod(s.cfg.Nray_max);
@@ -341,6 +352,11 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
       const double moved = M ? M->bg_moved : 0;
       o.pod(moved);
     }
+    // ray_lside_max (version 11)
+    if (ver_out >= 11) {
+      const std::int32_t lmax = s.cfg.ray_lside_max;
+      o.pod(lmax);
+    }
     o.f.write(kMagic, 8);
     if (!o.f) throw std::runtime_error("error writing " + tmp);
   }
@@ -434,8 +450,7 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
         RayV4 o;
         std::memcpy(&o, &R.ray[ir], sizeof o);
         Ray& r = R.ray[ir];
-        r.nside = o.nside;
-        r.ipix = o.ipix;
+        r.set_pix(o.nside, o.ipix);
         r.next = o.next;
         r.prev = o.prev;
         r.r = o.r;
@@ -696,6 +711,14 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
       }
       M.bg_moved = moved;
     }
+  }
+  if (ver >= 11) {
+    std::int32_t lmax = 0;
+    in.pod(lmax);
+    if (lmax > s.cfg.ray_lside_max)
+      throw std::runtime_error("checkpoint was written with ray_lside_max = " + std::to_string(lmax) +
+                               " (its rays may have nside up to 2^" + std::to_string(lmax) +
+                               "); this run has ray_lside_max = " + std::to_string(s.cfg.ray_lside_max) + ": " + path);
   }
   in.f.read(m, 8);
   if (!in.f || std::memcmp(m, kMagic, 8) != 0)

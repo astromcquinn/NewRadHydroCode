@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 
 #include "radray/constants.hpp"
 #include "radray/healpix.hpp"
@@ -74,14 +75,14 @@ void structural_round_trip(Ray& ry, int N, bool dither, int offbits, std::uint64
   }
   // r to 1/8 cell, dr from nside
   const double r = std::round(static_cast<double>(ry.r) * 8) / 8;
-  const double rmax = rmax_from_nside(ry.nside);
+  const double rmax = rmax_from_nside(ry.nside());
   ry.r = static_cast<float>(r);
   ry.dr = static_cast<float>(rmax - r);
   // direction: centre + offset quantised to 1/128 pixel
   double c[3], eth[3], eph[3];
-  healpix::pix2vec_nest(ry.nside, ry.ipix, c);
+  healpix::pix2vec_nest(ry.nside(), static_cast<std::int32_t>(ry.ipix()), c);
   tangent_basis(c, eth, eph);
-  const double ps = std::sqrt(4 * 3.14159265358979323846 / (12.0 * ry.nside * ry.nside));
+  const double ps = std::sqrt(4 * 3.14159265358979323846 / (12.0 * ry.nside() * ry.nside()));
   double t = 0, p = 0;
   for (int d = 0; d < 3; ++d) {
     t += (ry.dx[d] - c[d]) * eth[d];
@@ -127,6 +128,10 @@ void structural_round_trip(Ray& ry, int N, bool dither, int offbits, std::uint64
 }  // namespace
 
 void ray_quantise(Simulation& s, const RayQuantConfig& qc) {
+  // the experiment's encodings assume the original's levels (the R-struct
+  // id of 30 bits, r in 1/8 cell)
+  if (s.cfg.ray_lside_max > rayp::lside_max)
+    throw std::runtime_error("ray_quant_* is not implemented for ray_lside_max > 13");
   if (!qc.enabled()) return;
   RTGrid& G = s.rt;
   RayState& R = s.rays;

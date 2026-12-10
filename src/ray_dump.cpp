@@ -29,7 +29,19 @@ namespace radray {
 namespace {
 
 // numpy dtype of RayDumpRecord (little endian, no padding): field by field
-// the struct of ray_dump.hpp, whose static_assert pins the 180-byte size
+// the struct of ray_dump.hpp, whose static_assert pins the 180-byte size.
+// With ray_lside_max > 13 the pixel index is 64-bit ('<i8', a 184-byte
+// record: kDescrWide): readers that take the dtype from the file's header
+// (numpy.load) need no change.
+#define RADRAY_DUMP_DESCR_TAIL \
+    "('r', '<f4'), ('dr', '<f4'), ('x', '<f4', (3,)), ('dx', '<f4', (3,)), " \
+    "('nu', '<f4', (5,)), ('ngam', '<f4', (5,)), ('src', '<i4'), ('birth', '<i4'), " \
+    "('nmerge', '<u2'), ('nclamp', 'u1'), ('flags', 'u1'), " \
+    "('c_tau', '<f4', (5,)), ('c_fgam', '<f4', (5,)), ('c_ngam', '<f4', (5,)), " \
+    "('c_fHI', '<f4'), ('c_fHeI', '<f4'), ('c_fHeII', '<f4'), ('c_temp', '<f4'), " \
+    "('c_rhog', '<f4')]"
+const char* kDescrWide =
+    "[('cell', '<i4'), ('chainpos', '<i4'), ('nside', '<i4'), ('ipix', '<i8'), " RADRAY_DUMP_DESCR_TAIL;
 const char* kDescr =
     "[('cell', '<i4'), ('chainpos', '<i4'), ('nside', '<i4'), ('ipix', '<i4'), "
     "('r', '<f4'), ('dr', '<f4'), ('x', '<f4', (3,)), ('dx', '<f4', (3,)), "
@@ -42,9 +54,9 @@ const char* kDescr =
 // .npy version 1.0 header for a 1-D structured array of n records: magic,
 // version, little-endian header length, then the dict padded with spaces so
 // that the data start on a 64-byte boundary (the format's alignment rule)
-std::string npy_header(std::int64_t n) {
+std::string npy_header(std::int64_t n, bool wide) {
   std::ostringstream d;
-  d << "{'descr': " << kDescr << ", 'fortran_order': False, 'shape': (" << n << ",), }";
+  d << "{'descr': " << (wide ? kDescrWide : kDescr) << ", 'fortran_order': False, 'shape': (" << n << ",), }";
   std::string h = d.str();
   const std::size_t pre = 10;  // magic(6) + version(2) + len(2)
   std::size_t total = pre + h.size() + 1;
@@ -125,6 +137,9 @@ void ray_dump_write(const Simulation& s, const std::string& stem) {
   const bool have_prov = R.track_prov && !R.prov.empty();
 
   std::vector<RayDumpRecord> rec;
+  // ray_lside_max > 13: 64-bit pixel indices, a wide record (kDescrWide)
+  const bool wide = s.cfg.ray_lside_max > rayp::lside_max;
+  std::vector<std::int64_t> ipix64;
   std::int64_t nsrc = 0;
   double xhii_vol = 0;
   std::vector<std::int64_t> src_cells;
@@ -142,8 +157,9 @@ void ray_dump_write(const Simulation& s, const std::string& stem) {
       RayDumpRecord q{};
       q.cell = static_cast<std::int32_t>(c);
       q.chainpos = pos++;
-      q.nside = ry.nside;
-      q.ipix = ry.ipix;
+      q.nside = ry.nside();
+      q.ipix = static_cast<std::int32_t>(ry.ipix());  // all of it up to nside = 8192
+      if (wide) ipix64.push_back(ry.ipix());
       q.r = ry.r;
       q.dr = ry.dr;
       std::memcpy(q.x, ry.x, sizeof q.x);
@@ -181,10 +197,21 @@ void ray_dump_write(const Simulation& s, const std::string& stem) {
   {
     std::ofstream out(stem + ".npy", std::ios::binary);
     if (!out) throw std::runtime_error("cannot write " + stem + ".npy");
-    const std::string h = npy_header(static_cast<std::int64_t>(rec.size()));
+    const std::string h = npy_header(static_cast<std::int64_t>(rec.size()), wide);
     out.write(h.data(), static_cast<std::streamsize>(h.size()));
-    out.write(reinterpret_cast<const char*>(rec.data()),
-              static_cast<std::streamsize>(rec.size() * sizeof(RayDumpRecord)));
+    if (!wide) {
+      out.write(reinterpret_cast<const char*>(rec.data()),
+                static_cast<std::streamsize>(rec.size() * sizeof(RayDumpRecord)));
+    } else {
+      // cell, chainpos, nside (12 B), the 64-bit ipix, then the record from r on
+      constexpr std::size_t kHead = 12, kRest = 16;
+      for (std::size_t n = 0; n < rec.size(); ++n) {
+        const char* b = reinterpret_cast<const char*>(&rec[n]);
+        out.write(b, kHead);
+        out.write(reinterpret_cast<const char*>(&ipix64[n]), sizeof(std::int64_t));
+        out.write(b + kRest, static_cast<std::streamsize>(sizeof(RayDumpRecord) - kRest));
+      }
+    }
   }
   // the sidecar: the grid and the flags that shape the rays, the clock and
   // the substep of the snapshot, the thresholds of the ray bookkeeping, the
@@ -201,6 +228,7 @@ void ray_dump_write(const Simulation& s, const std::string& stem) {
     o << "  \"N\": " << s.cfg.Nrt << ",\n";
     o << "  \"box\": " << num(s.cfg.box) << ",\n";
     o << "  \"nray_max\": " << s.cfg.Nray_max << ",\n";
+    if (wide) o << "  \"ray_lside_max\": " << s.cfg.ray_lside_max << ",\n";
     o << "  \"legacy_rt\": " << (s.cfg.legacy_rt ? 1 : 0) << ",\n";
     o << "  \"ray_rotate\": " << s.cfg.ray_rotate << ",\n";
     o << "  \"redshift_per_distance\": " << (s.cfg.redshift_per_distance ? 1 : 0) << ",\n";
