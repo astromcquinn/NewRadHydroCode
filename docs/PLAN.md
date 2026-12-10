@@ -2211,3 +2211,61 @@ Thread prompt of 2026-11-23:
   free path test with `moment_inject = 2` at 32³–256³ (run on klone,
   `runs/inj2_suite/unif`), and the ionization-front and shadow tests
   redone with it.
+
+## `ray_lside_max`: the HEALPix cap as a parameter (2026-12-10, branch `zoom-healpix`)
+
+WP4's first step (`docs/zoom_turbulence.md` §4.4), started on the user's
+approval of 2026-12-10. **The choices below are the implementing agent's
+(Claude), not the user's: open for the user to confirm or change.**
+
+* **Name and range.** `ray_lside_max`, 13 (default, the original) to 17
+  (nside 131072; 12 nside² needs 38 bits). 18 and more would need another
+  word in the ray record (below).
+* **The 64-bit pixel index is packed into the two int32 words the ray
+  already has**, instead of widening the record: the first word holds
+  nside in its low 20 bits and the pixel index's bits 32 and above over
+  them, the second the low 32 bits. With nside ≤ 8192 both words are the
+  original `nside` and `ipix` bit for bit, so the default needs no second
+  layout: the 80-byte payload, the checkpoints, the `Ray/` files, the MPI
+  buffers and the particle components are unchanged, there is no memory
+  growth at any cap, and the cost at the default is one mask and one test
+  per use. The alternative (an int64 `ipix`, 88-byte payload, a layout
+  switch for the default) was not taken. The record's fields were renamed
+  (`nside_pk`, `ipix_lo`) so that code reading them raw does not compile;
+  the access is `nside()`, `ipix()`, `set_pix()`.
+* **What the cap does is unchanged: a ray that reaches nside = 2^cap is
+  deleted** (the original's rule at 8192, `rrk::classify`). So the cap is
+  a horizon, r_max(2^(cap−1)) cells of the level the ray is on (4003 at
+  13, 64 000 at 17), not a resolution floor: beyond it the photons are
+  lost, they do not travel on under-resolved. A cap that stops the
+  splitting and keeps the ray instead would be a different rule and a
+  flag of its own; not built.
+* **Checkpoints: version 11 only when the cap is raised.** A run with the
+  default writes version 10 byte for byte as before; `ray_lside_max` > 13
+  writes version 11 (the cap appended), and a run refuses a checkpoint
+  written with a larger cap than its own. (WP2's branch may also bump the
+  version: to be reconciled at the merge.)
+* **Ray dumps:** the record gets an 8-byte `ipix` only when the cap is
+  raised (the default's dump is unchanged).
+* **Refused above 13:** `ray_encoding = rstruct` (its packed
+  nside/ipix field has no room; it needs a wider word, which changes its
+  bytes per ray) and the research-only `ray_quant_*` encodings. Both stop
+  with a message.
+* **Tests in a periodic box instead of a deep hierarchy.** A test that
+  needs nside > 8192 needs photons more than 4003 cells from their source:
+  either a grid of ≳ 9000 cells across at the finest level, which the
+  AMReX levels cannot hold in the fast suite (next point), or photons
+  that circle a small periodic box. The tests use the second (8³ cells,
+  ionised in a few substeps, `nside_merge = 1` to keep ~25 rays per
+  cell), plus a nightly one with two refined levels, where the rays that
+  crossed level 2 carry 4 times the nside of their base distance.
+* **Found on the way, not changed (for the user and WP2/WP4's next
+  step):** the RT levels' ghost region is the cells crossed per coarse
+  substep plus one, 2^l + 1 cells on level l on every box, the kernels'
+  path arrays hold 16 cells per substep (`kMaxCellsPerSubstep`; a level
+  above 4 with `rt_cells_per_substep = 1` had no check against that and
+  now stops with a message), and a level must be nested by more than its
+  ghost width. Six to eight levels (Z2, Z3) are therefore not reachable
+  with the Stage F rule (one coarse substep on every level) whatever the
+  HEALPix cap: they need the transport sub-cycled in the zoom levels or
+  the beams of §4.4. T3 (3 levels) and Z1 (4 levels) fit.

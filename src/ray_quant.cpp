@@ -128,11 +128,11 @@ void structural_round_trip(Ray& ry, int N, bool dither, int offbits, std::uint64
 }  // namespace
 
 void ray_quantise(Simulation& s, const RayQuantConfig& qc) {
+  if (!qc.enabled()) return;
   // the experiment's encodings assume the original's levels (the R-struct
   // id of 30 bits, r in 1/8 cell)
   if (s.cfg.ray_lside_max > rayp::lside_max)
     throw std::runtime_error("ray_quant_* is not implemented for ray_lside_max > 13");
-  if (!qc.enabled()) return;
   RTGrid& G = s.rt;
   RayState& R = s.rays;
   const std::uint64_t step_key =

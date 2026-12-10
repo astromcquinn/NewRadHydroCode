@@ -342,6 +342,23 @@ if(Python3_Interpreter_FOUND)
                    $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/lognormal_16src
                    ${CMAKE_CURRENT_BINARY_DIR}/photon_conserve)
   set_tests_properties(photon_conserve PROPERTIES TIMEOUT 900 LABELS "physics;multicell")
+  # ray_lside_max (docs/zoom_turbulence.md section 4.4): photons that circle
+  # a small periodic box beyond r_max(4096) = 4003 cells, which the original
+  # cap deletes and ray_lside_max = 17 keeps (nside up to 16384, pixel
+  # indices beyond 2^31); nightly: 16^3, the thread counts of
+  # deterministic_parallel
+  add_test(NAME ray_cap
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_cap_check.py
+                   $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/uniform_1src
+                   ${CMAKE_CURRENT_BINARY_DIR}/ray_cap)
+  set_tests_properties(ray_cap PROPERTIES TIMEOUT 1800 LABELS "physics;zoom" PROCESSORS 2
+                       ENVIRONMENT OMP_NUM_THREADS=1)
+  add_test(NAME ray_cap_threads
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_cap_check.py
+                   $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/uniform_1src
+                   ${CMAKE_CURRENT_BINARY_DIR}/ray_cap_threads --N 16 --threads 4)
+  set_tests_properties(ray_cap_threads PROPERTIES TIMEOUT 7200 LABELS "physics;zoom;nightly" PROCESSORS 8
+                       ENVIRONMENT OMP_NUM_THREADS=1 DISABLED $<NOT:$<BOOL:${RADRAY_NIGHTLY_TESTS}>>)
   # the nside_merge key (Config::nside_merge): 2 = no key bitwise, 4 and 1
   # reach the merge (the small pool of lognormal_16src_smallbuf merges;
   # docs/rt_moments.md section 8.6)
@@ -1315,6 +1332,33 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
       "launcher flags (OpenMPI defaults; empty for srun)")
   set(RADRAY_MPIEXEC_NP "-np" CACHE STRING "launcher flag for the rank count")
   set(amrex_runs ${CMAKE_CURRENT_BINARY_DIR}/amrex_runs)
+  # ray_lside_max on the backend (docs/zoom_turbulence.md section 4.4): the
+  # test ray_cap on 1, 2 and 3 ranks and 2 threads (RT only); in the full
+  # loop with the checkpoint (version 11) and the restart; nightly: with
+  # two refined levels around the source
+  add_test(NAME amrex_ray_cap
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_cap_check.py
+                   $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/uniform_1src
+                   ${amrex_runs}/ray_cap --threads 2
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3"
+                   --set rt_backend=amrex --set amrex_max_grid_size=4)
+  set_tests_properties(amrex_ray_cap PROPERTIES TIMEOUT 1800 LABELS "amrex;zoom" PROCESSORS 8
+                       ENVIRONMENT OMP_NUM_THREADS=1)
+  add_test(NAME amrex_ray_cap_full
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_cap_full_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/ray_cap_full
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
+  set_tests_properties(amrex_ray_cap_full PROPERTIES TIMEOUT 1800 LABELS "amrex;zoom;restart" PROCESSORS 8
+                       ENVIRONMENT OMP_NUM_THREADS=1)
+  add_test(NAME amrex_ray_cap_full_amr
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_cap_full_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/ray_cap_full_amr --amr
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
+  set_tests_properties(amrex_ray_cap_full_amr PROPERTIES TIMEOUT 7200 LABELS "amrex;amr;zoom;restart;nightly"
+                       PROCESSORS 8 ENVIRONMENT OMP_NUM_THREADS=1
+                       DISABLED $<NOT:$<BOOL:${RADRAY_NIGHTLY_TESTS}>>)
   # The preheating floor on the RT backend (bitwise against the serial RT
   # on the source-free cooling test) and a Planck full loop on the three
   # backends (docs/production_run.md section 10)
