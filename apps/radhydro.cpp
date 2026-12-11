@@ -1030,7 +1030,24 @@ int main(int argc, char** argv) {
     std::vector<std::int64_t> zoom_tag_boxes;
     auto zoom_tags = [&]() {
       if (!zoom_tagging) return;
-      amrex_pm_zoom_boxes(pm, cfg.amrex_max_level, zoom_tag_boxes);
+      amrex_pm_zoom_boxes(pm, cfg.amrex_max_level, zoom_tag_boxes, cfg.zoom_tag_trim);
+      // A zoom region across the periodic boundary is refused (user decision
+      // 2026-12-10): a level cannot wrap, so the region would be two
+      // rectangles per level, which the level solve is not tested with.
+      // Shift the box at IC time so that the region is in its interior.
+      // (The boxes are the same on every rank: every rank throws.)
+      for (std::size_t l = 0; 6 * l + 5 < zoom_tag_boxes.size(); ++l)
+        for (int c = 0; c < 3; ++c) {
+          const std::int64_t NL = static_cast<std::int64_t>(cfg.Ngas) << l;
+          const std::int64_t lo = zoom_tag_boxes[6 * l + c], cnt = zoom_tag_boxes[6 * l + 3 + c];
+          if (cnt > 0 && lo + cnt > NL)
+            throw std::runtime_error("zoom_levels = 1: the particles of the classes above " + std::to_string(l) +
+                                     " cross the periodic boundary along axis " + std::to_string(c) + " (level-" +
+                                     std::to_string(l) + " cells " + std::to_string(lo) + " to " +
+                                     std::to_string(lo + cnt - 1) + " of " + std::to_string(NL) +
+                                     "); a zoom region across the boundary is not supported: shift the box in the "
+                                     "initial conditions so that the region lies in its interior");
+        }
       amrex_hydro_set_zoom_tags(zoom_tag_boxes, cfg.zoom_density_tag != 0);
     };
     // amrex_state = 1 (docs/rank0_streaming.md): u_gas.init onto the gas
@@ -1892,7 +1909,7 @@ int main(int argc, char** argv) {
     // finest class still inside it. Collective.
     auto zoom_diag = [&](const std::string& d, bool with_fields) {
       if (!cfg.zoom_levels) return;
-      if (!zoom_tagging) amrex_pm_zoom_boxes(pm, pm.classes.nclass() - 1, zoom_tag_boxes);
+      if (!zoom_tagging) amrex_pm_zoom_boxes(pm, pm.classes.nclass() - 1, zoom_tag_boxes, cfg.zoom_tag_trim);
       ZoomContamination zc;
       amrex_pm_zoom_contamination(pm, zoom_tag_boxes, zc);
       // with every field output: the gas of the levels on one plane at the

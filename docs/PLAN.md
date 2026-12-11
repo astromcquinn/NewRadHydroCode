@@ -2214,6 +2214,26 @@ Thread prompt of 2026-11-23:
 
 ## Static zoom levels, WP2 (2026-12-10, branch `zoom-levels`)
 
+* **Decisions (user, 2026-12-10, after the first report):**
+  - **A zoom region across the periodic boundary is refused**; the box is
+    shifted at IC time so that the region lies in its interior (the
+    comparison with the base run applies the shift).
+  - **The levels follow the particles with a trimmed box**,
+    `zoom_tag_trim`, default 0.01 (99 % of the tagging particles per axis;
+    the user chose 99 % over 99.9 %). The user's zooms are large regions
+    with turbulent subregions, not halos; a static box stays possible
+    (`zoom_tag = 0` with `amrex_refine_box`), but the region's bulk flow
+    argues for following it.
+  - **The base gas under the zoom is the average of the finer level files**
+    (choice 6 below, accepted).
+  - **The base run is 20 Mpc/h with 512³ gas and 512³ particles** (the
+    particle mass of the 40 Mpc/h, 1024³-particle paper runs, one level
+    fewer to 0.3 kpc/h), from MUSIC with the ladder's seeds: the zoom code
+    needs Ndm = N and `pm_refine = 1`. The 40 Mpc/h base with 1024³
+    particles needs code first and may follow.
+  - **ACCESS:** the supplement was awarded (1.5 million core-hours); the
+    zoom runs beyond Z1 go to Expanse.
+
 * **Request (user, 2026-12-10):** WP2 of `docs/zoom_turbulence.md` §4.2:
   the per-level initial conditions, multi-mass dark matter on the AMReX
   PM, tagging by particle mass class with one box per level, the

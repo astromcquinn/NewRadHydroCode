@@ -552,6 +552,12 @@ struct Config {
   //                always from the parent.
   int zoom_levels = 0;
   int zoom_tag = 1;
+  //   zoom_tag_trim: the fraction of a level's tagging particles that its
+  //                box may leave out along each axis, half at each end
+  //                (default 0.01, user decision 2026-12-10: the box holds
+  //                99 % of them per axis), so that a few stray particles do
+  //                not stretch the level; 0: the box of every particle.
+  double zoom_tag_trim = 0.01;
   int zoom_density_tag = 0;
   int zoom_gas_ics = 1;
   // The star-formation sink (docs/stage_f.md section 2; hydro_backend =

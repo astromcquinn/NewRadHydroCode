@@ -97,7 +97,9 @@ struct ZoomContamination {
   std::vector<std::int64_t> total;    // per class
   std::vector<std::int64_t> in_box;   // per class: inside the finest class's tag box
 };
-void amrex_pm_zoom_boxes(pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes);
+// trim (zoom_tag_trim): the fraction of a level's tagging particles its box
+// may leave out per axis, half at each end of the arc (0: none).
+void amrex_pm_zoom_boxes(pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes, double trim = 0.0);
 void amrex_pm_zoom_contamination(pm::PMState& s, const std::vector<std::int64_t>& boxes, ZoomContamination& zc);
 void amrex_pm_gather_particles(pm::PMState& s);
 void amrex_pm_drift(pm::PMState& s, double dt_sim);

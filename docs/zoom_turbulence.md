@@ -314,6 +314,24 @@ run does, and the parameters:
   that box; `amrex_n_error_buf` and AMReX's nesting add the shells. The
   density criterion is off unless `zoom_density_tag = 1`;
   `amrex_refine_box` still acts.
+* **The trimmed box and the periodic boundary (user decisions
+  2026-12-10).** `zoom_tag_trim` (default 0.01): each level's box may
+  leave out that fraction of its tagging particles along each axis, half
+  at each end, so the box holds 99 % of them per axis and a few stray
+  particles do not stretch the level; the box still follows the region's
+  bulk flow. The trimmed boxes are cut to their parent's, and 0 gives the
+  box of every particle. On a level N cells wide with no strays the trim
+  takes about 0.005 N cells off each face (5 at 1024; 0.001 gives half a
+  cell). T2 with the default: level 2 stays at 80³ = 512 000 cells and
+  level 1 at 48³ from z = 100 to 5 (743 424 cells and the whole box along
+  two axes without the trim), 99.82 % of the finest class inside at the
+  end, the comparison with the uniform run unchanged (0.078 fine cells
+  rms in the inner half, gas mass 0.9985, 21 of 21 halos). A tag box
+  that crosses the periodic boundary (after the trim) stops the run: a
+  level cannot wrap, and the two rectangles it would need are not tested
+  with the level solve; shift the box at IC time so that the region lies
+  in its interior. `amrex_zoom_levels` checks both (one stray particle;
+  the classes moved by half the box).
 * **The levels' gas** (`zoom_gas_ics = 1`): a run from initial conditions
   makes all its levels at the first regrid, sets their cells from
   `u_gas.init.L<l>` where the file covers them (the parent's interpolation

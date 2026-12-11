@@ -1060,13 +1060,20 @@ struct PMLevel {
   // with first + count > the level's width. Exact and independent of the
   // rank count: per level and axis an occupancy line, combined over the
   // ranks by a maximum. Collective.
-  void zoom_boxes(const pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes) {
+  // trim > 0 (zoom_tag_trim): the arc then gives up cells from each end
+  // while the particles left out at that end stay within trim/2 of the
+  // level's tagging particles (integer counts per level and axis, summed
+  // over the ranks: exact and rank-independent), so that a few strays do not
+  // stretch the level. The trimmed boxes are then nested: level l's box is
+  // cut to level l - 1's (the classes above l are among those above l - 1,
+  // but their trimmed ends need not be inside).
+  void zoom_boxes(const pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes, double trim = 0.0) {
     boxes.assign(static_cast<std::size_t>(6 * std::max(nlev, 0)), 0);
     const ParticleClasses& pcl = s.classes;
     if (nlev <= 0 || !pcl.multi()) return;
     if (!loaded) throw std::runtime_error("zoom_levels: the particles are not on the level");
     const double t0 = now();
-    std::vector<std::vector<unsigned char>> occ(static_cast<std::size_t>(3 * nlev));
+    std::vector<std::vector<Long>> occ(static_cast<std::size_t>(3 * nlev));
     for (int l = 0; l < nlev; ++l)
       for (int c = 0; c < 3; ++c) occ[static_cast<std::size_t>(3 * l + c)].assign(static_cast<std::size_t>(Nm) << l, 0);
     for_tiles([&](int lev, const ax::MFIter& mfi) {
@@ -1078,23 +1085,18 @@ struct PMLevel {
         const int cls = pcl.class_of(static_cast<Long>(ax::ParticleIDWrapper(pd.m_idcpu[n])) - 1);
         for (int l = 0; l < cls && l < nlev; ++l)
           for (int c = 0; c < 3; ++c)
-            occ[static_cast<std::size_t>(3 * l + c)][static_cast<std::size_t>(cell_l(pd.m_rdata[kX + c][n], l))] = 1;
+            occ[static_cast<std::size_t>(3 * l + c)][static_cast<std::size_t>(cell_l(pd.m_rdata[kX + c][n], l))] += 1;
       }
     });
-#ifdef AMREX_USE_MPI
-    if (ax::ParallelDescriptor::NProcs() > 1)
-      for (auto& o : occ)
-        MPI_Allreduce(MPI_IN_PLACE, o.data(), static_cast<int>(o.size()), MPI_UNSIGNED_CHAR, MPI_MAX,
-                      ax::ParallelDescriptor::Communicator());
-#endif
+    for (auto& o : occ) ax::ParallelDescriptor::ReduceLongSum(o.data(), static_cast<int>(o.size()));
     for (int l = 0; l < nlev; ++l) {
       std::int64_t lo[3] = {0, 0, 0}, cnt[3] = {0, 0, 0};
       bool any = true;
       for (int c = 0; c < 3; ++c) {
-        const std::vector<unsigned char>& o = occ[static_cast<std::size_t>(3 * l + c)];
+        const std::vector<Long>& o = occ[static_cast<std::size_t>(3 * l + c)];
         const std::int64_t NL = static_cast<std::int64_t>(o.size());
         std::int64_t ones = 0;
-        for (unsigned char v : o) ones += v;
+        for (Long v : o) ones += v;  // the level's tagging particles
         if (ones == 0) {
           any = false;
           break;
@@ -1114,8 +1116,37 @@ struct PMLevel {
         }
         lo[c] = (best_start + best) % NL;
         cnt[c] = NL - best;
+        if (trim > 0) {
+          // at most kmax particles left out at each end of the arc
+          const std::int64_t kmax = static_cast<std::int64_t>(std::floor(0.5 * trim * static_cast<double>(ones)));
+          std::int64_t drop = 0;
+          while (cnt[c] > 1 && drop + o[static_cast<std::size_t>(lo[c])] <= kmax) {
+            drop += o[static_cast<std::size_t>(lo[c])];
+            lo[c] = (lo[c] + 1) % NL;
+            --cnt[c];
+          }
+          drop = 0;
+          while (cnt[c] > 1 && drop + o[static_cast<std::size_t>((lo[c] + cnt[c] - 1) % NL)] <= kmax) {
+            drop += o[static_cast<std::size_t>((lo[c] + cnt[c] - 1) % NL)];
+            --cnt[c];
+          }
+        }
       }
       if (!any) continue;
+      // nesting of the trimmed boxes: cut to the parent's box (neither wraps)
+      if (trim > 0 && l > 0 && boxes[static_cast<std::size_t>(6 * (l - 1) + 3)] > 0) {
+        for (int c = 0; c < 3; ++c) {
+          const std::int64_t NL = static_cast<std::int64_t>(Nm) << l;
+          const std::int64_t plo = 2 * boxes[static_cast<std::size_t>(6 * (l - 1) + c)];
+          const std::int64_t pcn = 2 * boxes[static_cast<std::size_t>(6 * (l - 1) + 3 + c)];
+          if (plo + pcn > NL || lo[c] + cnt[c] > NL) continue;
+          const std::int64_t a = std::max(lo[c], plo), b = std::min(lo[c] + cnt[c], plo + pcn);
+          if (b > a) {
+            lo[c] = a;
+            cnt[c] = b - a;
+          }
+        }
+      }
       for (int c = 0; c < 3; ++c) {
         boxes[static_cast<std::size_t>(6 * l + c)] = lo[c];
         boxes[static_cast<std::size_t>(6 * l + 3 + c)] = cnt[c];
@@ -3602,8 +3633,8 @@ void amrex_pm_force_at(pm::PMState& s, const std::vector<float>& xs, std::vector
 }
 
 void amrex_pm_load_particles(pm::PMState& s) { level_of(s).load_particles(s); }
-void amrex_pm_zoom_boxes(pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes) {
-  level_of(s).zoom_boxes(s, nlev, boxes);
+void amrex_pm_zoom_boxes(pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes, double trim) {
+  level_of(s).zoom_boxes(s, nlev, boxes, trim);
 }
 void amrex_pm_zoom_contamination(pm::PMState& s, const std::vector<std::int64_t>& boxes, ZoomContamination& zc) {
   level_of(s).zoom_contamination(s, boxes, zc);

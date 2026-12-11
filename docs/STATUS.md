@@ -86,6 +86,13 @@ that were the implementing agent's and are open for the user.
   particles inside the finest level" was 31 228 from the first step (the
   level's outer cells); a region across the periodic boundary gives two
   rectangles per level.
+- **Added the same evening (user decisions):** `zoom_tag_trim` (default
+  0.01: the box of each level holds 99 % of its tagging particles per
+  axis), with which T2's level 2 stays at 512 000 cells to z = 5 and the
+  comparison with the uniform run is unchanged; a zoom region across the
+  periodic boundary is refused (`docs/zoom_turbulence.md` §4.2). Both
+  checked by `amrex_zoom_levels`; the three `zoom` tests pass on klone.
+  The fast suites were not rerun after these two changes.
 - **Not done / not verified:** no mass-weighted P(k) (the outputs are
   skipped in a zoom run); the RT in a zoom run was not exercised (T3 is
   WP4's); the FoF's per-class grid was not timed beyond these sizes; MUSIC

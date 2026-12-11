@@ -231,6 +231,47 @@ def main():
         if not ok:
             fails.append(f"{name} with zoom_levels = 1 was not refused")
 
+    # 3b. a zoom region across the periodic boundary is refused: the same
+    # problem with the class particles moved by half the box along x
+    prob_w = os.path.join(work, "problem_wrap")
+    shutil.copytree(prob, prob_w, symlinks=False)
+    nbase = int(keyvals(os.path.join(prob_w, "params.txt"))["N"])
+    for fn in sorted(glob.glob(os.path.join(prob_w, "ics", "xv_dm.L*"))):
+        xv = np.fromfile(fn, "<f4").reshape(-1, 6)
+        x = np.mod(xv[:, 0].astype(np.float64) + 0.5 * nbase, nbase).astype(np.float32)
+        x[x >= nbase] = 0.0
+        xv[:, 0] = x
+        xv.tofile(fn)
+    rc, logt = run([a.exe, prob_w, os.path.join(work, "refuse_wrap")] + ZOOM + ["--set", "run_steps=1"],
+                   os.path.join(work, "refuse_wrap.log"), expect_fail=True)
+    ok = rc != 0 and "cross the periodic boundary" in logt
+    print("region across the periodic boundary: " +
+          ("refused: " + [x for x in logt.splitlines() if "periodic boundary" in x][0].strip()[:160] if ok else "NOT refused"))
+    if not ok:
+        fails.append("a zoom region across the periodic boundary was not refused")
+
+    # 3c. zoom_tag_trim: one stray particle of the finest class, moved near
+    # the low x face, stretches the boxes only with zoom_tag_trim = 0
+    prob_s = os.path.join(work, "problem_stray")
+    shutil.copytree(prob, prob_s, symlinks=False)
+    fn = sorted(glob.glob(os.path.join(prob_s, "ics", "xv_dm.L*")))[-1]
+    xv = np.fromfile(fn, "<f4").reshape(-1, 6)
+    xv[0, 0] = np.float32(nbase / 16.0)  # near the low x face, outside every level's region
+    xv.tofile(fn)
+    tagx = {}
+    for name, trim in (("trim", "0.01"), ("notrim", "0")):
+        os_ = os.path.join(work, "stray_" + name)
+        run([a.exe, prob_s, os_] + ZOOM + ["--set", "run_steps=1", "--set", f"zoom_tag_trim={trim}"], os_ + ".log")
+        zs = keyvals(os.path.join(os_, "step_0001", "zoom.txt"))
+        tagx[name] = [ivec(zs[f"tags {lv}"]) for lv in range(nlev - 1)]
+    for lv in range(nlev - 1):
+        t0_, t1_, tn_ = ivec(z1[f"tags {lv}"]), tagx["trim"][lv], tagx["notrim"][lv]
+        print(f"one stray, tags {lv}: no stray {t0_[3:]}, zoom_tag_trim = 0.01 {t1_[3:]}, 0 {tn_[3:]}")
+        if not np.array_equal(t0_, t1_):
+            fails.append(f"zoom_tag_trim = 0.01: one stray particle changed the tag box of level {lv}")
+        if not tn_[3] > t0_[3]:
+            fails.append(f"zoom_tag_trim = 0: the stray particle did not stretch the tag box of level {lv}")
+
     # 4. the halo finder on the multi-mass snapshot
     if xvf:
         z = float(re.search(r"z=(\d+\.\d+)", os.path.basename(xvf[-1])).group(1))
