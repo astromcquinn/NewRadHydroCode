@@ -77,7 +77,8 @@ that were the implementing agent's and are open for the user.
     against 281 stars with 34.3 in the uniform run, a ratio 1.34 in mass;
   - contamination: no coarse particle in the inner half of the region;
     1856 coarse-class particles in its outer quarter (6 % of the region's
-    dark matter).
+    dark matter); the finest level, grown by then (below), holds 3044
+    base-class and 30 421 class-1 particles.
   - cost: 60 s against 130 s for the uniform run (27 and 31 steps).
 - **Findings for the zoom runs** (§4.2): the bounding box of a class is
   set by its stray particles, so the levels grew (level 2 from 512 000 to
@@ -94,7 +95,15 @@ that were the implementing agent's and are open for the user.
   way, not changed: `fields_levels`' `levels_slice.bin` differs after a
   restart taken before the RT starts (the RT hierarchy is built at the
   first RT step in an uninterrupted run and at once after a restart).
-- **Fast suite:** SERIAL_RESULT; AMREX_RESULT.
+- **Fast suite** (`-LE "long|nightly|platform_ref"`, klone, gcc 13, fresh
+  build directories; the Fortran submodule is not checked out in this
+  worktree, so the live Fortran comparisons were not built): serial build
+  180 of 180 passed; AMReX build 528 of 528 passed (514 in the first pass
+  and the last 14 in a second job after the allocation's time ran out;
+  one of them, `thread_full_legacy_hydro_pm`, had been killed by hand
+  while blocked in a filesystem read and passed when rerun). The suite's
+  outputs (42 GB in the AMReX build tree) and T2's (1 GB) were deleted;
+  the logs are in `runs/zoom_wp2`.
 
 ## 2026-12-01: second-order M1 around isolated sources (branch `claude/great-hypatia-stoo2m`)
 
