@@ -34,9 +34,10 @@ if [ -n "${SLURM_SUBMIT_DIR:-}" ] && [ -f "$SLURM_SUBMIT_DIR/tools/hyak/env.sh" 
 else
   src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fi
+build_arg="${BUILD:-}"  # env.sh clears BUILD (a conda toolchain variable)
 source "$src/tools/hyak/env.sh"
 radray_module_load ompi/4.1.6-2
-BUILD="${BUILD:-$src/build-f3}"
+BUILD="${build_arg:-$src/build-f3}"
 OUT="${OUT:-$RUNS/rt_amr_ifront8}"
 N="${N:-32}"
 STEPS="${STEPS:-40}"

@@ -481,11 +481,26 @@ per ray unchanged (80 in the pool and the particles, 88 in the legacy
 five runs after (+0.7 %, not from the rays, whose count and size are the
 same; not traced).
 
-*Not done, and what the deep levels need besides the cap.* T3 (three
-levels over `uniform_8src` against uniform 256³) was not run. No run here
-has more than two refined levels, and the user's budget of ~10 rays per
-fine cell was not measured on a deep hierarchy (the numbers above are
-from two-level boxes with every cell ionised). Two limits of the RT
+*T3, in part (2026-12-10/11).* `tools/hyak/rt_amr_ifront8.slurm` with
+`LEVELS=3` (level 3 over 4..11 × 8..15 × 8..15 around source 1, 64³ cells
+of the 256³ grid; `ray_lside_max = 14` for the census, which changes
+nothing here: the deepest nside is 1024): 10 steps to x_HII,V = 0.68 in
+287 s on 8 ranks × 2 threads. The uniform 256³ reference reached step 6
+of 10 in 1.7 h on the same cores before the allocation ended. On the
+common steps 3–6 (x_HII,V to 0.22) `ifront_multi.py --check` passes:
+against 256³ the refined run is off by 4.8–5.4 % in x_HII,V where the
+uniform 32³ run is off by 5.4–6.2 %, the photons in flight by 7–12 % (the
+same as the base run), the front radii by at most 0.11 base cells (the
+base run: 0.11), no jump; source 1, inside the levels, has R = 4.148,
+4.859, 5.455, 6.038 against 4.122, 4.832, 5.410, 5.990 at 256³ and 4.170,
+4.921, 5.520, 6.099 at 32³. Steps 7–10, where the fronts overlap, are not
+compared: that needs the 256³ run to its end (a few hours on 32 cores).
+*Rays per cell in that run* (step ends; the last step, and the mean over
+the steps in parentheses): base 9.7 (3.5), level 1 13.4 (5.1), level 2
+8.1 (2.7), level 3 3.3 (1.0), 2.0 million rays in all, most cells still
+neutral. So the user's budget of ~10 rays per fine cell is not exceeded
+on three levels while the fronts are inside them; the number for an
+ionised deep region is not measured. Two limits of the RT
 levels as built would stop Z2 and Z3 before the cap does: a level moves
 its rays 2^l cells per coarse substep, its ghost region is that plus one
 cell on every box (ten float and thirteen 64-bit components), and the
