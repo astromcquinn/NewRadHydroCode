@@ -450,7 +450,25 @@ backend (RT only and in the full loop, checkpoints included) and through
 a restart from a checkpoint that holds rays above nside 8192, on another
 rank count; a run with the default cap refuses that checkpoint. Rays per
 cell: 25 (12 cones per cell from `nside_merge = 1`, the pool at 64 per
-cell). AMR_RESULTS
+cell).
+
+*Two refined levels: not as expected, open.* The nightly
+`amrex_ray_cap_full_amr` puts two levels around the source of a 16³ box
+(level 1 over 8³ base cells, level 2 over the source's cell). The rays on
+level l count their distance in that level's cells, so the original cap
+should delete them 4003/2^l base cells from their source. Measured after
+7000 base cells of travel: the original cap has deleted only 1.5 % of the
+photons in flight (0.985 of the cap-17 run's; the difference starts at
+3000 base cells), and with `ray_lside_max = 17` no ray above nside 8192 is
+on any level at a step's end (rays per cell at the step ends: 31 on the
+base cells, 6.7 on level 1, 1.8 on level 2). Why the rays on the levels
+do not reach the nside of their distance in level cells there was not
+found in this session (candidates, untested: the few substeps a ray
+spends on a level against one split per substep; the merge on the base
+level; the splitting rule for faint rays). It bears on the ray count per
+fine cell of a zoom, and should be looked at before Z1. The identities
+hold there too: 1, 2 and 3 ranks, 1 and 2 threads, the restart on another
+rank count.
 
 *Cost at the default cap* (`lognormal_16src`, RT only, one thread, the
 best of 5, before → after): the two ray-tracing passes 1.103 → 1.092 s
