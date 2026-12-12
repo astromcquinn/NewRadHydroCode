@@ -62,6 +62,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <limits>
 #include <vector>
 
 #include <AMReX.H>
@@ -91,6 +92,7 @@
 #include "pm_subcycle.hpp"
 #include "radray/hydro_backend.hpp"
 #include "radray/kernels/hydro_mh.hpp"
+#include "radray/zoom_levels.hpp"
 
 namespace radray {
 
@@ -178,6 +180,24 @@ struct LevelData {
     defined = false;
   }
 };
+
+// zoom_levels = 1 (docs/zoom_turbulence.md section 4.2), set by the driver
+// through amrex_hydro_set_zoom_tags / amrex_hydro_set_level_ics:
+//   tag:  the tags by particle mass class, one box per level (boxes[6 l ..]:
+//         the first level-l cell and the count per axis, a periodic arc;
+//         count 0 = none), from amrex_pm_zoom_boxes before every call;
+//         density: the gas-overdensity tagging stays on in addition;
+//   ics:  the refined levels made by the next regrid are filled from
+//         u_gas.init.L<l> where the file covers them (one shot: a run from
+//         initial conditions arms it before its first hydro call).
+struct ZoomHooks {
+  bool tag = false, density = true;
+  std::vector<std::int64_t> boxes;
+  bool ics = false;
+  zoom::LevelsFile levels;
+  LevelIcsCell cell;
+};
+ZoomHooks g_zoom;
 
 class HydroLevel;
 
@@ -526,7 +546,17 @@ class HydroLevel {
   // Tag the level's cells whose gas mass exceeds refine_mass base-cell
   // masses: rho/rho_avg > refine_mass * 8^lev
   void tag(int lev, ax::TagBoxArray& tags) {
-    const double thr = rho_avg * refine_mass * std::ldexp(1.0, 3 * lev);
+    // zoom_tag: the box of the cells holding a particle of a class > lev (a
+    // periodic arc per axis); the density criterion only with zoom_density_tag
+    const bool zdens = !g_zoom.tag || g_zoom.density;
+    const double thr = zdens ? rho_avg * refine_mass * std::ldexp(1.0, 3 * lev) : HUGE_VAL;
+    std::int64_t zb[6] = {0, 0, 0, 0, 0, 0};
+    if (g_zoom.tag && static_cast<std::size_t>(6 * lev + 5) < g_zoom.boxes.size())
+      for (int m = 0; m < 6; ++m) zb[m] = g_zoom.boxes[static_cast<std::size_t>(6 * lev + m)];
+    const bool have_zoom = zb[3] > 0 && zb[4] > 0 && zb[5] > 0;
+    const int NL = N << lev;
+    const int z0 = static_cast<int>(zb[0]), z1 = static_cast<int>(zb[1]), z2 = static_cast<int>(zb[2]);
+    const int zn0 = static_cast<int>(zb[3]), zn1 = static_cast<int>(zb[4]), zn2 = static_cast<int>(zb[5]);
     const ax::MultiFab& Ul = U(lev);
     // amrex_refine_box (level-0 cells, inclusive) at this level's resolution:
     // box lev, or the last one for the deeper levels
@@ -539,6 +569,9 @@ class HydroLevel {
       auto t = tags.array(mfi);
       ax::ParallelForOMP(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) {
         if (u(i, j, k, 0) > thr || (have_box && fixed.contains(ax::IntVect(i, j, k)))) t(i, j, k) = ax::TagBox::SET;
+        if (have_zoom && ((i - z0) % NL + NL) % NL < zn0 && ((j - z1) % NL + NL) % NL < zn1 &&
+            ((k - z2) % NL + NL) % NL < zn2)
+          t(i, j, k) = ax::TagBox::SET;
       });
     }
   }
@@ -553,10 +586,165 @@ class HydroLevel {
                            geom_of(lev), cbc, 0, fbc, 0, ax::IntVect(kRef), interpolater(), bcs, 0);
   }
 
+  // One plane of the gas at the finest resolution from the state's levels
+  // (amrex_hydro_gas_slice): the finest level covering each fine cell of
+  // the plane, inside the window of the refined region (the bounding box of
+  // level 1's grids in the plane; the whole plane without refined levels).
+  // base_index < 0: the plane through the middle of the finest level's
+  // bounding box. Collective; every rank gets the result.
+  void gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& fin, int& plane, int win[4]) {
+    if (!state) throw std::runtime_error("the gas slice of the levels needs amrex_state = 1");
+    if (axis < 0 || axis > 2 || base_index >= N)
+      throw std::runtime_error("gas slice: the axis must be x, y or z and the index within 0..N-1");
+    fin = state->finest;
+    const int F = 1 << fin, nc = kGasSliceComps;
+    nf = N * F;
+    const int ia = axis == 0 ? 1 : 0, ib = axis == 2 ? 1 : 2;
+    if (base_index >= 0) {
+      plane = base_index * F + F / 2;
+    } else if (fin > 0) {
+      const ax::Box fb = state->fine[static_cast<std::size_t>(fin) - 1].G.boxArray().minimalBox();
+      plane = (fb.smallEnd(axis) + fb.bigEnd(axis) + 1) / 2;
+    } else {
+      plane = N / 2;
+    }
+    // the window in finest cells: first cell and length along the two in-plane axes
+    win[0] = win[1] = 0;
+    win[2] = win[3] = nf;
+    if (fin > 0) {
+      const ax::Box b1 = state->fine[0].G.boxArray().minimalBox();
+      win[0] = b1.smallEnd(ia) << (fin - 1);
+      win[1] = b1.smallEnd(ib) << (fin - 1);
+      win[2] = b1.length(ia) << (fin - 1);
+      win[3] = b1.length(ib) << (fin - 1);
+    }
+    const int a0 = win[0], b0 = win[1], na = win[2], nb = win[3];
+    const std::size_t nn = static_cast<std::size_t>(nc) * na * nb;
+    if (nn > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+      throw std::runtime_error("gas slice: the plane of the refined region has more than 2^31 values (" +
+                               std::to_string(na) + " x " + std::to_string(nb) + " fine cells)");
+    out.assign(nn, 0.0f);
+    for (std::size_t c = static_cast<std::size_t>(nc) - 1; c < nn; c += static_cast<std::size_t>(nc)) out[c] = -1.0f;
+    std::vector<float> buf(nn);
+    for (int l = 0; l <= fin; ++l) {
+      std::fill(buf.begin(), buf.end(), 0.0f);
+      const gs::FFab& G = l == 0 ? state->G : state->fine[static_cast<std::size_t>(l) - 1].G;
+      const int sh = fin - l, pl = plane >> sh, w = 1 << sh;
+      // the window in this level's cells
+      ax::Box wb(G.boxArray().minimalBox());
+      wb.setSmall(axis, pl);
+      wb.setBig(axis, pl);
+      wb.setSmall(ia, a0 >> sh);
+      wb.setBig(ia, (a0 + na - 1) >> sh);
+      wb.setSmall(ib, b0 >> sh);
+      wb.setBig(ib, (b0 + nb - 1) >> sh);
+      for (ax::MFIter mfi(G); mfi.isValid(); ++mfi) {
+        const ax::Box bx = mfi.validbox() & wb;
+        if (!bx.ok()) continue;
+        auto g = G.const_array(mfi);
+        const auto lo = ax::lbound(bx), hi = ax::ubound(bx);
+        for (int k = lo.z; k <= hi.z; ++k)
+          for (int j = lo.y; j <= hi.y; ++j)
+            for (int i = lo.x; i <= hi.x; ++i) {
+              const int idx[3] = {i, j, k};
+              for (int db = 0; db < w; ++db) {
+                const int jb = (idx[ib] << sh) + db - b0;
+                if (jb < 0 || jb >= nb) continue;
+                for (int da = 0; da < w; ++da) {
+                  const int ja = (idx[ia] << sh) + da - a0;
+                  if (ja < 0 || ja >= na) continue;
+                  float* o = buf.data() + static_cast<std::size_t>(nc) *
+                                              (static_cast<std::size_t>(ja) +
+                                               static_cast<std::size_t>(na) * static_cast<std::size_t>(jb));
+                  for (int m = 0; m < NV; ++m) o[m] = g(i, j, k, m);
+                  o[NV] = g(i, j, k, NV);
+                  o[nc - 1] = static_cast<float>(l + 1);
+                }
+              }
+            }
+      }
+#ifdef AMREX_USE_MPI
+      // (each cell comes from one rank; the others add zeros)
+      if (ax::ParallelDescriptor::NProcs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, buf.data(), static_cast<int>(nn), MPI_FLOAT, MPI_SUM,
+                      ax::ParallelDescriptor::Communicator());
+#endif
+      for (std::size_t c = 0; c < nn; c += static_cast<std::size_t>(nc)) {
+        if (!(buf[c + nc - 1] > 0)) continue;
+        for (int m = 0; m < nc - 1; ++m) out[c + m] = buf[c + m];
+        out[c + nc - 1] = static_cast<float>(l);
+      }
+    }
+  }
+
+  // zoom_gas_ics: the valid cells of a new level from u_gas.init.L<lev>
+  // where the file's grid covers them, cell by cell as the base level's
+  // initial conditions are set (the thermal energy of the initial
+  // temperature, e, the neutral species: radhydro's ics_to_level). Every
+  // rank reads the rows of its own boxes. Returns false when the initial
+  // conditions have no such level.
+  bool fill_from_ics(int lev, ax::MultiFab& nU) {
+    if (lev >= g_zoom.levels.nlev()) return false;
+    zoom::GasLevelFile gf(g_zoom.levels, lev);
+    std::vector<float> row;
+    std::vector<char> have;
+    for (ax::MFIter mfi(nU); mfi.isValid(); ++mfi) {
+      auto u = nU.array(mfi);
+      const ax::Box bx = mfi.validbox();
+      const auto lo = ax::lbound(bx), hi = ax::ubound(bx);
+      const int ni = hi.x - lo.x + 1;
+      row.resize(static_cast<std::size_t>(5 * ni));
+      have.resize(static_cast<std::size_t>(ni));
+      for (int k = lo.z; k <= hi.z; ++k)
+        for (int j = lo.y; j <= hi.y; ++j) {
+          gf.read_row(lo.x, ni, j, k, row.data(), have.data());
+          for (int q = 0; q < ni; ++q) {
+            if (!have[static_cast<std::size_t>(q)]) continue;
+            float* ug = &row[static_cast<std::size_t>(5 * q)];
+            float w[4], e = 0;
+            g_zoom.cell(ug, w, e);
+            const int i = lo.x + q;
+            for (int m = 0; m < NV; ++m) u(i, j, k, m) = ug[m];
+            u(i, j, k, NV) = e;
+            for (int sp = 0; sp < 4; ++sp) u(i, j, k, NV + 1 + sp) = w[sp];
+          }
+        }
+    }
+    return true;
+  }
+
   // Regrid levels 1..max_level from the tags (the data where a level
   // existed, the parent interpolated elsewhere)
+  // zoom_gas_ics (armed once, by a run from initial conditions): the passes
+  // are repeated while they add a level (a pass tags the levels that exist,
+  // so it adds one at most), then every refined level's valid cells are set
+  // from its file where the file covers them, the coarser levels take the
+  // averages (finest first), and the state's copies follow.
   void regrid() {
     const double t0 = now();
+    const bool ics = g_zoom.ics;  // (one shot)
+    g_zoom.ics = false;
+    for (;;) {
+      const int before = finest;
+      regrid_pass();
+      if (!ics || finest <= before || finest >= max_level) break;
+    }
+    if (ics && finest > 0) {
+      bool filled = false;
+      for (int lev = 1; lev <= finest; ++lev)
+        if (fill_from_ics(lev, U(lev))) filled = true;
+      if (filled) {
+        for (int lev = finest; lev > 0; --lev)
+          ax::average_down(U(lev), U(lev - 1), geom_of(lev), geom_of(lev - 1), 0, NC, kRef);
+        for (int lev = 1; lev <= finest; ++lev) state_define_fine(lev);
+        for (int lev = 1; lev <= finest; ++lev) check(lev, "after the levels' initial conditions", false);
+      }
+    }
+    T.regrid += now() - t0;
+    T.regrids += 1;
+  }
+
+  void regrid_pass() {
     int new_finest = 0;
     ax::Vector<ax::BoxArray> new_grids(static_cast<std::size_t>(max_level) + 1);
     mesh->MakeNewGrids(0, 0.0, new_finest, new_grids);
@@ -611,8 +799,6 @@ class HydroLevel {
                      return s;
                    }()
                        .c_str());
-    T.regrid += now() - t0;
-    T.regrids += 1;
   }
 
   // The changes others made to level 0 since the last copy-out (the RT:
@@ -1414,6 +1600,33 @@ void amrex_hydro_level0_is_current() {
   if (g_level) g_level->level0_is_current();
 }
 int amrex_hydro_finest_level() { return g_level ? g_level->finest : 0; }
+void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag) {
+  g_zoom.tag = true;
+  g_zoom.density = density_tag;
+  g_zoom.boxes = boxes;
+}
+void amrex_hydro_set_level_ics(const std::string& ics_dir, LevelIcsCell cell) {
+  g_zoom.levels = zoom::read_levels_file(ics_dir);
+  g_zoom.cell = std::move(cell);
+  g_zoom.ics = true;
+}
+void amrex_hydro_gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& finest, int& plane,
+                           int win[4]) {
+  if (!g_level) throw std::runtime_error("the gas slice of the levels: no hydro level yet");
+  g_level->gas_slice(axis, base_index, out, nf, finest, plane, win);
+}
+std::vector<std::int64_t> amrex_hydro_level_boxes() {
+  std::vector<std::int64_t> out;
+  if (!g_level) return out;
+  for (int lev = 1; lev <= g_level->finest; ++lev) {
+    const amrex::BoxArray& ba = g_level->levels[static_cast<std::size_t>(lev)].ba;
+    const amrex::Box mb = ba.minimalBox();
+    for (int c = 0; c < 3; ++c) out.push_back(mb.smallEnd(c));
+    for (int c = 0; c < 3; ++c) out.push_back(mb.bigEnd(c));
+    out.push_back(static_cast<std::int64_t>(ba.numPts()));
+  }
+  return out;
+}
 void amrex_hydro_write_levels(const std::string& dir) {
   if (g_level) g_level->write_levels(dir);
 }

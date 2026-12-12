@@ -1972,6 +1972,51 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                        --set amrex_max_grid_size=8 --set run_steps=6)
       set_tests_properties(amrex_pm_level_solve_identity_smoke PROPERTIES TIMEOUT 1800
                            LABELS "amrex;amrex_pm;level_solve" ENVIRONMENT OMP_NUM_THREADS=1 PROCESSORS 2)
+      # Static zoom levels (zoom_levels = 1, docs/zoom_turbulence.md section
+      # 4.2; label zoom): the committed MUSIC zoom (tests/data/music/zoom2.npz,
+      # base 32^3 with two levels) converted and run with multi-mass dark
+      # matter, the tags by particle mass class and the levels' gas from the
+      # level files (zoom_levels_check.py: the classes, the contamination
+      # diagnostic, the nesting, the finest level's gas against its file, the
+      # refusals, find_halos --zoom); from the problem directory that test
+      # writes: 1, 2 and 3 ranks byte-identical, and a bit-identical restart
+      # (the checkpoint with the mass classes, version 11)
+      add_test(NAME amrex_zoom_levels
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/zoom_levels_check.py
+                       ${amrex_runs}/zoom_levels ${PROJECT_SOURCE_DIR} $<TARGET_FILE:radhydro> $<TARGET_FILE:find_halos>)
+      set_tests_properties(amrex_zoom_levels PROPERTIES TIMEOUT 1800 LABELS "amrex;amrex_pm;amr;level_solve;zoom"
+                           ENVIRONMENT OMP_NUM_THREADS=2 PROCESSORS 2 FIXTURES_SETUP zoom_levels_problem)
+      set(zoom_sets --set legacy_rt=0 --set legacy_physics=0 --set fields_every=1 --set rt_backend=amrex
+                    --set hydro_scheme=unsplit --set hydro_backend=amrex --set amrex_hydro_max_grid_size=0
+                    --set pm_backend=amrex --set amrex_state=1 --set amrex_max_grid_size=16
+                    --set amrex_max_level=2 --set pm_level_solve=1 --set pm_refine=1 --set pm_level_subcycle=1
+                    --set zoom_levels=1 --set sf_overdensity=1.02 --set sf_efficiency=1 --set movie_dz=0
+                    --set run_steps=4)
+      add_test(NAME amrex_zoom_levels_ranks
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rank_check.py
+                       ${amrex_runs}/zoom_levels_ranks "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                       ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro>
+                       ${amrex_runs}/zoom_levels/problem --quiet ${zoom_sets}
+                       --set restart_every=1 --set restart_keep_latest=0)
+      set_tests_properties(amrex_zoom_levels_ranks PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom;full" ENVIRONMENT OMP_NUM_THREADS=1
+                           RUN_SERIAL TRUE FIXTURES_REQUIRED zoom_levels_problem)
+      add_test(NAME amrex_zoom_levels_restart
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
+                       $<TARGET_FILE:radhydro> ${amrex_runs}/zoom_levels/problem
+                       ${amrex_runs}/zoom_levels_restart 2 ${zoom_sets})
+      set_tests_properties(amrex_zoom_levels_restart PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom;restart" ENVIRONMENT OMP_NUM_THREADS=1
+                           FIXTURES_REQUIRED zoom_levels_problem)
+      # T2 of the zoom ladder (docs/zoom_turbulence.md section 5): 32^3 with
+      # two zoom levels over the central eighth, multi-mass dark matter,
+      # hydro and the sink, against the uniform 128^3 run (nightly, on klone)
+      add_test(NAME amrex_zoom_t2
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/zoom_t2_check.py
+                       ${amrex_runs}/zoom_t2 "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                       ${RADRAY_MPIEXEC_NP} 2 $<TARGET_FILE:radhydro> $<TARGET_FILE:find_halos> ${PROJECT_SOURCE_DIR})
+      set_tests_properties(amrex_zoom_t2 PROPERTIES TIMEOUT 14400 LABELS "amrex;amrex_pm;amr;level_solve;zoom;nightly"
+                           ENVIRONMENT OMP_NUM_THREADS=2 PROCESSORS 4 DISABLED $<NOT:$<BOOL:${RADRAY_NIGHTLY_TESTS}>>)
     endif()
     # Stage F3 (docs/stage_f.md section 3): the I-front of one source in
     # uniform gas with a refined level over the central region, the front

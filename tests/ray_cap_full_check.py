@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The HEALPix cap of the rays, ray_lside_max (docs/zoom_turbulence.md 4.4),
 in the full loop with rt_backend = amrex: rank and thread counts, the
-checkpoint (version 11) and, with --amr, refined levels.
+checkpoint (version 12) and, with --amr, refined levels.
 
 usage: ray_cap_full_check.py RADHYDRO MAKE_IFRONT WORKDIR [--amr] [--steps n] [--min-loss x]
                              [--launch LAUNCHER "FLAGS" NPFLAG "NP1 NP2 ..."]

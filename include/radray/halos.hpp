@@ -25,6 +25,7 @@
 
 #include "radray/config.hpp"
 #include "radray/cosmology.hpp"
+#include "radray/zoom_levels.hpp"
 
 namespace radray {
 
@@ -53,6 +54,22 @@ struct FofGroups {
 // `ncell_max` caps the linked-cell grid per dimension (0 = automatic).
 FofGroups fof_partition(const float* pos, std::int64_t npart, int stride, double L,
                         double ll, std::int64_t nmin, int ncell_max = 0);
+
+// Friends-of-friends for particles of several mass classes (zoom_levels =
+// 1, zoom_levels.hpp): particle p is of class cl.class_of(p) and has the
+// linking length ll0 * weight^(1/3) (b times the mean spacing of a uniform
+// box of its class; ll0 is the base class's). Two particles are friends
+// when their separation is at most the SMALLER of their two linking
+// lengths, so the groups of the finest class are those of a uniform run at
+// its resolution, a coarse particle joins a fine group only when it lies
+// within the fine linking length of a member, and fine groups are not
+// bridged at the coarse length. One pass per class c: the particles of
+// class c against those of classes <= c, on a linked-cell grid over the
+// bounding box of class c's particles (the whole box for the base class or
+// when the box is not smaller than half the periodic box). The partition is
+// unique: independent of the thread count. Groups with >= nmin members.
+FofGroups fof_partition_classes(const float* pos, std::int64_t npart, int stride, double L, double ll0,
+                                const ParticleClasses& cl, std::int64_t nmin);
 
 // Reference O(N^2) implementation (tests only).
 FofGroups fof_partition_bruteforce(const float* pos, std::int64_t npart, int stride,
@@ -113,6 +130,17 @@ struct HaloFinderParams {
   int so_iterations = 3;          // re-centring iterations (centre of mass
                                   // of the particles inside R_SO)
 
+  // The minimum halo mass in Msun (fof_min_mass; 0 = none, the count
+  // min_npart alone). A halo is kept when it has >= min_npart members and
+  // its mass is >= min_mass. With mass classes and min_mass = 0 the floor is
+  // min_npart base particle masses: the zoom's catalogue then keeps the mass
+  // floor of its base run (docs/zoom_turbulence.md section 4.2, "Sources").
+  double min_mass = 0;
+  // zoom_levels = 1: the mass classes of the particles (empty: one mass).
+  // The FoF is fof_partition_classes, and every sum over a halo's members
+  // (centre, velocity, mass, the SO profile) is weighted by the class mass.
+  ParticleClasses classes;
+
   // Mean molecular weight for T_vir (0.59: fully ionised primordial gas).
   double mu = 0.59;
   int ncell_max = 0;              // FoF grid cap per dimension (0 = auto)
@@ -124,7 +152,8 @@ struct HaloFinderParams {
 // T (virial temperature) in K.
 struct Halo {
   std::int64_t id = 0;      // label of the FoF group (smallest member index)
-  std::int64_t N = 0;       // number of particles (FoF, or inside R_SO)
+  std::int64_t N = 0;       // number of particles (FoF, or inside R_SO); M is their
+                            // summed mass (N particle masses without mass classes)
   std::int64_t N_fof = 0;
   double M = 0;             // Msun
   double x[3] = {0, 0, 0};  // comoving Mpc/h, in [0, box)

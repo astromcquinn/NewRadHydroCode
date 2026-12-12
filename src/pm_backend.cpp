@@ -115,6 +115,22 @@ bool set_pm_backend_param(Config& c, const std::string& key, const std::string& 
     c.pm_mlmg_verbose = std::stoi(val);
     return true;
   }
+  // static zoom levels (docs/zoom_turbulence.md section 4.2; config.hpp):
+  // the zoom set of initial conditions with multi-mass dark matter, the
+  // tagging by particle mass class, the levels' gas from the level files
+  for (const char* k : {"zoom_levels", "zoom_tag", "zoom_density_tag", "zoom_gas_ics"}) {
+    if (key != k) continue;
+    const int v = std::stoi(val);
+    if (v != 0 && v != 1) throw std::runtime_error(key + " must be 0 or 1");
+    (key == "zoom_levels" ? c.zoom_levels : key == "zoom_tag" ? c.zoom_tag
+     : key == "zoom_density_tag" ? c.zoom_density_tag : c.zoom_gas_ics) = v;
+    return true;
+  }
+  if (key == "zoom_tag_trim") {
+    c.zoom_tag_trim = std::stod(val);
+    if (!(c.zoom_tag_trim >= 0) || !(c.zoom_tag_trim < 0.5)) throw std::runtime_error("zoom_tag_trim must be in [0, 0.5)");
+    return true;
+  }
   return false;
 }
 
@@ -132,6 +148,11 @@ void copy_pm_backend_param(const Config& from, Config& to) {
   to.pm_mlmg_bottom_scale = from.pm_mlmg_bottom_scale;
   to.pm_mlmg_verbose = from.pm_mlmg_verbose;
   to.pm_level_subcycle = from.pm_level_subcycle;
+  to.zoom_levels = from.zoom_levels;
+  to.zoom_tag = from.zoom_tag;
+  to.zoom_tag_trim = from.zoom_tag_trim;
+  to.zoom_density_tag = from.zoom_density_tag;
+  to.zoom_gas_ics = from.zoom_gas_ics;
 }
 
 // One line for the run header (pm_driver, radhydro); the hierarchy part
@@ -146,7 +167,10 @@ std::string pm_backend_summary(const Config& c) {
                                     (c.pm_level_subcycle ? ", sub-cycled" : "") + ")"
                                   : std::string(", gas levels ") + (c.pm_gas_levels ? "on" : "off (level 0)"))
               : "") +
-         ")";
+         ")" + (c.zoom_levels ? std::string(", zoom_levels = 1 (tag by class ") + (c.zoom_tag ? "on, trim " + std::to_string(c.zoom_tag_trim) : "off") +
+                                    (c.zoom_tag && c.zoom_density_tag ? " + density" : "") + ", level gas ICs " +
+                                    (c.zoom_gas_ics ? "on" : "off") + ")"
+                              : std::string());
 }
 
 // Refuses what the backend does not implement; called once by the drivers
@@ -154,6 +178,14 @@ std::string pm_backend_summary(const Config& c) {
 // pm_refine^3 mesh cells inside one box and the mesh a whole number of
 // boxes.
 void check_pm_backend_param(const Config& c) {
+  // zoom_levels: the multi-mass dark matter lives on the AMReX PM level only
+  // (the serial PM, src/pm.cpp, is single-mass)
+  if (c.zoom_levels && (!use_amrex_pm(c) || !c.amrex_state || c.pm_refine != 1 || c.Ndm != c.Ngas))
+    throw std::runtime_error("zoom_levels = 1 needs pm_backend = amrex, amrex_state = 1 (so rt_backend = amrex, "
+                             "hydro_backend = amrex, hydro_scheme = unsplit), pm_refine = 1 and Ndm = N: the "
+                             "serial PM is single-mass");
+  if (c.zoom_levels && c.amrex_pk == 1)
+    throw std::runtime_error("zoom_levels = 1 does not support amrex_pk = level (the P(k) outputs are skipped)");
   if (!use_amrex_pm(c)) return;
   if (!amrex_available())
     throw std::runtime_error("pm_backend = amrex: this build has no AMReX (cmake -DRADRAY_AMREX=ON)");

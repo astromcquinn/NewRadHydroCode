@@ -2269,3 +2269,99 @@ approval of 2026-12-10. **The choices below are the implementing agent's
   with the Stage F rule (one coarse substep on every level) whatever the
   HEALPix cap: they need the transport sub-cycled in the zoom levels or
   the beams of §4.4. T3 (3 levels) and Z1 (4 levels) fit.
+## Static zoom levels, WP2 (2026-12-10, branch `zoom-levels`)
+
+* **Decisions (user, 2026-12-10, after the first report):**
+  - **A zoom region across the periodic boundary is refused**; the box is
+    shifted at IC time so that the region lies in its interior (the
+    comparison with the base run applies the shift).
+  - **The levels follow the particles with a trimmed box**,
+    `zoom_tag_trim`, default 0.01 (99 % of the tagging particles per axis;
+    the user chose 99 % over 99.9 %). The user's zooms are large regions
+    with turbulent subregions, not halos; a static box stays possible
+    (`zoom_tag = 0` with `amrex_refine_box`), but the region's bulk flow
+    argues for following it.
+  - **The base gas under the zoom is the average of the finer level files**
+    (choice 6 below, accepted).
+  - **The base run is 20 Mpc/h with 512³ gas and 512³ particles** (the
+    particle mass of the 40 Mpc/h, 1024³-particle paper runs, one level
+    fewer to 0.3 kpc/h), from MUSIC with the ladder's seeds: the zoom code
+    needs Ndm = N and `pm_refine = 1`. The 40 Mpc/h base with 1024³
+    particles needs code first and may follow.
+  - **ACCESS:** the supplement was awarded (1.5 million core-hours); the
+    zoom runs beyond Z1 go to Expanse.
+
+* **Request (user, 2026-12-10):** WP2 of `docs/zoom_turbulence.md` §4.2:
+  the per-level initial conditions, multi-mass dark matter on the AMReX
+  PM, tagging by particle mass class with one box per level, the
+  contamination diagnostic, the sources' mass floor checked, tests (a tiny
+  zoom in the fast suite from the committed MUSIC data, T2 nightly).
+* Everything is behind `zoom_levels = 1` (default 0: no change to any
+  existing run or stored reference).
+* **Design choices made by the implementing agent, open for the user**
+  (none was a user decision; each is the conservative option, and each is
+  one place in the code to change):
+  1. **Particle order.** The dark matter of a zoom run is the base
+     particles whose lattice cell is not under level 1, in lattice order,
+     then class 1, class 2, ... in the files' order. The class of a
+     particle follows from its index, so nothing but the class table
+     (first index and weight per class) is stored; the container's mass
+     component carries the class weight (mass / base particle mass, 8⁻ˡ
+     for MUSIC's levels) and stays 0 in a single-mass run, whose
+     arithmetic is untouched.
+  2. **`Npart` in the units stays Ndm³** (the base particle's mass sets
+     `mp_unit`); only the PM's particle count becomes the classes' total.
+  3. **Requirements, refused otherwise:** `pm_backend = amrex`,
+     `amrex_state = 1`, `pm_refine = 1`, `Ndm = N`. The serial PM stays
+     single-mass. `amrex_pk = level` is refused and the P(k) outputs at
+     `zdata1` are skipped in a zoom run (the host's P(k) deposit is
+     single-mass); a mass-weighted P(k) is not written yet.
+  4. **Tags.** Before every hydro call the PM finds, per level l and per
+     axis, the shortest periodic arc holding every cell with a particle of
+     class > l; the hydro tags that box. `amrex_n_error_buf` and AMReX's
+     proper nesting add the shells. A region across the periodic boundary
+     is one arc for the tags, but AMReX then makes two rectangles of it
+     (the domain is not shifted): a zoom region should not straddle the
+     box boundary if the level solve is to see one rectangle. **Open:**
+     shift the box at IC time (the converter could do it), or leave it.
+  5. **Density tagging inside a zoom is off** with `zoom_tag = 1` unless
+     `zoom_density_tag = 1`; `amrex_refine_box` always acts.
+  6. **The levels' gas.** A run from initial conditions builds all its
+     levels at the first regrid (the passes repeat while they add a level;
+     otherwise a level is added per regrid), then sets every refined cell
+     from `u_gas.init.L<l>` where the file covers it, and averages the
+     levels down onto their parents, level 0 included: the base level's
+     gas under the zoom becomes the average of the finer files, not
+     `u_gas.init`'s values there (they agree to MUSIC's restriction for
+     the velocity; the densities differ at the per cent level of the fine
+     modes). `zoom_gas_ics = 0` keeps the parent's interpolation. Levels
+     made later (the region moved) are interpolated from the parent, as
+     before.
+  7. **FoF with several masses.** Two particles are friends when they are
+     closer than b times the mean spacing of the *finer* of their two
+     classes (the smaller linking length). The fine groups are then those
+     of a uniform run at the fine resolution; a coarse particle joins a
+     fine group only when it comes within the fine linking length of a
+     member. The alternative (the larger length, or the pair's mean)
+     bridges fine groups at the coarse length. Centre, velocity, mass and
+     the SO profile are weighted by the class mass.
+  8. **Minimum halo mass.** A halo needs `fof_min_npart` members and, new,
+     a mass of at least `fof_min_mass` (M☉). With mass classes and
+     `fof_min_mass = 0` the floor is `fof_min_npart` *base* particle
+     masses, so a zoom's catalogue has the base run's mass floor and the
+     source model sees no halo the base run could not have (item 5 of the
+     request). Halos of the zoom below that mass need `fof_min_mass` set
+     explicitly. `tvir_min`, `m_min` and the abundance-matching range are
+     unchanged.
+  9. **Checkpoint version 11** only for runs with mass classes (the class
+     table before the particles); every other run still writes version 10
+     byte for byte. A zoom checkpoint is refused by a non-zoom run and the
+     reverse.
+  10. **The contamination diagnostic** goes to `step_NNNN/zoom.txt` and one
+      log line per step, not into `stats.txt` (whose format the stored
+      references fix).
+  11. **T2's initial conditions** are not MUSIC's: `tools/ics/zoom_from_uniform.py`
+      coarsens the uniform 128³ `make_ics.py` set into a zoom set (block
+      means of particles and gas), so the zoom starts from exactly the
+      reference's field in the region and the comparison isolates the
+      code. MUSIC's own multi-scale noise is exercised by the fast test.
