@@ -183,6 +183,14 @@ struct Config {
   // 13 are version 12 and carry the value (a restart must not lower it
   // below the checkpoint's). params.txt key ray_lside_max.
   int ray_lside_max = 13;
+  // What happens to a ray that reaches the cap (nside = 2^ray_lside_max). 0
+  // (default, the original): it is deleted, and its photons with it. 1: it is
+  // kept and never split again, so its photons stay in flight and it is cast
+  // and merged as any other ray; beyond the cap's radius the rays then thin
+  // out below ray_per_cell per cell instead of disappearing (user decision,
+  // 2026-12-11: no photons deleted in the zoom runs). Rays, both backends.
+  // params.txt key ray_cap_keep.
+  int ray_cap_keep = 0;
 
   // Cosmological redshift of the radiation per distance travelled instead of
   // per time (docs/production_run.md, reduced speed of light). The rays

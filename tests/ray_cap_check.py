@@ -167,6 +167,8 @@ def main():
                                "--set", f"threads={nt}"], None)
             pair.append(name)
         ref17 = "cap17"
+    # ray_cap_keep = 1 at the original cap: the rays that reach it stay in flight
+    runs["cap13_keep"] = (runs["cap13"][0], ["--set", "ray_lside_max=13", "--set", "ray_cap_keep=1"], None)
     procs = {}
     for name, (pre, sets, omp) in runs.items():
         out = os.path.join(work, name)
@@ -205,6 +207,15 @@ def main():
     check(f13 < (1 - min_loss) * f17,
           f"cap 13 deleted {100 * d13:.1f} % of the photons (in flight {f13 / f17:.3f} of cap 17's)")
     check(worst17 < 0.02, f"cap 17 conserves them: largest deficit {100 * worst17:.2f} % of the emitted photons")
+    ok_ = os.path.join(work, "cap13_keep")
+    worstk = 0.0
+    for s in range(1, nsteps + 1):
+        e, ab, fk, nk = budget(ok_, s)
+        worstk = max(worstk, abs((e - ab - fk) / e))
+    n, bad = same(o13, ok_, only="step_0001")
+    check(n > 0 and not bad, f"step 1: cap13 with ray_cap_keep = 1 equals cap13 in {n} files" + (f", differ: {bad[:5]}" if bad else ""))
+    check(worstk < 0.02, f"cap 13 with ray_cap_keep = 1 conserves them: largest deficit {100 * worstk:.2f} % of the emitted "
+          f"photons; in flight at the end {fk / f17:.3f} of cap 17's, {nk:.0f} rays per H atom unit against {n17:.0f}")
 
     if not launch:
         dumps = sorted(glob.glob(os.path.join(work, "raydump", "rays_s*.npy")))

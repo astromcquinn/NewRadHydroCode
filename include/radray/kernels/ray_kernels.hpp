@@ -125,6 +125,10 @@ struct RTP {
   // 2^lside_max. 13 is the original (rayp::lside_max); a ray that reaches it
   // is deleted (classify).
   int lside_max = radray::rayp::lside_max;
+  // ray_cap_keep (config.hpp): 1 keeps a ray that has reached the cap (it is
+  // cast and merged as any ray and never split again); 0 deletes it (the
+  // original)
+  int cap_keep = 0;
   double ngam_ray16 = 0, ngam_ray32 = 0;  // ngam_ray(16), ngam_ray(32)
   // B16 fix ray_rotate (config.hpp): the mode, the seed, the bits of the
   // scale factor and the substep that key the per-emission frame rotation
@@ -761,9 +765,10 @@ RR_HD int classify(const RayP& ry, const RTP& P) {
   int c = kMerge;
   if (ntot > P.ngam_ray16) c = kCast;
   if (ry.r == 0) c = kCast;
-  if (ry.dr < 0 && ntot > P.ngam_ray32) c = kSplit;
+  const bool at_cap = ry.nside() == (1 << P.lside_max);
+  if (ry.dr < 0 && ntot > P.ngam_ray32 && !(at_cap && P.cap_keep)) c = kSplit;
   if (ntot < P.ngam_min) c = kRemove;
-  if (ry.nside() == (1 << P.lside_max)) c = kRemove;
+  if (at_cap && !P.cap_keep) c = kRemove;
   return c;
 }
 // ---------------------------------------------------------------------------

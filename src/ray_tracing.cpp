@@ -238,6 +238,7 @@ rrk::RTP rt_params(const Simulation& s) {
   // recomb_rad.cpp has lowered s.rays.nside_merge for a crowded pool
   p.nside_merge = (s.rays.nside_merge == 1) ? 1 : s.cfg.nside_merge;
   p.lside_max = s.cfg.ray_lside_max;  // 13 = the original
+  p.cap_keep = s.cfg.ray_cap_keep;
   p.ngam_ray16 = s.rays.ngam_ray[16 - 1];
   p.ngam_ray32 = s.rays.ngam_ray[32 - 1];
   // B16 fix ray_rotate: the keys of the frame rotation (rrk::frame_rotation)

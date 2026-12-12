@@ -48,6 +48,11 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
       throw std::runtime_error("ray_lside_max must be 13 (the original) .. 17");
     return true;
   }
+  if (key == "ray_cap_keep") {
+    c.ray_cap_keep = std::stoi(val);
+    if (c.ray_cap_keep != 0 && c.ray_cap_keep != 1) throw std::runtime_error("ray_cap_keep must be 0 or 1");
+    return true;
+  }
   if (key == "amrex_max_grid_size") {
     c.amrex_max_grid_size = std::stoi(val);
     if (c.amrex_max_grid_size < 4) throw std::runtime_error("amrex_max_grid_size must be >= 4");
@@ -129,6 +134,7 @@ void copy_rt_backend_param(const Config& from, Config& to) {
   to.rt_backend = from.rt_backend;
   to.ray_encoding = from.ray_encoding;
   to.ray_lside_max = from.ray_lside_max;
+  to.ray_cap_keep = from.ray_cap_keep;
   to.amrex_max_grid_size = from.amrex_max_grid_size;
   to.amrex_ghosts = from.amrex_ghosts;
   to.amrex_redist_local = from.amrex_redist_local;
