@@ -51,7 +51,10 @@ choices that were the implementing agent's and are **not confirmed**.
   grids; **the 74 files of the same run without the two parameters are
   unchanged**); `amrex_zoom_region_ranks` (the zoom problem, 1, 2, 3 ranks,
   every file). `ctest -R zoom` with the nightly tests: 10 of 10 (the 7 of
-  `zoom-levels` and the 3 new ones).
+  `zoom-levels` and the 3 new ones). The fast suite of the build without
+  AMReX (the stubs): 182 of 191; the 9 that fail are stored RT references
+  with the label `platform_ref`, which differ on klone and are left out
+  there (as in the WP2 runs).
 - **Defaults unchanged:** the binary of the `zoom-levels` worktree
   (dea249d8) and this branch's, run on the zoom problem with the arguments
   of `amrex_zoom_levels_ranks` (4 steps, checkpoints every step): 119
