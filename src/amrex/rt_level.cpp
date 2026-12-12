@@ -228,6 +228,17 @@ struct Level : LevelBase {
   // rt_level_cells_max > 0: this level's substeps per coarse substep (1:
   // none of its own; its substep then lasts dtsec_rt / nsub)
   int nsub = 1;
+  // RADRAY_RT_BUDGET (a diagnostic; no effect on the results): this level's
+  // photon budget since the last post, base units, fixed point. 0 the rays
+  // cast (cast_1 deposits them), 1 the rays' photons after cast_3 (the
+  // survivors), 2 the deposits the physics of the leaf cells saw, 3 what it
+  // absorbed (deposit - transmitted), 4 what the rays see absorbed there
+  // (deposit (1 - fgam)), 5 the thick sources' direct deposits, 6 the rays
+  // in flight at the post before the redshifting, 7 after it
+  static constexpr int kNbud = 8;
+  i128 bud[kNbud] = {};
+  i128 bud_fx(double x) const { return to_fx128(x / std::ldexp(1.0, 3 * lev), kBitsNgam); }
+  const bool budget_on = std::getenv("RADRAY_RT_BUDGET") != nullptr;
   Units ul;
   bool ul_set = false;
   // In a Hierarchy: the statistics are left to it (no reduce/publish per
@@ -1096,6 +1107,8 @@ struct Level : LevelBase {
       S.idx.resize(np);
       S.key.resize(np);
       const Long* ost = S.ostart.data();
+      Long thick_acc = 0;
+      Long* const thick_p = budget_on ? &thick_acc : nullptr;
       RayP* out = S.out.data();
       int* ocell = S.ocell.data();
       int* idx = S.idx.data();
@@ -1111,6 +1124,8 @@ struct Level : LevelBase {
           // optically thick source cell: the photons go straight into the cell
           double v[rrk::kNdep];
           rrk::source_thick_deposit(Luv, P, v);
+          if (thick_p)
+            for (int m = 0; m < 5; ++m) ax::HostDevice::Atomic::Add(thick_p, Long(rrk::to_fx(v[m], rrk::dep_scale(m))));
           for (int m = 0; m < rrk::kNdep; ++m)
             ax::HostDevice::Atomic::Add(&acc(i, j, k, m), Long(rrk::to_fx(v[m], rrk::dep_scale(m))));
         }
@@ -1131,6 +1146,7 @@ struct Level : LevelBase {
         if (w != nc) ax::HostDevice::Atomic::Add(err_p, 1);
         for (Long r = n0; r < n0 + nc; ++r) ocell[r] = q;
       });
+      if (budget_on) bud[5] += bud_fx(rrk::from_fx(thick_acc, rrk::kScaleNgam));
     }
     check_err("step1");
     // plane_parallel = 1: the photons emitted this substep (every rank the same)
@@ -1346,6 +1362,7 @@ struct Level : LevelBase {
       const Units u = units_of(s);
       const double dtsec_rt = X.dtsec_rt;
       const bool plane_on = s.plane.on;
+      const bool bud_on = budget_on;
       for (ax::MFIter mfi(C); mfi.isValid(); ++mfi) {
         BoxScratch& S = scratch[mfi.LocalIndex()];
         const Box_t bx = mfi.validbox();
@@ -1375,8 +1392,17 @@ struct Level : LevelBase {
           bool processed = false;
           double ngam_tot = 0;
           const double dep = static_cast<double>(rrf::sum4<5>(d.ngam));  // plane_parallel: the deposit
+          float dep5[5];
+          for (int m = 0; m < 5; ++m) dep5[m] = d.ngam[m];
           cp_.err = rrk::physics_cell(d, X, &cp_.st, he, &processed, &ngam_tot);
           cp_.plane_abs = processed ? dep - static_cast<double>(rrf::sum4<5>(d.ngam)) : 0;
+          if (bud_on) {
+            cp_.bud[0] = dep;
+            cp_.bud[1] = cp_.plane_abs;
+            double a = 0;
+            for (int m = 0; m < 5; ++m) a += static_cast<double>(dep5[m]) * static_cast<double>(1.0f - d.fgam[m]);
+            cp_.bud[2] = a;
+          }
           if (processed) {
             cp_.flags |= 1;
             if (ngam_tot > u.ngam_min) cp_.flags |= 2;
@@ -1392,6 +1418,8 @@ struct Level : LevelBase {
         for (int q = 0; q < ncb; ++q) {
           const CellPhys& cp_ = ph[q];
           if (cp_.err) throw std::runtime_error("radiative_physics: temperature index out of table");
+          if (bud_on)
+            for (int b = 0; b < 3; ++b) bud[2 + b] += bud_fx(cp_.bud[b]);
           if (!(cp_.flags & 1)) continue;
           if (cp_.flags & 2) ngfill += 1;
           if (cp_.flags & 4) {
@@ -1537,6 +1565,8 @@ struct Level : LevelBase {
       S.wpos.resize(S.nout + 1);
       int* keep = S.keep.data();
       const Long nout = S.nout;
+      if (budget_on)
+        for (Long r = 0; r < nout; ++r) bud[0] += bud_fx(rrk::sum_ngam(out[r]));
       ax::ParallelForOMP(nout + 1, [=] AMREX_GPU_DEVICE(Long r) {
         if (r == nout) {
           keep[r] = 0;
@@ -1576,6 +1606,9 @@ struct Level : LevelBase {
           }
         stats_sub[kSPlaneEsc] += esc;
       }
+      if (budget_on)
+        for (Long r = 0; r < nout; ++r)
+          if (keep[r]) bud[1] += bud_fx(rrk::sum_ngam(out[r]));
       nout_loc += nout;
     }
     check_err("cast_3");
@@ -1727,6 +1760,8 @@ struct Level : LevelBase {
       auto& pt = pc->DefineAndReturnParticleTile(0, mfi.index(), mfi.LocalTileIndex());
       const int np = static_cast<int>(pt.numParticles());
       const PTD p = pt.getParticleTileData();
+      if (budget_on)
+        for (int n = 0; n < np; ++n) bud[6] += bud_fx(rrk::sum_ngam(Enc::load(p, n, ectx)));
       // plane_parallel = 1: the face rays keep their spectrum (ray_redshifting)
       if (!s.plane.on)
         ax::ParallelForOMP(np, [=] AMREX_GPU_DEVICE(int n) {
@@ -1738,6 +1773,7 @@ struct Level : LevelBase {
         const RayP r = Enc::load(p, n, ectx);
         // each group in fixed point (as spike/serial rt_serial: exact sum)
         for (int m = 0; m < 5; ++m) tot += to_fx128(static_cast<double>(r.ngam[m]), kBitsNgam);
+        if (budget_on) bud[7] += bud_fx(rrk::sum_ngam(r));
         if (r.nside() > rayp::nside_max) ++ndeep;
         if (r.nside() > nsmax) nsmax = r.nside();
       }
@@ -1749,6 +1785,19 @@ struct Level : LevelBase {
     }
     allreduce_i128(&tot, 1);
     ax::ParallelDescriptor::ReduceLongSum(nr);
+    if (budget_on && !in_hierarchy) {  // one level: its budget is the total (the hierarchy prints its own)
+      allreduce_i128(bud, kNbud);
+      if (ax::ParallelDescriptor::IOProcessor()) {
+        double v[kNbud];
+        for (int q = 0; q < kNbud; ++q) v[q] = from_fx128(bud[q], kBitsNgam);
+        std::printf("RTBUDGET step %d all cast %.9e kept %.9e loss %.9e dep %.9e abs %.9e absray %.9e thick %.9e "
+                    "pre %.9e post %.9e | loss - absray %.6e, cast + thick - dep %.6e\n",
+                    s.clk.istep, v[0], v[1], v[0] - v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[0] - v[1] - v[4],
+                    v[0] + v[5] - v[2]);
+        std::fflush(stdout);
+      }
+      for (int q = 0; q < kNbud; ++q) bud[q] = 0;
+    }
     s.ngam_total_backend = from_fx128(tot, kBitsNgam);
     if (plane_sweep) s.ngam_total_backend = from_fx128(plane_inflight_fx, kBitsNgam);  // the packets in flight
     s.rays.Nray = nr;
@@ -3215,6 +3264,37 @@ struct Hierarchy : LevelBase {
     }
     L::publish_stats(s, sv, cmax, stats);
   }
+  // RADRAY_RT_BUDGET: each level's photon budget since the last post (base
+  // units; L::bud) on stdout, one line per level and a total
+  void print_budget(Simulation& s) {
+    i128 tot[L::kNbud] = {};
+    for (int l = 0; l <= finest; ++l) {
+      L& Ll = *levels[static_cast<std::size_t>(l)];
+      i128 b[L::kNbud];
+      for (int q = 0; q < L::kNbud; ++q) b[q] = Ll.bud[q];
+      allreduce_i128(b, L::kNbud);
+      for (int q = 0; q < L::kNbud; ++q) {
+        tot[q] += b[q];
+        Ll.bud[q] = 0;
+      }
+      if (ax::ParallelDescriptor::IOProcessor()) {
+        double v[L::kNbud];
+        for (int q = 0; q < L::kNbud; ++q) v[q] = from_fx128(b[q], kBitsNgam);
+        std::printf("RTBUDGET step %d lev %d cast %.9e kept %.9e loss %.9e dep %.9e abs %.9e absray %.9e thick %.9e "
+                    "pre %.9e post %.9e\n",
+                    s.clk.istep, l, v[0], v[1], v[0] - v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+      }
+    }
+    if (ax::ParallelDescriptor::IOProcessor()) {
+      double v[L::kNbud];
+      for (int q = 0; q < L::kNbud; ++q) v[q] = from_fx128(tot[q], kBitsNgam);
+      std::printf("RTBUDGET step %d all cast %.9e kept %.9e loss %.9e dep %.9e abs %.9e absray %.9e thick %.9e "
+                  "pre %.9e post %.9e | loss - absray %.6e, cast + thick - dep %.6e\n",
+                  s.clk.istep, v[0], v[1], v[0] - v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[0] - v[1] - v[4],
+                  v[0] + v[5] - v[2]);
+      std::fflush(stdout);
+    }
+  }
   void post(Simulation& s) override {
     // the photons in flight in base units: a ray's ngam is per RT-cell volume
     // (ray_source: ngam / vol_rt / nH_avg), 8^l times the base value on level l
@@ -3233,6 +3313,7 @@ struct Hierarchy : LevelBase {
     }
     s.ngam_total_backend = ngam_total;
     s.rays.Nray = nray;
+    if (std::getenv("RADRAY_RT_BUDGET")) print_budget(s);
     average_down();
     amrex_hydro_level0_is_current();  // the hydro must not push this change down again
   }
