@@ -2616,6 +2616,9 @@ struct MomentHierarchy : LevelBase {
   void level_slice(int, int, std::vector<float>&, int&, int&, int&) const override {
     throw std::runtime_error("fields_levels = 1 is not implemented for the moment RT on the levels");
   }
+  const CFab* level_cells(int l) const override {
+    return l >= 0 && l <= finest && l < static_cast<int>(levels.size()) ? &levels[static_cast<std::size_t>(l)]->C : nullptr;
+  }
   std::int64_t nrays() const override { return 0; }
   int bytes_per_ray() const override { return 0; }
   void gather_rays(std::vector<RayP>& out) const override { out.clear(); }

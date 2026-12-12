@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 #include "radray/amrex_state.hpp"
+#include "radray/zoom_region.hpp"
 
 namespace radray {
 
@@ -19,5 +20,10 @@ void amrex_state_clamp_gas(Simulation&) { no_amrex(); }
 void amrex_state_add_metals(Simulation&, const std::vector<std::int64_t>&, const std::vector<double>&) { no_amrex(); }
 void amrex_state_release() {}
 bool amrex_balance_step(Simulation&, pm::PMState&, double&, double&) { no_amrex(); }
+ZoomRegionGeom amrex_zoom_region_geom(int) { no_amrex(); }
+void amrex_zoom_region_stream(Simulation&, const int[3], const int[3], const std::vector<int>&, bool, const ZoomRegionFn&,
+                              std::int64_t, const int*, const int*) {
+  no_amrex();
+}
 
 }  // namespace radray

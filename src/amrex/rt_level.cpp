@@ -2150,6 +2150,7 @@ struct Level : LevelBase {
                    int& plane) const override {
     slice_of_levels(std::vector<const Level*>{this}, axis, base_index, out, nf, finest, plane);
   }
+  const CFab* level_cells(int l) const override { return l == 0 ? &C : nullptr; }
   std::string timers() const override {
     char buf[512];
     std::snprintf(buf, sizeof buf,
@@ -2830,6 +2831,9 @@ struct Hierarchy : LevelBase {
     for (int l = 0; l <= finest; ++l) lv.push_back(levels[static_cast<std::size_t>(l)].get());
     slice_of_levels(lv, axis, base_index, out, nf, fin, plane);
   }
+  const CFab* level_cells(int l) const override {
+    return l >= 0 && l <= finest && l < static_cast<int>(levels.size()) ? &levels[static_cast<std::size_t>(l)]->C : nullptr;
+  }
   void sync_fields(Simulation& s) override { base().sync_fields(s); }
   void gather_fields(Simulation& s, bool stats_only) override { base().gather_fields(s, stats_only); }
   void stream(const std::vector<int>& comps, const StreamFn& fn) override { base().stream(comps, fn); }
@@ -3038,6 +3042,9 @@ void amrex_gamma_avg_field(Simulation& s, std::vector<float>& out) {
     std::copy(sl.data, sl.data + sl.ncell(), out.begin() + sl.c0());
   });
 }
+namespace rtl {
+const LevelBase* rt_level_ptr(const Simulation& s) { return s.amrex ? s.amrex->level.get() : nullptr; }
+}  // namespace rtl
 void amrex_rt_level_slice(Simulation& s, int axis, int base_index, std::vector<float>& out, int& nf, int& finest,
                           int& plane) {
   level_of(s).level_slice(axis, base_index, out, nf, finest, plane);

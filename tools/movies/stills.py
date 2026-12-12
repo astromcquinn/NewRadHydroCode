@@ -97,7 +97,7 @@ def most_ionised(run, frame, axis, width):
             sys.exit(f"--slab {width} is thicker than the stored slab (movie_slab = {info['thick']})")
         x = 1 - np.asarray(mf.slab_block(p, axis), dtype=np.float64)
         prof = x.sum(axis=tuple(i for i in range(3) if i != axis))
-        return info["start"] + int(np.argmax(np.convolve(prof, np.ones(width), "valid")))
+        return mf.start_of(info, axis) + int(np.argmax(np.convolve(prof, np.ones(width), "valid")))
     x = 1 - load(run, frame, "fHI")
     other = tuple(i for i in range(3) if i != axis)
     prof = x.sum(axis=other)

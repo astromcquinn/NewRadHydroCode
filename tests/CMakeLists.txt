@@ -125,6 +125,16 @@ if(Python3_Interpreter_FOUND)
                    --selftest)
   set_tests_properties(excursion_set_selftest PROPERTIES TIMEOUT 300 LABELS analysis
                        SKIP_RETURN_CODE 77)
+  # The statistics of the refined region's cube (zoom_cube = 1; WP6 of
+  # docs/zoom_turbulence.md section 4.6) on synthetic cubes with known
+  # answers: uniform gas (clumping 1, the analytic mean free path), a
+  # lognormal density, a Kolmogorov velocity field cut out of a periodic box
+  # (the slope and the normalisation under the window), a single mode, the
+  # trusted k range with coarse cells and the file round trip (numpy only)
+  add_test(NAME zoom_region_stats_selftest
+           COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/analysis/zoom_region_stats.py
+                   --selftest)
+  set_tests_properties(zoom_region_stats_selftest PROPERTIES TIMEOUT 300 LABELS "analysis;zoom")
   # The single-absorber problem generator (Phase 2 (c) of
   # docs/absorbers_closures.md): the gas.bin record round trip against the
   # kernel's gas state, the r^-2 profile, a written problem read back
@@ -1958,6 +1968,21 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
       set_tests_properties(amrex_zoom_levels_restart PROPERTIES TIMEOUT 1800
                            LABELS "amrex;amrex_pm;amr;level_solve;zoom;restart" ENVIRONMENT OMP_NUM_THREADS=1
                            FIXTURES_REQUIRED zoom_levels_problem)
+      # zoom_movie and zoom_cube on the zoom problem (the frames and the cube
+      # derived from the gas state, a zdata1 output in the second step): 1, 2
+      # and 3 ranks byte-identical, every file
+      add_test(NAME amrex_zoom_region_ranks
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rank_check.py
+                       ${amrex_runs}/zoom_region_ranks "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                       ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro>
+                       ${amrex_runs}/zoom_levels/problem --quiet ${zoom_sets} --set run_steps=2
+                       --set "zdata1=85 75" --set movie_dz=12 --set movie_z0=100 --set zoom_movie=1
+                       --set zoom_movie_fields=rho,temp,xHI,gammaHI,vx,vy,vz,vort --set zoom_cube=1
+                       --set zoom_cube_fields=rho,temp,xHI,gammaHI,vx,vy,vz,vort --set movie_slab=1
+                       --set movie_slab_centre=zoom)
+      set_tests_properties(amrex_zoom_region_ranks PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom;full" ENVIRONMENT OMP_NUM_THREADS=1
+                           RUN_SERIAL TRUE FIXTURES_REQUIRED zoom_levels_problem)
       # T2 of the zoom ladder (docs/zoom_turbulence.md section 5): 32^3 with
       # two zoom levels over the central eighth, multi-mass dark matter,
       # hydro and the sink, against the uniform 128^3 run (nightly, on klone)
@@ -2023,6 +2048,17 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                        ${RADRAY_MPIEXEC_NP} 2 $<TARGET_FILE:radhydro> ${PROJECT_SOURCE_DIR})
       set_tests_properties(amrex_fields_levels PROPERTIES TIMEOUT 900 LABELS "amrex;amr"
                            ENVIRONMENT OMP_NUM_THREADS=2 PROCESSORS 4)
+      # zoom_movie and zoom_cube (docs/zoom_turbulence.md section 4.6) with
+      # the RT on two nested refined levels: the cube against the RT cells'
+      # plane (levels_slice.bin), the level map, the injection from the
+      # coarser level, the frames written from the RT substeps, and 1, 2 and
+      # 3 ranks byte-identical
+      add_test(NAME amrex_zoom_region
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/zoom_region_check.py
+                       ${amrex_runs}/zoom_region "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                       ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro> ${PROJECT_SOURCE_DIR})
+      set_tests_properties(amrex_zoom_region PROPERTIES TIMEOUT 900 LABELS "amrex;amr;zoom"
+                           ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
       # two refined levels: byte-identical for 1 rank (two fine box sizes)
       # and 2 and 3 ranks (the fine grids are chopped by the rank count)
       add_test(NAME amrex_rt_amr_layout
