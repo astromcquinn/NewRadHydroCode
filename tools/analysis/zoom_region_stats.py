@@ -22,7 +22,8 @@ What is measured, and the definitions:
 
 * Clumping factors: C_gas = <rho^2>/<rho>^2 of all gas; C_HII =
   <n_HII^2>/<n_HII>^2 with n_HII = rho (1 - x_HI); C_HII_cut the same over
-  the cells with rho < --delta-max mean baryon densities (default 100).
+  the cells with rho < --delta-max mean baryon densities (default 100). Not
+  given when less than 1e-4 of the mass is ionized.
 * Temperature: the volume mean <T> and the mass-weighted <rho T>/<rho>, and
   the T-Delta histogram in the bins of the code's on-the-fly diagnostic
   (include/radray/igm_diag.hpp: 0.05 dex, log10 Delta from -2, log10 T from
@@ -190,8 +191,10 @@ def one_point(cube, delta_max=100.0, chunk=16):
         "ncell": n,
         "mean_rho": mean_rho,
         "C_gas": (s["rho2"] / n) / mean_rho ** 2,
-        "C_HII": (s["hii2"] / n) / (s["hii"] / n) ** 2 if s["hii"] > 0 else None,
-        "C_HII_cut": (s["hii2_c"] / s["ncut"]) / (s["hii_c"] / s["ncut"]) ** 2 if s["hii_c"] > 0 else None,
+        # (not given for neutral gas: below an ionized mass fraction of 1e-4, n_HII is the
+        # rounding of 1 - x_HI in float32)
+        "C_HII": (s["hii2"] / n) / (s["hii"] / n) ** 2 if s["hii"] > 1e-4 * s["rho"] else None,
+        "C_HII_cut": (s["hii2_c"] / s["ncut"]) / (s["hii_c"] / s["ncut"]) ** 2 if s["hii_c"] > 1e-4 * s["rho"] else None,
         "delta_max": delta_max,
         "frac_below_delta_max": s["ncut"] / n,
         "xHI_V": 1 - s["hii"] / s["rho"] if False else None,  # (set below)
@@ -430,7 +433,10 @@ def analyse(cube, args):
                      "mass": mass.tolist()}
     if "v_bulk" in op:
         spec = energy_spectrum(cube, args.nbins)
-        k0, k1 = args.fit_range if args.fit_range else (spec["k_trust_lo"], spec["k_trust_hi"] / 4)
+        # the default fit: the lower part of the trusted range (away from the grid scale), at
+        # least a factor 2 in k where the range allows
+        k0, k1 = args.fit_range if args.fit_range else (
+            spec["k_trust_lo"], min(spec["k_trust_hi"], max(spec["k_trust_hi"] / 4, 2 * spec["k_trust_lo"])))
         spec["fit_range"] = [k0, k1]
         spec["slope"] = fit_slope(spec["k"], spec["E"], k0, k1)
         res["spectrum"] = spec
