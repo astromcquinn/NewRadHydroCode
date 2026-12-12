@@ -26,6 +26,12 @@ level". Runs and logs are in `radhydro/runs/zoom_rtdisj`.
   ranks the chains sit on different ranks. Byte-identical on 1/2/3 ranks,
   on 1/2 threads and through a restart. Fast test
   `amrex_rt_disjoint_levels`.
+- **Restart bug fixed** (sub-cycling, any number of boxes). With K ≥ 4,
+  or a thin margin, a ray entering a finer group could already lie inside
+  a still finer level. It waited a substep on the coarser one, and was
+  split on entry at the next step's sync. A restart skipped that split, so
+  the restarted step differed at 1e-8. Now `migrate_group` moves such rays
+  on down at once.
 - `check_nesting` now warns per connected region and names the short
   one; one region prints the old message. `RADRAY_RT_GRIDS` prints the
   levels' grids and ranks.

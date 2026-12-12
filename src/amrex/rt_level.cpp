@@ -2816,6 +2816,28 @@ struct Hierarchy : LevelBase {
         levels[static_cast<std::size_t>(l) + 1]->add_rays(down);
       }
     }
+    // A ray that entered the finer group's top level may already lie inside
+    // a still finer level (K >= 4, or a thin margin: it crossed more than
+    // the margin in one substep). The finer groups are synchronised with
+    // this one here, so it continues down now, as the plain migration does;
+    // left where it was, it waited a substep on the coarser level, and a
+    // restart, which places the rays by position, differed. Collective; the
+    // levels below are visited only while some rank has a ray to move.
+    if (finer)
+      for (int l = hi + 1; l < finest; ++l) {
+        std::vector<RayP> down;
+        levels[static_cast<std::size_t>(l)]->collect_down(down);
+        Long nd = static_cast<Long>(down.size());
+        ax::ParallelDescriptor::ReduceLongSum(nd);
+        if (nd == 0) break;
+        levels[static_cast<std::size_t>(l)]->pc->Redistribute();
+        if (cfg.amrex_split_on_entry) {
+          split_on_entry(*levels[static_cast<std::size_t>(l) + 1], down);
+          place_rays_group(l + 1, std::move(down), lo);
+        } else {
+          levels[static_cast<std::size_t>(l) + 1]->add_rays(down);
+        }
+      }
   }
   // One substep of the group whose top level is lo (share j of r of its
   // parent's substep), the finer groups inside it

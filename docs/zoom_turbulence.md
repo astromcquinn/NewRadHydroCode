@@ -886,6 +886,19 @@ user's target geometry is several separate deep sub-regions inside one
   and 2. Every output is byte-identical (49 files, checkpoints included)
   on 1, 2 and 3 ranks and on 1 and 2 threads. A restart from step 3
   reproduces the uninterrupted run's files.
+- *A restart bug of the sub-cycling, found here and fixed (any number of
+  boxes).* With K ≥ 4, or with a margin thinner than K parent cells, a ray
+  entering a finer group can already lie inside a still finer level. It
+  crossed more than the margin in one substep, e.g. around a source inside
+  the deep levels. `migrate_group` stopped it on the first finer level, so
+  it waited a substep there. At the next step's `sync` it went down and
+  was split on entry. A restart places the rays by position, so it skipped
+  that split: the restarted step differed at 1e-8 (photons in flight;
+  test: chain A alone, K = 4, source at its centre). Now the rays continue
+  down through the finer groups, which are synchronised with the parent at
+  that moment, as the plain migration does. The restart is then
+  byte-identical. Only `rt_level_cells_max > 0` runs whose rays cross a
+  margin in one substep change; the default is unchanged.
 - *The nesting check is per region.* `check_nesting` groups a level's
   grids into connected regions. When more than one region exists, it names
   only the short one, with its cells. Test: K = 4 (3 parent cells needed),
