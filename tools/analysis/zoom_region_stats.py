@@ -29,11 +29,14 @@ What is measured, and the definitions:
   0, with Delta = rho over the cube's mean rho): cell counts and summed
   Delta.
 * Velocity energy spectrum E(k) per component and in total. The region is
-  not periodic, so: the mean (bulk) velocity of the cube is subtracted (the
-  volume mean), the field is multiplied by a separable Hann window (apodized,
-  not zero-padded), Fourier transformed, and the shell sums are divided by
-  the window's mean square, so that sum E dk estimates <|v - v_bulk|^2>/2
-  for a statistically homogeneous field. k is comoving in h/kpc and E in
+  not periodic, so: the field is multiplied by a separable Hann window
+  (apodized, not zero-padded) after subtracting the bulk velocity, here the
+  window-weighted mean velocity (so the windowed field has no k = 0
+  component; the plain volume mean is reported too), Fourier transformed,
+  and the shell sums are divided by the window's mean square, so that sum E
+  dk is the window-weighted <|v - v_bulk|^2>/2 (v2_windowed), which
+  estimates the cube's for a statistically homogeneous field; with a red
+  spectrum the two differ by the sample variance of the largest modes. k is comoving in h/kpc and E in
   (km/s)^2 kpc/h, as tools/analysis/velocity_power.py. The window mixes
   modes within about 2 fundamentals, and subtracting the mean removes the
   power on the scale of the cube, so the spectrum is trusted from 4
@@ -46,7 +49,7 @@ What is measured, and the definitions:
 * Eddy turnover. This tool's definitions (C26's equations B1 and B2 were
   not at hand when it was written and must be compared before a number is
   quoted against that paper): the one-dimensional rms velocity u' =
-  sqrt(<|v - v_bulk|^2>/3), the integral scale L_int = (3 pi / 4)
+  sqrt(<|v - v_bulk|^2>/3) from sum E dk over the trusted k, the integral scale L_int = (3 pi / 4)
   sum(E/k dk) / sum(E dk) (isotropic turbulence; proper kpc), the turnover
   time tau_eddy = L_int / u', and per wavenumber tau(k) = l / v_l with l =
   2 pi / k and v_l = sqrt(2 k E(k)). With --z-re: N_tau = (t(z) - t(z_re))
@@ -231,7 +234,7 @@ def hann(n):
     return 0.5 * (1 - np.cos(2 * np.pi * (np.arange(n) + 0.5) / n))
 
 
-def energy_spectrum(cube, v_bulk, nbins=24, level_frac=0.01):
+def energy_spectrum(cube, nbins=24, level_frac=0.01):
     """E(k) per component of v - v_bulk under a separable Hann window; see the module text."""
     nx, ny, nz = cube.shape
     dx = cube.cell_ckpch
@@ -253,11 +256,18 @@ def energy_spectrum(cube, v_bulk, nbins=24, level_frac=0.01):
     cnt = np.zeros(nbins)
     kacc = np.zeros(nbins)
     kyz = ky[:, None] ** 2 + kz[None, :] ** 2
+    wsum = w[0].sum() * w[1].sum() * w[2].sum()
+    vbw, v2w = np.zeros(3), np.zeros(3)
     for d, name in enumerate(("vx", "vy", "vz")):
-        v = np.asarray(cube.f[name], dtype=np.float64) - v_bulk[d]
+        v = np.asarray(cube.f[name], dtype=np.float64)
         v *= w[0][:, None, None]
         v *= w[1][None, :, None]
         v *= w[2][None, None, :]
+        # the window-weighted mean velocity is the bulk velocity removed: the
+        # windowed field then has no k = 0 component to leak
+        vbw[d] = v.sum() / wsum
+        v -= vbw[d] * (w[0][:, None, None] * w[1][None, :, None] * w[2][None, None, :])
+        v2w[d] = (v * v).sum() / ntot / w2
         vh = np.fft.rfftn(v)
         del v
         for i in range(nx):  # shell sums plane by plane (memory)
@@ -286,8 +296,12 @@ def energy_spectrum(cube, v_bulk, nbins=24, level_frac=0.01):
         "E_x": E[0].tolist(), "E_y": E[1].tolist(), "E_z": E[2].tolist(), "E": E.sum(axis=0).tolist(),
         "k_fundamental": kf, "k_nyquist": knyq,
         "k_trust_lo": 4 * max(kf), "k_trust_hi": knyq / 2 ** (cube.finest - coarsest),
-        "level_fractions": fr.tolist(), "window": "hann, apodized (no zero padding), mean velocity subtracted",
-        "window_mean_square": w2,
+        "level_fractions": fr.tolist(),
+        "window": "hann, apodized (no zero padding), window-weighted mean velocity subtracted",
+        "window_mean_square": w2, "v_bulk_windowed": vbw.tolist(),
+        # <w^2 |v - v_bulk|^2> / <w^2> per component, (km/s)^2: what sum E dk adds up to, less the
+        # modes beyond the Nyquist sphere
+        "v2_windowed": v2w.tolist(),
     }
 
 
@@ -313,6 +327,8 @@ def turnover(cube, spec, z_re=None):
     m = (E > 0) & (k >= spec["k_trust_lo"])
     if m.sum() < 2:
         m = E > 0
+    if not m.any():  # gas at rest in the bulk frame
+        return None
     etot = (E[m] * dk[m]).sum()                      # <v^2>/2, (km/s)^2
     u1 = np.sqrt(2 * etot / 3)                       # km/s
     lint_c = 3 * np.pi / 4 * (E[m] / k[m] * dk[m]).sum() / etot   # comoving kpc/h
@@ -413,7 +429,7 @@ def analyse(cube, args):
     res["tdelta"] = {"log10_delta0": TD_D0, "log10_T0": TD_T0, "bin": TD_BIN, "count": cnt.tolist(),
                      "mass": mass.tolist()}
     if "v_bulk" in op:
-        spec = energy_spectrum(cube, op["v_bulk"], args.nbins)
+        spec = energy_spectrum(cube, args.nbins)
         k0, k1 = args.fit_range if args.fit_range else (spec["k_trust_lo"], spec["k_trust_hi"] / 4)
         spec["fit_range"] = [k0, k1]
         spec["slope"] = fit_slope(spec["k"], spec["E"], k0, k1)
@@ -431,8 +447,9 @@ def summary(res):
         s, t = res["spectrum"], res["turnover"]
         L.append(f"E(k): trusted for k = {s['k_trust_lo']:.4g} to {s['k_trust_hi']:.4g} h/kpc (comoving); slope "
                  f"{s['slope']} over {s['fit_range'][0]:.4g} to {s['fit_range'][1]:.4g}")
-        L.append(f"turnover: u' = {t['u_rms_1d']:.4g} km/s, L_int = {t['L_int_kpc']:.4g} proper kpc, tau_eddy = "
-                 f"{t['tau_eddy_myr']:.4g} Myr" + (f", N_tau = {t['N_tau']:.3g} since z_re = {t['z_re']}" if "N_tau" in t else ""))
+        if t:
+            L.append(f"turnover: u' = {t['u_rms_1d']:.4g} km/s, L_int = {t['L_int_kpc']:.4g} proper kpc, tau_eddy = "
+                     f"{t['tau_eddy_myr']:.4g} Myr" + (f", N_tau = {t['N_tau']:.3g} since z_re = {t['z_re']}" if "N_tau" in t else ""))
     m = res["mfp"]
     if m:
         for key in ("all", "ionized"):
@@ -464,7 +481,7 @@ def kolmogorov_field(n, dx, slope, rng):
     amp[0, 0, 0] = 0.0
     out = []
     for _ in range(3):
-        f = np.fft.irfftn(np.fft.rfftn(rng.standard_normal((n, n, n))) * amp, s=(n, n, n))
+        f = np.fft.irfftn(np.fft.rfftn(rng.standard_normal((n, n, n))) * amp, s=(n, n, n), axes=(0, 1, 2))
         out.append(f / f.std())
     return out
 
@@ -550,8 +567,11 @@ def selftest():
         sx = fit_slope(s4["k"], s4[name], s4["k_trust_lo"], s4["k_trust_hi"] / 2)
         check(f"Kolmogorov: slope of {name}", abs(sx + 5.0 / 3) < 0.25, f"({sx:.3f})")
     etot = (np.array(s4["E"]) * np.diff(s4["k_edges"])).sum()
+    v2w = sum(s4["v2_windowed"]) / 2
     v2 = sum(r4["v2_minus_bulk"]) / 2
-    check("Kolmogorov: sum E dk = <|v - v_bulk|^2>/2 within 25 %", abs(etot / v2 - 1) < 0.25, f"(ratio {etot / v2:.3f})")
+    check("Kolmogorov: sum E dk = the window-weighted <|v - v_bulk|^2>/2 within 3 %", abs(etot / v2w - 1) < 0.03,
+          f"(ratio {etot / v2w:.4f}; to the unweighted variance of the cube {etot / v2:.3f}: a red spectrum, one realisation)")
+    check("Kolmogorov: the unweighted variance within a factor 2", 0.5 < etot / v2 < 2)
     t4 = r4["turnover"]
     check("Kolmogorov: turnover numbers finite", all(np.isfinite([t4["u_rms_1d"], t4["L_int_kpc"], t4["tau_eddy_myr"], t4["N_tau"]]))
           and t4["N_tau"] > 0, f"(u' {t4['u_rms_1d']:.2f} km/s, L {t4['L_int_kpc']:.3f} kpc, tau {t4['tau_eddy_myr']:.2f} Myr)")
@@ -577,7 +597,7 @@ def selftest():
     lev[:, :, -3:] = 1
     f6["level"] = lev
     cu6 = Cube(arrays=f6, header=hd4)
-    s6 = energy_spectrum(cu6, (0, 0, 0))
+    s6 = energy_spectrum(cu6)
     check("coarse cells: k_trust_hi is the coarser level's Nyquist", abs(s6["k_trust_hi"] / (s6["k_nyquist"] / 2) - 1) < 1e-12)
     lo, hi = crop_to_finest(lev, 2)
     check("finest-only crop", lo == [6, 0, 0] and hi == [nc, nc, nc - 3], f"({lo}, {hi})")

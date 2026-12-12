@@ -2308,3 +2308,74 @@ Thread prompt of 2026-11-23:
       means of particles and gas), so the zoom starts from exactly the
       reference's field in the region and the comparison isolates the
       code. MUSIC's own multi-scale noise is exercised by the fast test.
+
+## Diagnostics of the refined region, WP6 (2026-12-11, branch `zoom-diag`, on `zoom-levels`)
+
+* **Request (user, 2026-12-11):** movies of the refined region and summary
+  statistics inside it (mean free path, clumping factor, turbulence: E(k)
+  and the eddy turnover count, T–Δ); the on-the-fly diagnostics (`diag_dz`)
+  and `movie_fields vmag` refuse `amrex_state = 1`, so nothing existed for
+  the levels. Delivered: `zoom_movie`, `zoom_cube` (both default 0; the
+  run's other outputs do not change) and `tools/analysis/zoom_region_stats.py`
+  (`docs/zoom_turbulence.md` §4.6). Out of scope and not done: spectra
+  on the fly on the levels, MHD, the HEALPix RT.
+* **Design choices made by the implementing agent, NOT confirmed by the
+  user** (each is one place to change):
+  1. **A frame is one plane, not a slab.** One fine cell thick, the plane
+     of `zoom_gas_slice.bin` (`fields_levels_axis`, through the middle of
+     the finest level's bounding box unless `fields_levels_index` is set).
+     A projection through a slab smooths the small-scale structure that
+     the movie is for, and the cube exists for volumes. The plane moves
+     with the level (it is recorded per frame); a fixed plane needs
+     `fields_levels_index`.
+  2. **The region is the bounding box of the finest level in use**
+     (`zoom_region_level = 0`; a level number takes that level's box). The
+     box follows the level, so the window can move and change size from
+     frame to frame: it is written per frame (`movie/zoom_frames.txt`) and
+     per cube, and the movie tool has to register the frames. A window
+     fixed in the box was the alternative; not chosen because the region
+     drifts with the bulk flow.
+  3. **`zoom_movie` and `zoom_cube` need `amrex_state = 1` and
+     `amrex_max_level > 0`, not `zoom_levels = 1`** (the request said
+     `zoom_levels = 1`). Every zoom run qualifies; the weaker condition
+     lets the test run them with the RT on two nested refined levels,
+     which no zoom problem in the suite has yet.
+  4. **Fields and units.** `rho` is the gas density over the mean baryon
+     density (the RT cells' `rhog`), not the code's `u(1)`; `temp` [K] and
+     `xHI` come from the RT's own gas → RT-cell kernel (`rrk::prep_cell`);
+     the velocities are proper peculiar km/s; `gammaHI` is Γ_HI of the
+     last RT substep (not the substep average `gammaHI_avg`; whether the
+     refined levels hold that average was not looked into).
+  5. **Two sources for a frame.** Inside an RT step the frame reads the RT
+     levels' cells (current there; the gas state is updated when the RT
+     step ends); between steps it is derived from the gas state. The
+     column `source` of `zoom_frames.txt` says which. The cube is always
+     derived from the gas state, with Γ_HI from the RT levels' cells.
+  6. **The cube's files:** `Zoom/<field>.<ztag>`, float32, one per field;
+     the level as `Zoom/level.<ztag>` in uint8 (1 GB instead of 4 GB at
+     1024³; the request said float32 for the fields); a key = value header
+     `Zoom/cube.<ztag>.txt`. Only at the zdata1 outputs (not zdata2, not
+     `fields_every`).
+  7. **Default fields:** frames `rho,temp,xHI` (+ level: 16 bytes per
+     cell); the cube all seven. Both lists are parameters.
+  8. **Piecewise-constant injection** from the coarser level, as asked (no
+     interpolation); the tool's `--finest-only` crops to cells of the
+     finest level, and its trusted k range ends at the Nyquist wavenumber
+     of the coarsest level that fills more than 1 % of the cube.
+  9. **Rank 0 writes the cube serially**, slab by slab (about 4 million
+     fine cells per slab); no MPI-IO.
+  10. **The zoom frames come with the whole-box frames** of `movie_dz`
+      (same frame numbers); there is no zoom-only movie. `movie_slab`
+      keeps the whole-box frames small.
+  11. **The statistics tool's definitions** (its module text): a Hann
+      window (apodized, no zero padding) after subtracting the
+      window-weighted mean velocity, trusted from 4 fundamentals; the mean free path from
+      axis-parallel skewers (not random directions as `igm_stats.py`, since
+      the cube is not periodic), measured to half the cube; the clumping
+      factor also with a density cut (default ρ < 100).
+  12. **The eddy turnover count is this tool's definition, not checked
+      against C26's equations B1–B2** (the paper is not reachable from
+      klone): u' = (⟨|v − v_bulk|²⟩/3)^½, L_int = (3π/4) Σ(E/k)Δk / ΣEΔk,
+      τ = L_int/u', N_τ = (t(z) − t(z_re))/τ with `--z-re`. **The user
+      should supply C26's definition before a number is quoted against
+      that paper.**

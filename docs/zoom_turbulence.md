@@ -342,7 +342,9 @@ run does, and the parameters:
   also one plane of the gas levels at the finest resolution
   (`zoom_gas_slice.bin`), restricted to the refined region (the bounding
   box of level 1 in the plane, so its size follows the region and not the
-  box) and by default through the middle of the finest level.
+  box) and by default through the middle of the finest level. The movie
+  frames and the cube of the region (`zoom_movie`, `zoom_cube`,
+  `zoom_region_level`) are WP6, §4.6.
 * **FoF**: two particles are friends within b times the spacing of the
   finer of their classes (`fof_partition_classes`); centre, velocity, mass
   and the SO profile are mass-weighted; a halo needs `fof_min_npart`
@@ -532,6 +534,107 @@ zoom needs the force at 0.3 kpc/h. The route in `docs/ROADMAP.md` §6:
   for MHD the magnetic energy spectrum and the growth rate.
 * **Contamination and coverage:** coarse particles in the finest region,
   the fraction of the Lagrangian region still inside the finest level.
+
+**Status (2026-12-11, branch `zoom-diag`, stacked on `zoom-levels`): the
+movie frames and the cube of the refined region, and the statistics tool.**
+Everything is off by default and read-only (a run with the parameters on
+writes the same bytes to every other file). The design choices that were
+not the user's are in `docs/PLAN.md` ("Diagnostics of the refined region,
+WP6").
+
+What exists:
+
+* **`zoom_movie = 1`** (needs `movie_dz > 0`): with every movie frame, one
+  plane of the refined region at the finest resolution,
+  `movie/zoom_frame_NNNNN.bin`: float32 (ncomp, na, nb) in Fortran order,
+  the fields of `zoom_movie_fields` (default `rho,temp,xHI`) and then the
+  level each cell's values come from. The plane is that of
+  `zoom_gas_slice.bin`: normal to `fields_levels_axis`, through the middle
+  of the finest level's bounding box, or through base cell
+  `fields_levels_index` when that is set. The in-plane window is the
+  bounding box of the finest level in use (`zoom_region_level = l`: of level
+  l). The levels follow the region's bulk flow, so plane and window are
+  recorded per frame: `movie/zoom_frames.txt` has one line per frame
+  (`frame istep istep_rt redshift finest region_level plane a0 b0 na nb
+  source`, in cells of the finest level), `movie/zoom_frame.txt` the fixed
+  part (components, axis). The frame numbers are the whole-box frames'.
+  Inside an RT step a frame reads the RT levels' cells (`source = rt`),
+  which are the current ones there; between steps it is derived from the
+  gas state (`source = gas`).
+* **`zoom_cube = 1`**: at every zdata1 output, the bounding box of the
+  finest level (or of `zoom_region_level`) as a cube at the finest
+  resolution: `Zoom/<field>.<ztag>`, float32 (nx, ny, nz), one file per
+  field of `zoom_cube_fields` (default all: `rho temp xHI gammaHI vx vy
+  vz`), `Zoom/level.<ztag>` (uint8) and the header `Zoom/cube.<ztag>.txt`
+  (origin and size in fine cells, redshift, the proper cell size, ⟨n_H⟩,
+  h, Ω_m). Cells not on the finest level take the coarser cell's values
+  unchanged and are marked in the level file.
+* **Fields:** `rho` (gas density over the mean baryon density), `temp`
+  [K], `xHI` = n_HI/n_H, `gammaHI` [s⁻¹] (the last RT substep; zero before
+  the first RT step), `vx vy vz` (proper peculiar km/s). Density,
+  temperature and x_HI come from the gas state of the levels through the
+  RT's own gas → RT-cell kernel, so after an RT step they equal the RT
+  cells' bit for bit; Γ_HI comes from the RT levels' cells.
+* **How it is gathered** (`include/radray/zoom_region.hpp`,
+  `src/amrex/zoom_region.cpp`): the box is streamed onto rank 0 in z-slabs
+  of about 4 million fine cells; per slab and level, the level's cells
+  under the slab are copied onto rank 0 and written over the slab, coarse
+  to fine. No rank holds the box, no message exceeds 2³¹ bytes (a single
+  plane above about 7300² fine cells is refused), and the result does not
+  depend on the rank count. `zoom_gas_slice.bin` keeps its own code: the
+  tests compare the two.
+* **`tools/analysis/zoom_region_stats.py ZOOMDIR --tag <ztag>`** (numpy
+  only; `--selftest`): the clumping factors of all gas and of the ionized
+  gas ⟨n_HII²⟩/⟨n_HII⟩² (also with a density cut), the volume- and
+  mass-weighted temperature, the T–Δ histogram in the bins of `diag_dz`,
+  E(k) per velocity component and in total, the eddy turnover time and
+  N_τ, and the mean free path at 912 Å. The definitions are in the tool's
+  module text; in short:
+  - *E(k) of a non-periodic region:* the bulk velocity (the
+    window-weighted mean) is subtracted, the field multiplied by a Hann
+    window (apodized, not zero-padded), and the shell sums divided by the
+    window's mean square, so that ΣE Δk is the window-weighted
+    ⟨|v − v_bulk|²⟩/2; k comoving in h/kpc, as
+    `velocity_power.py`. Trusted from 4 fundamentals of the shortest side
+    (the window mixes neighbouring modes, the mean subtraction removes the
+    box-scale power) to the Nyquist wavenumber of the coarsest level that
+    fills more than 1 % of the cube; `--finest-only` crops to the cells of
+    the finest level first. The scheme's dissipation range is not judged.
+  - *Eddy turnover:* u' = (⟨|v − v_bulk|²⟩/3)^½, L_int = (3π/4) Σ(E/k)Δk
+    / ΣEΔk, τ_eddy = L_int/u', and N_τ = (t(z) − t(z_re))/τ_eddy with
+    `--z-re`; per wavenumber τ(k) = ℓ/v_ℓ with ℓ = 2π/k, v_ℓ = (2kE)^½.
+    **These are the tool's definitions; C26's equations B1 and B2 were not
+    at hand (the paper is not reachable from klone) and must be compared
+    before a number is quoted against C26.**
+  - *Mean free path:* τ = σ₉₁₂ ∫n_HI dl (σ₉₁₂ = 6.30 × 10⁻¹⁸ cm², as
+    `igm_stats.py`) along skewers parallel to the three axes, both
+    directions, from every start cell in the first half of a skewer;
+    λ_e is where ⟨e^−τ⟩ = 1/e. It is measured only to half the cube: when
+    ⟨e^−τ⟩ stays above 1/e, λ_e is not given and the tool reports the
+    exponential extrapolation λ_fit and the optically thin 1/(σ₉₁₂⟨n_HI⟩).
+    A zoom region is far smaller than the mean free path of the ionized
+    IGM, so in practice this measures the region's opacity, not a λ_mfp to
+    compare with observations.
+
+What does not exist: spectra, T–Δ or clumping computed on the fly on the
+levels (`diag_dz` still refuses `amrex_state = 1`; the cube and the tool
+replace them at the zdata1 outputs only); the ionization-time field z_ion;
+the region selection from a base run; the resolution-ladder overlay, the
+Reynolds number estimate and the figures of the planned
+`zoom_turbulence.py`; a renderer for the zoom frames (`tools/movies` reads
+the whole-box frames only); B fields. The frames written inside RT steps
+were tested on nested refined boxes with one source, not in a zoom run
+with sources (WP4).
+
+Tests: `zoom_region_stats_selftest` (synthetic cubes: uniform gas gives
+C = 1 and the analytic mean free path; a k⁻⁵ᐟ³ Gaussian velocity field
+cut out of a periodic box gives the slope back; a single mode; coarse
+cells); `amrex_zoom_region` (the RT on two nested refined levels: the
+cube's plane against `levels_slice.bin`, the level map, the injection, the
+frames from the RT substeps, 1, 2 and 3 ranks); in `amrex_zoom_levels` the
+frames and the cube against `zoom_gas_slice.bin` and the run without them
+byte for byte; `amrex_zoom_region_ranks` (the zoom problem on 1, 2 and 3
+ranks, every file). Numbers and costs: `docs/STATUS.md`.
 
 ### 4.7 WP7: production, cost and the proposal
 

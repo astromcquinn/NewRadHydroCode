@@ -1968,6 +1968,19 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
       set_tests_properties(amrex_zoom_levels_restart PROPERTIES TIMEOUT 1800
                            LABELS "amrex;amrex_pm;amr;level_solve;zoom;restart" ENVIRONMENT OMP_NUM_THREADS=1
                            FIXTURES_REQUIRED zoom_levels_problem)
+      # zoom_movie and zoom_cube on the zoom problem (the frames and the cube
+      # derived from the gas state, a zdata1 output in the second step): 1, 2
+      # and 3 ranks byte-identical, every file
+      add_test(NAME amrex_zoom_region_ranks
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rank_check.py
+                       ${amrex_runs}/zoom_region_ranks "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                       ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro>
+                       ${amrex_runs}/zoom_levels/problem --quiet ${zoom_sets} --set run_steps=2
+                       --set "zdata1=85 75" --set movie_dz=12 --set movie_z0=100 --set zoom_movie=1
+                       --set zoom_movie_fields=rho,temp,xHI,gammaHI,vx,vy,vz --set zoom_cube=1)
+      set_tests_properties(amrex_zoom_region_ranks PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom;full" ENVIRONMENT OMP_NUM_THREADS=1
+                           RUN_SERIAL TRUE FIXTURES_REQUIRED zoom_levels_problem)
       # T2 of the zoom ladder (docs/zoom_turbulence.md section 5): 32^3 with
       # two zoom levels over the central eighth, multi-mass dark matter,
       # hydro and the sink, against the uniform 128^3 run (nightly, on klone)

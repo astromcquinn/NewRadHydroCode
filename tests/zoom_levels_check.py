@@ -287,7 +287,9 @@ def main():
     # frames and the cube of the refined region, here derived from the gas
     # state (no RT), against zoom_gas_slice.bin of the same step and plane;
     # and the same run without them, whose every file must be unchanged
-    dsets = sl + ["--set", "run_steps=2", "--set", "zdata1=99.9 75", "--set", "movie_dz=0.2", "--set", "movie_z0=100"]
+    # (the steps are about 10 in z here: a frame after each of the two steps,
+    # the zdata1 output and its cube in the second, no RT stage after it)
+    dsets = sl + ["--set", "run_steps=2", "--set", "zdata1=85 75", "--set", "movie_dz=12", "--set", "movie_z0=100"]
     od0, od1 = os.path.join(work, "zoom_diag_off"), os.path.join(work, "zoom_diag")
     run([a.exe, prob, od0] + ZOOM + dsets, od0 + ".log")
     zfields = ["rho", "temp", "xHI", "gammaHI", "vx", "vy", "vz"]
