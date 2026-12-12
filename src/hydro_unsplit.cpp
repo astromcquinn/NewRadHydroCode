@@ -43,9 +43,10 @@ bool set_hydro_scheme_param(Config& cfg, const std::string& key, const std::stri
     else if (val == "unsplit") cfg.hydro_scheme = HydroScheme::Unsplit;
     else bad("must be legacy or unsplit");
   } else if (key == "hydro_recon") {
-    if (val == "plm") cfg.hydro_ppm = false;
-    else if (val == "ppm") cfg.hydro_ppm = true;
-    else bad("must be plm or ppm");
+    if (val == "plm") cfg.hydro_ppm = cfg.hydro_ppm_ep = false;
+    else if (val == "ppm") cfg.hydro_ppm = true, cfg.hydro_ppm_ep = false;
+    else if (val == "ppm_ep") cfg.hydro_ppm = cfg.hydro_ppm_ep = true;
+    else bad("must be plm, ppm or ppm_ep");
   } else if (key == "unsplit_cfl") {
     cfg.unsplit_cfl = std::stod(val);
     if (!(cfg.unsplit_cfl > 0 && cfg.unsplit_cfl <= 1)) bad("must be in (0, 1]");
@@ -96,6 +97,7 @@ void copy_hydro_scheme(const Config& from, Config& to) {
   to.hydro_scheme = from.hydro_scheme;
   to.unsplit_cfl = from.unsplit_cfl;
   to.hydro_ppm = from.hydro_ppm;
+  to.hydro_ppm_ep = from.hydro_ppm_ep;
   to.dual_energy = from.dual_energy;
   to.dual_eta1 = from.dual_eta1;
   to.dual_eta2 = from.dual_eta2;
@@ -120,7 +122,7 @@ std::string hydro_scheme_summary(const Config& cfg) {
          ", dual_reset_rule = " + std::to_string(cfg.dual_reset_rule) +
          ", dual_eta2_local = " + (cfg.dual_eta2_local ? "1" : "0") +
          ", dual_p_old = " + (cfg.dual_p_old ? "1" : "0") +
-         (cfg.hydro_ppm ? ", hydro_recon = ppm" : "") +
+         (cfg.hydro_ppm ? (cfg.hydro_ppm_ep ? ", hydro_recon = ppm_ep" : ", hydro_recon = ppm") : "") +
          (cfg.floor_rho_reset ? ", floor_rho_reset = 1" : "") +
          (cfg.dual_e_self ? ", dual_e_self = 1" : "");
 }
@@ -132,6 +134,7 @@ struct Work {
   int n = 0, m = 0;
   int ng = NG;                 // ghost layers: NG (plm) or NG_PPM (hydro_recon = ppm)
   int nq = NQ;                 // predictor values per cell: NQ or NQP
+  bool ep = false;             // hydro_recon = ppm_ep
   std::vector<double> U, S;    // padded (m^3): conserved state, scalars
   std::vector<double> Es;      // padded (m^3): selected thermal energy density
   std::vector<double> Q;       // (n+2)^3: predictor states
@@ -271,12 +274,13 @@ SubstepCounts substep(Work& W, double dt, const rrh::DualEnergy& de, double rho_
   auto Ua = [&W](int i, int j, int k, int c) { return W.U[W.at(i, j, k) * NV + c]; };
   auto Ea = [&W](int i, int j, int k) { return W.Es[W.at(i, j, k)]; };
   const int nq = W.nq;
-  if (nq == rrh::NQP) {  // hydro_recon = ppm
+  const bool ep = W.ep;
+  if (nq == rrh::NQP) {  // hydro_recon = ppm, ppm_ep
 #pragma omp parallel for schedule(static) if (par_ok)
     for (int k = -1; k < n + 1; ++k)
       for (int j = -1; j < n + 1; ++j)
         for (int i = -1; i < n + 1; ++i)
-          rrh::ppm_predict_cell(Ua, Ea, i, j, k, dtdx, &W.Q[W.aq(i, j, k) * nq]);
+          rrh::ppm_predict_cell(Ua, Ea, i, j, k, dtdx, &W.Q[W.aq(i, j, k) * nq], ep);
   } else {
 #pragma omp parallel for schedule(static) if (par_ok)
     for (int k = -1; k < n + 1; ++k)
@@ -435,6 +439,7 @@ void hydro_step_unsplit(const Config& cfg, const Units& un, double dt, GasGrid& 
     return;
   }
   Work& W = work(n, cfg.hydro_ppm);
+  W.ep = cfg.hydro_ppm_ep;
   UnsplitCounters& C = hs.ucounters;
 
   // float -> double

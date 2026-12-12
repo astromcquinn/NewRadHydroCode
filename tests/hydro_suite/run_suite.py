@@ -53,6 +53,7 @@ class Ctx:
         # hydro_recon = ppm (docs/hydro_unsplit.md section 11): its own
         # limits where they differ (tolerances.py), results suffix _ppm
         self.ppm = any(x.replace(" ", "") == "hydro_recon=ppm" for x in args.set)
+        self.ppm_ep = any(x.replace(" ", "") == "hydro_recon=ppm_ep" for x in args.set)
         self.rundir = os.path.abspath(args.rundir)
         self.driver = args.driver or hc.driver_path()
         self.fails = []
@@ -240,6 +241,8 @@ def main():
         suffix += f"_amr{args.amr}"
     if any(x.replace(" ", "") == "hydro_recon=ppm" for x in args.set):
         suffix += "_ppm"
+    if any(x.replace(" ", "") == "hydro_recon=ppm_ep" for x in args.set):
+        suffix += "_ppm_ep"
     if args.rundir is None:
         args.rundir = os.path.join(hc.ROOT, "build", "hydro_suite_runs", args.tier + suffix)
     if args.results is None:

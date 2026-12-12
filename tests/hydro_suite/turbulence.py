@@ -12,7 +12,8 @@ usage: turbulence.py turb   [--N 64,128] [--schemes legacy,plm,ppm] [common]
           a run is analysed) --results DIR --driver PATH --reuse
 
 Schemes: legacy (the original split scheme), plm (hydro_scheme = unsplit,
-the default MC reconstruction), ppm (unsplit with hydro_recon = ppm).
+the default MC reconstruction), ppm (unsplit with hydro_recon = ppm),
+ppm_ep (hydro_recon = ppm_ep).
 Threads: OMP_NUM_THREADS of the environment (the results do not depend on it).
 
 Problems (generate.gen_turb, gen_shear): uniform gas with sound speed c0 = 2
@@ -59,7 +60,8 @@ import hs_common as hc  # noqa: E402
 import generate as gen  # noqa: E402
 
 SCHEME_SETS = {"legacy": [], "plm": ["hydro_scheme=unsplit"],
-               "ppm": ["hydro_scheme=unsplit", "hydro_recon=ppm"]}
+               "ppm": ["hydro_scheme=unsplit", "hydro_recon=ppm"],
+               "ppm_ep": ["hydro_scheme=unsplit", "hydro_recon=ppm_ep"]}
 TURB_TIMES = (0.5, 1.0, 1.5, 2.0, 2.1)   # in T; the last one only closes the eps window
 
 
@@ -260,7 +262,7 @@ def reference(runs):
     """the largest N of the least dissipative scheme present"""
     best = None
     for name, r in runs.items():
-        key = (r["N"], {"legacy": 0, "plm": 1, "ppm": 2}[r["scheme"]])
+        key = (r["N"], {"legacy": 0, "plm": 1, "ppm": 2, "ppm_ep": 3}[r["scheme"]])
         if best is None or key > best[0]:
             best = (key, name)
     return best[1] if best else None
@@ -306,7 +308,7 @@ def figures(args):
     import matplotlib.pyplot as plt
     runs = load_all(args.results, "turb_")
     shear = load_all(args.results, "shear_")
-    col = {"legacy": "C7", "plm": "C0", "ppm": "C3"}
+    col = {"legacy": "C7", "plm": "C0", "ppm": "C3", "ppm_ep": "C2"}
     ls = {64: ":", 128: "--", 256: "-"}
     fig, ax = plt.subplots(1, 3, figsize=(16, 4.8))
     for name, r in runs.items():

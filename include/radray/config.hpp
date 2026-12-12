@@ -263,6 +263,9 @@ struct Config {
   //                docs/hydro_unsplit.md section 11; serial unsplit step
   //                only, 3 ghost cells)
   bool hydro_ppm = false;
+  //                ppm_ep: ppm with the extremum-preserving limiter of
+  //                Colella & Sekora 2008 (hydro_ppm and hydro_ppm_ep both set)
+  bool hydro_ppm_ep = false;
   bool dual_energy = true;
   double dual_eta1 = 1e-3;
   double dual_eta2 = 0.1;

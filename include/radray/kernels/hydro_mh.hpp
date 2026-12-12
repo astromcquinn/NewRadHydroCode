@@ -324,6 +324,64 @@ RR_HD void ppm_limit(double a, double& aL, double& aR) {
   if (d * a6 > d * d) aL = 3 * a - 2 * aR;
   else if (-(d * d) > d * a6) aR = 3 * a - 2 * aL;
 }
+// --------------------------------------------------------------------------
+// hydro_recon = ppm_ep: the extremum-preserving limiter of Colella & Sekora
+// (2008, JCP 227, 7069; CS08) in the form of the unsplit PPM codes
+// (McCorquodale & Colella 2011 simplify the non-extremum branch the same
+// way). WRITTEN FROM MEMORY, every formula and the constant C: checked
+// only numerically (docs/hydro_unsplit.md section 11). Where the data have
+// a local extremum the CW84 limiter flattens the cell; this one keeps the
+// parabola if its curvature agrees in sign with the second differences of
+// the cell averages around it, scaled down to at most C times the smallest
+// of them, and flattens only if the signs disagree (an oscillation).
+constexpr double kPpmEpC = 1.25;  // CS08's C (from memory)
+// same sign of all, and the smallest magnitude with a and b, c scaled by C
+RR_HD double ppm_ep_d2lim(double d2, double dC, double dL, double dR, double cC) {
+  if (d2 > 0 && dC > 0 && dL > 0 && dR > 0)
+    return rrf::min(rrf::min(kPpmEpC * dL, kPpmEpC * dR), rrf::min(cC * dC, d2));
+  if (d2 < 0 && dC < 0 && dL < 0 && dR < 0)
+    return -rrf::min(rrf::min(-kPpmEpC * dL, -kPpmEpC * dR), rrf::min(-cC * dC, -d2));
+  return 0;
+}
+// Interface value between a0 and ap: the unlimited fourth-order value
+// 7/12 (a0 + ap) - 1/12 (am + app); if it is not between a0 and ap it is
+// replaced by (a0 + ap)/2 - D2lim/6 with D2lim from the face's own second
+// difference 3 (a0 - 2 a_f + ap) and those of the cell averages on either
+// side (the 1/6 follows from that definition: with D2lim = the face's own
+// the value is unchanged)
+RR_HD double ppm_edge_ep(double am, double a0, double ap, double app) {
+  double af = (7.0 / 12.0) * (a0 + ap) - (1.0 / 12.0) * (am + app);
+  if ((af - a0) * (ap - af) < 0) {
+    const double dF = 3 * ((a0 - 2 * af) + ap);
+    const double dL = (am - 2 * a0) + ap, dR = (a0 - 2 * ap) + app;
+    // the face's own second difference unscaled, the neighbours' times C
+    // (the fourth argument slot is unused here: pass dL again)
+    const double lim = ppm_ep_d2lim(dF, dL, dL, dR, kPpmEpC);
+    af = 0.5 * (a0 + ap) - lim / 6.0;
+  }
+  return af;
+}
+// The parabola of the cell a with neighbours am2..ap2. At an extremum (of
+// the parabola's edge values or of the cell averages): the edge values are
+// pulled towards a by D2lim/D2a, D2a = 6 (aL - 2 a + aR) the parabola's
+// second difference, D2lim from it and the three centred second
+// differences of the averages. Elsewhere: an edge value more than twice as
+// far from a as the other is pulled in to twice (CW84's overshoot rule).
+RR_HD void ppm_limit_ep(double am2, double am1, double a, double ap1, double ap2, double& aL, double& aR) {
+  if ((aR - a) * (a - aL) <= 0 || (ap1 - a) * (a - am1) <= 0) {
+    const double d2 = 6 * ((aL - 2 * a) + aR);
+    const double dC = (am1 - 2 * a) + ap1, dL = (am2 - 2 * am1) + a, dR = (a - 2 * ap1) + ap2;
+    const double lim = ppm_ep_d2lim(d2, dC, dL, dR, kPpmEpC);
+    const double r = d2 != 0 ? lim / d2 : 0.0;
+    aL = a + (aL - a) * r;
+    aR = a + (aR - a) * r;
+  } else {
+    const double dl = aL - a, dr = aR - a;
+    if (std::fabs(dr) >= 2 * std::fabs(dl)) aR = a - 2 * dl;
+    else if (std::fabs(dl) >= 2 * std::fabs(dr)) aL = a - 2 * dr;
+  }
+}
+
 // Average of the parabola (aL, aR, a6 = 6 (a - (aL + aR)/2)) over the part
 // of the cell that a wave of speed lam carries through the upper face
 // (ppm_ip, lam > 0) or the lower face (ppm_im, lam < 0) in dt, which is the
@@ -344,15 +402,22 @@ RR_HD double ppm_im(double aL, double aR, double a6, double lam, double dtdx) {
 // Per-cell PPM predictor: Q = (W_half(5), then for d = x, y, z the
 // half-step state on the lower face (5) and on the upper face (5)). Wn[d][0..3]
 // are the primitives of the cells at -2, -1, +1, +2 along d.
-RR_HD void ppm_trace(const double Wc[NV], const double Wn[3][4][NV], double dtdx, double Q[NQP]) {
+RR_HD void ppm_trace(const double Wc[NV], const double Wn[3][4][NV], double dtdx, double Q[NQP],
+                     bool ep = false) {
   const double rho = Wc[0], p = Wc[4];
   const double c = sound_speed(Wc);
   double aL[3][NV], aR[3][NV], AdW[3][NV];
   for (int d = 0; d < 3; ++d) {
     for (int m = 0; m < NV; ++m) {
-      aL[d][m] = ppm_edge(Wn[d][0][m], Wn[d][1][m], Wc[m], Wn[d][2][m]);
-      aR[d][m] = ppm_edge(Wn[d][1][m], Wc[m], Wn[d][2][m], Wn[d][3][m]);
-      ppm_limit(Wc[m], aL[d][m], aR[d][m]);
+      if (ep) {  // hydro_recon = ppm_ep
+        aL[d][m] = ppm_edge_ep(Wn[d][0][m], Wn[d][1][m], Wc[m], Wn[d][2][m]);
+        aR[d][m] = ppm_edge_ep(Wn[d][1][m], Wc[m], Wn[d][2][m], Wn[d][3][m]);
+        ppm_limit_ep(Wn[d][0][m], Wn[d][1][m], Wc[m], Wn[d][2][m], Wn[d][3][m], aL[d][m], aR[d][m]);
+      } else {
+        aL[d][m] = ppm_edge(Wn[d][0][m], Wn[d][1][m], Wc[m], Wn[d][2][m]);
+        aR[d][m] = ppm_edge(Wn[d][1][m], Wc[m], Wn[d][2][m], Wn[d][3][m]);
+        ppm_limit(Wc[m], aL[d][m], aR[d][m]);
+      }
     }
     // A_d(W) dW with the difference of the parabola across the cell (the
     // transverse terms of the face states and the cell-centred half step)
@@ -404,7 +469,8 @@ RR_HD void ppm_trace(const double Wc[NV], const double Wn[3][4][NV], double dtdx
   }
 }
 template <class UA, class EA>
-RR_HD void ppm_predict_cell(const UA& U, const EA& E, int i, int j, int k, double dtdx, double Q[NQP]) {
+RR_HD void ppm_predict_cell(const UA& U, const EA& E, int i, int j, int k, double dtdx, double Q[NQP],
+                            bool ep = false) {
   double Uc[NV], Wc[NV], Wn[3][4][NV];
   for (int m = 0; m < NV; ++m) Uc[m] = U(i, j, k, m);
   cons_to_prim(Uc, E(i, j, k), Wc);
@@ -417,7 +483,7 @@ RR_HD void ppm_predict_cell(const UA& U, const EA& E, int i, int j, int k, doubl
       cons_to_prim(Un, E(i + o * ei, j + o * ej, k + o * ek), Wn[e][s]);
     }
   }
-  ppm_trace(Wc, Wn, dtdx, Q);
+  ppm_trace(Wc, Wn, dtdx, Q, ep);
 }
 // HLLC flux through the face between cell L and cell R in direction d from
 // their PPM predictor states (the upper face state of L, the lower of R)
