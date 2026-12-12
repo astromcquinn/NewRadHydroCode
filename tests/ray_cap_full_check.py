@@ -24,9 +24,17 @@ r_max(4096) / 2^l = 2001 (level 1) or 1001 (level 2) base cells from its
 source, the case of the zoom runs. Measured 2026-12-10 (8 steps, 7000
 base cells): the original cap has deleted 1.5 % of the photons in flight
 by then, far fewer than that argument gives, and no ray above nside 8192
-is on any level at a step's end with ray_lside_max = 17. Not understood
-yet (docs/zoom_turbulence.md section 4.4), so --amr checks the identities
-and a loss of 0.5 % only and prints the census.
+is on any level at a step's end with ray_lside_max = 17. Explained
+2026-12-11 (docs/zoom_turbulence.md section 4.4, "The two-level cap
+puzzle"): a ray's r is its split radius, not its distance. The base
+level merges 7.7 million rays a step in this problem, each merge sets r
+to the merged rays' photon-weighted radius (merge_finish), and arriving
+rays are split on entry from that r, so the photon-weighted mean r stays
+at 600 (base), 1000 (level 1) and 1900 (level 2) level cells after 7000
+base cells of travel, and only 0.08 % (level 1) and 0.004 % (base) of the
+photons are beyond the original cap's r_max(4096) at a step's end. So
+--amr checks the identities, a loss between 0.5 % and 5 %, and that every
+level holds rays above the original cap (nside 8192) but none above 8192.
 
 Runs, all at once:
   cap13      ray_lside_max = 13 (the default, the original)
@@ -44,7 +52,8 @@ Checks (exit 1 on failure):
   * at the last step cap13's photons in flight are < 1 - min-loss of
     cap17's (the deleted photons);
   * cap17 has rays above nside 8192 (the backend's census in its report;
-    not required with --amr);
+    with --amr: every level at nside 8192 and none above, and cap13's
+    loss below 5 %);
   * every file of the cap17 runs is byte-identical across the rank and
     thread counts (checkpoints included);
   * the restarted run's files are byte-identical to the uninterrupted
@@ -205,10 +214,14 @@ def main():
               f"nside up to {c[4]}, {c[5]} rays above nside 8192")
     deep = sum(int(c[5]) for c in census)
     top = max([int(c[4]) for c in census] or [0])
-    # --amr: none were found at the step ends in the 2026-12-10 runs (see the
-    # docstring): reported, not required
-    check((deep > 0 and top > 8192) or amr,
-          f"{deep} rays above nside 8192 at the end (the deepest nside at a step's end {top})")
+    # --amr: none at the step ends, the levels' r being reset by the base
+    # level's merges (see the docstring)
+    if amr:
+        check(f13 > 0.95 * f17, f"cap 13 deleted less than 5 % of the photons ({1 - f13 / f17:.3f}): r is not the distance")
+        check(len(census) == 3 and all(int(c[4]) == 8192 and int(c[5]) == 0 for c in census),
+              "every level reaches nside 8192 (beyond the original cap) and none goes above it")
+    else:
+        check(deep > 0 and top > 8192, f"{deep} rays above nside 8192 at the end (the deepest nside at a step's end {top})")
     files = files_of(o17)
     check(any(f.startswith("restart/") for f in files), "the checkpoints are among the compared files")
     for other in same[1:]:

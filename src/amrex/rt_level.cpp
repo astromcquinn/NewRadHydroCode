@@ -225,6 +225,20 @@ struct Level : LevelBase {
   // crosses rt_cells_per_substep 2^l of its cells: one base cell of light
   // per substep) and its units (len_rt, vol_rt, len_gas, vol_gas scaled)
   int lev = 0, cells = 1;
+  // rt_level_cells_max > 0: this level's substeps per coarse substep (1:
+  // none of its own; its substep then lasts dtsec_rt / nsub)
+  int nsub = 1;
+  // RADRAY_RT_BUDGET (a diagnostic; no effect on the results): this level's
+  // photon budget since the last post, base units, fixed point. 0 the rays
+  // cast (cast_1 deposits them), 1 the rays' photons after cast_3 (the
+  // survivors), 2 the deposits the physics of the leaf cells saw, 3 what it
+  // absorbed (deposit - transmitted), 4 what the rays see absorbed there
+  // (deposit (1 - fgam)), 5 the thick sources' direct deposits, 6 the rays
+  // in flight at the post before the redshifting, 7 after it
+  static constexpr int kNbud = 8;
+  i128 bud[kNbud] = {};
+  i128 bud_fx(double x) const { return to_fx128(x / std::ldexp(1.0, 3 * lev), kBitsNgam); }
+  const bool budget_on = std::getenv("RADRAY_RT_BUDGET") != nullptr;
   Units ul;
   bool ul_set = false;
   // In a Hierarchy: the statistics are left to it (no reduce/publish per
@@ -311,11 +325,24 @@ struct Level : LevelBase {
     lev = lev_;
     N = cfg.Nrt << lev;
     cells = cfg.rt_cells_per_substep << lev;
+    // rt_level_cells_max = K > 0 (docs/zoom_turbulence.md section 4.4): a
+    // level whose rays would move more than K of its cells per coarse
+    // substep moves K per substep of its own and takes cells / K of them
+    // per coarse substep (the Hierarchy sub-cycles it)
+    nsub = 1;
+    if (cfg.rt_level_cells_max > 0) {
+      const int K = std::max(cfg.rt_level_cells_max, cfg.rt_cells_per_substep);
+      if (cells > K) {
+        nsub = cells / K;
+        cells = K;
+      }
+    }
     // the kernels' segment arrays hold a path of kMaxCellsPerSubstep cells
     if (cells > rrk::kMaxCellsPerSubstep)
       throw std::runtime_error("rt_backend = amrex: level " + std::to_string(lev) + " would move its rays " +
                                std::to_string(cells) + " cells per substep (rt_cells_per_substep 2^level); at most " +
-                               std::to_string(rrk::kMaxCellsPerSubstep) + " are implemented");
+                               std::to_string(rrk::kMaxCellsPerSubstep) +
+                               " are implemented (rt_level_cells_max = 16 or less sub-cycles the deep levels)");
     // The reach of one substep is k+1 cells for k cells per substep (a
     // split moves a ray by up to one cell, then it is cast k cells; a ray
     // moves k cells, plus one at a cell face): the ghost layers and the
@@ -601,6 +628,7 @@ struct Level : LevelBase {
     P.cells = cells;
     P.nseg = rrk::nseg_for(s.cfg.legacy_rt, cells);
     P.vol_rt = units_of(s).vol_rt;
+    if (nsub > 1) P.dtsec_rt = P.dtsec_rt / nsub;  // a sub-cycled level's own substep (exact: a power of 2)
     return P;
   }
 
@@ -1079,6 +1107,8 @@ struct Level : LevelBase {
       S.idx.resize(np);
       S.key.resize(np);
       const Long* ost = S.ostart.data();
+      Long thick_acc = 0;
+      Long* const thick_p = budget_on ? &thick_acc : nullptr;
       RayP* out = S.out.data();
       int* ocell = S.ocell.data();
       int* idx = S.idx.data();
@@ -1094,6 +1124,8 @@ struct Level : LevelBase {
           // optically thick source cell: the photons go straight into the cell
           double v[rrk::kNdep];
           rrk::source_thick_deposit(Luv, P, v);
+          if (thick_p)
+            for (int m = 0; m < 5; ++m) ax::HostDevice::Atomic::Add(thick_p, Long(rrk::to_fx(v[m], rrk::dep_scale(m))));
           for (int m = 0; m < rrk::kNdep; ++m)
             ax::HostDevice::Atomic::Add(&acc(i, j, k, m), Long(rrk::to_fx(v[m], rrk::dep_scale(m))));
         }
@@ -1114,6 +1146,7 @@ struct Level : LevelBase {
         if (w != nc) ax::HostDevice::Atomic::Add(err_p, 1);
         for (Long r = n0; r < n0 + nc; ++r) ocell[r] = q;
       });
+      if (budget_on) bud[5] += bud_fx(rrk::from_fx(thick_acc, rrk::kScaleNgam));
     }
     check_err("step1");
     // plane_parallel = 1: the photons emitted this substep (every rank the same)
@@ -1314,7 +1347,7 @@ struct Level : LevelBase {
       rrk::PhysCtx X;
       X.u = units_of(s);
       X.rates = rates_view(s);
-      X.dtsec_rt = s.clk.dtsec_rt;
+      X.dtsec_rt = nsub > 1 ? s.clk.dtsec_rt / nsub : s.clk.dtsec_rt;  // (rt_level_cells_max: its own substep)
       X.cells = cells;  // the crossing speed of this level's path
       X.photon_conserve = s.cfg.photon_conserve;
       X.cool_suppress = s.cfg.cool_suppress_overdensity;
@@ -1327,8 +1360,9 @@ struct Level : LevelBase {
       const double Ncell = s.cfg.ncellr * static_cast<double>(1 << (3 * lev));
       const double nrtcr = s.cfg.nrtcr * static_cast<double>(1 << (3 * lev));
       const Units u = units_of(s);
-      const double dtsec_rt = s.clk.dtsec_rt;
+      const double dtsec_rt = X.dtsec_rt;
       const bool plane_on = s.plane.on;
+      const bool bud_on = budget_on;
       for (ax::MFIter mfi(C); mfi.isValid(); ++mfi) {
         BoxScratch& S = scratch[mfi.LocalIndex()];
         const Box_t bx = mfi.validbox();
@@ -1358,8 +1392,17 @@ struct Level : LevelBase {
           bool processed = false;
           double ngam_tot = 0;
           const double dep = static_cast<double>(rrf::sum4<5>(d.ngam));  // plane_parallel: the deposit
+          float dep5[5];
+          for (int m = 0; m < 5; ++m) dep5[m] = d.ngam[m];
           cp_.err = rrk::physics_cell(d, X, &cp_.st, he, &processed, &ngam_tot);
           cp_.plane_abs = processed ? dep - static_cast<double>(rrf::sum4<5>(d.ngam)) : 0;
+          if (bud_on) {
+            cp_.bud[0] = dep;
+            cp_.bud[1] = cp_.plane_abs;
+            double a = 0;
+            for (int m = 0; m < 5; ++m) a += static_cast<double>(dep5[m]) * static_cast<double>(1.0f - d.fgam[m]);
+            cp_.bud[2] = a;
+          }
           if (processed) {
             cp_.flags |= 1;
             if (ngam_tot > u.ngam_min) cp_.flags |= 2;
@@ -1375,6 +1418,8 @@ struct Level : LevelBase {
         for (int q = 0; q < ncb; ++q) {
           const CellPhys& cp_ = ph[q];
           if (cp_.err) throw std::runtime_error("radiative_physics: temperature index out of table");
+          if (bud_on)
+            for (int b = 0; b < 3; ++b) bud[2 + b] += bud_fx(cp_.bud[b]);
           if (!(cp_.flags & 1)) continue;
           if (cp_.flags & 2) ngfill += 1;
           if (cp_.flags & 4) {
@@ -1520,6 +1565,8 @@ struct Level : LevelBase {
       S.wpos.resize(S.nout + 1);
       int* keep = S.keep.data();
       const Long nout = S.nout;
+      if (budget_on)
+        for (Long r = 0; r < nout; ++r) bud[0] += bud_fx(rrk::sum_ngam(out[r]));
       ax::ParallelForOMP(nout + 1, [=] AMREX_GPU_DEVICE(Long r) {
         if (r == nout) {
           keep[r] = 0;
@@ -1559,6 +1606,9 @@ struct Level : LevelBase {
           }
         stats_sub[kSPlaneEsc] += esc;
       }
+      if (budget_on)
+        for (Long r = 0; r < nout; ++r)
+          if (keep[r]) bud[1] += bud_fx(rrk::sum_ngam(out[r]));
       nout_loc += nout;
     }
     check_err("cast_3");
@@ -1710,6 +1760,8 @@ struct Level : LevelBase {
       auto& pt = pc->DefineAndReturnParticleTile(0, mfi.index(), mfi.LocalTileIndex());
       const int np = static_cast<int>(pt.numParticles());
       const PTD p = pt.getParticleTileData();
+      if (budget_on)
+        for (int n = 0; n < np; ++n) bud[6] += bud_fx(rrk::sum_ngam(Enc::load(p, n, ectx)));
       // plane_parallel = 1: the face rays keep their spectrum (ray_redshifting)
       if (!s.plane.on)
         ax::ParallelForOMP(np, [=] AMREX_GPU_DEVICE(int n) {
@@ -1721,6 +1773,7 @@ struct Level : LevelBase {
         const RayP r = Enc::load(p, n, ectx);
         // each group in fixed point (as spike/serial rt_serial: exact sum)
         for (int m = 0; m < 5; ++m) tot += to_fx128(static_cast<double>(r.ngam[m]), kBitsNgam);
+        if (budget_on) bud[7] += bud_fx(rrk::sum_ngam(r));
         if (r.nside() > rayp::nside_max) ++ndeep;
         if (r.nside() > nsmax) nsmax = r.nside();
       }
@@ -1732,6 +1785,19 @@ struct Level : LevelBase {
     }
     allreduce_i128(&tot, 1);
     ax::ParallelDescriptor::ReduceLongSum(nr);
+    if (budget_on && !in_hierarchy) {  // one level: its budget is the total (the hierarchy prints its own)
+      allreduce_i128(bud, kNbud);
+      if (ax::ParallelDescriptor::IOProcessor()) {
+        double v[kNbud];
+        for (int q = 0; q < kNbud; ++q) v[q] = from_fx128(bud[q], kBitsNgam);
+        std::printf("RTBUDGET step %d all cast %.9e kept %.9e loss %.9e dep %.9e abs %.9e absray %.9e thick %.9e "
+                    "pre %.9e post %.9e | loss - absray %.6e, cast + thick - dep %.6e\n",
+                    s.clk.istep, v[0], v[1], v[0] - v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[0] - v[1] - v[4],
+                    v[0] + v[5] - v[2]);
+        std::fflush(stdout);
+      }
+      for (int q = 0; q < kNbud; ++q) bud[q] = 0;
+    }
     s.ngam_total_backend = from_fx128(tot, kBitsNgam);
     if (plane_sweep) s.ngam_total_backend = from_fx128(plane_inflight_fx, kBitsNgam);  // the packets in flight
     s.rays.Nray = nr;
@@ -2285,6 +2351,7 @@ struct Hierarchy : LevelBase {
     finest = nf;
     for (int l = 0; l <= finest; ++l)
       levels[static_cast<std::size_t>(l)]->set_covered(l < finest ? &levels[static_cast<std::size_t>(l) + 1]->ba : nullptr);
+    if (cfg.rt_level_cells_max > 0) check_nesting();
     migrate(keep_dr);
   }
 
@@ -2432,6 +2499,355 @@ struct Hierarchy : LevelBase {
         levels[static_cast<std::size_t>(l) + 1]->add_rays(down);
       }
     }
+  }
+
+  // ---- rt_level_cells_max > 0: transport sub-cycling of the deep levels ----
+  // (docs/zoom_turbulence.md section 4.4, "Deep levels"). The levels form
+  // groups of equal Level::nsub (substeps per coarse substep): the levels
+  // up to the one whose rays move K = rt_level_cells_max cells per coarse
+  // substep are group 0 and step together exactly as the plain substep
+  // (substep below) does; every deeper level is a group of its own with
+  // twice its parent's substeps. A group's substep: its levels' tau and
+  // casts, the deposits across its levels (exchange_deposits); then the
+  // next group's two substeps (recursively), during which that group
+  // receives an exact half of the parent's deposits under it in each and
+  // sends its deposits beyond its grids to the parent, summed over both;
+  // then the physics of this group (its parent's deposits complete), the
+  // parent's covered cells taking the children's fgam averaged over the
+  // finer group's substeps (a coarse ray loses what the children absorbed
+  // of its deposit), the advance and the migration. Rays that leave a
+  // group's top level wait (park) until the parent group's substep ends
+  // (at most one parent substep late); rays enter a finer group at the
+  // end of the parent's substep, when both are synchronised. With every
+  // level in group 0 (K >= rt_cells_per_substep 2^finest) this is the plain
+  // substep, step for step.
+  std::vector<std::vector<RayP>> park;  // per level l: rays that left group top l (level l-1 units)
+  std::vector<std::unique_ptr<LFab>> xup;          // per group top l: its ghost deposits, per parent cell
+  std::vector<std::unique_ptr<ax::MultiFab>> xfg;  // per group top l: the sum of its fgam per parent cell
+  struct Acc {
+    Long sv[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0}, cmax[3] = {0, 0, 0};
+    i128 stats[kSNstat] = {};
+  };
+  std::vector<Acc> acc;
+
+  // rt_level_cells_max > 0: a level's ghost region (its rays' reach, cells
+  // + 1 of its cells) must lie on the parent's grids, or the ghosts there
+  // get no optical depth and the deposits there are lost: the nesting
+  // margin must be at least (cells + 2) / 2 parent cells. Warns (I/O rank)
+  // with the parent cells missing, once per change of the hierarchy.
+  std::vector<Long> nest_warned;
+  void check_nesting() {
+    nest_warned.resize(static_cast<std::size_t>(finest) + 1, -1);
+    for (int l = 2; l <= finest; ++l) {
+      const L& F = *levels[static_cast<std::size_t>(l)];
+      const L& P = *levels[static_cast<std::size_t>(l) - 1];
+      ax::BoxArray g = F.ba;
+      g.grow(F.ng);
+      g.coarsen(2);
+      Long miss = 0;
+      for (int b = 0; b < static_cast<int>(g.size()); ++b) {
+        const ax::Box bx = g[b] & P.domain;
+        if (bx.ok())
+          for (const ax::Box& c : P.ba.complementIn(bx)) miss += c.numPts();
+      }
+      // (overlapping grown boxes count twice: an upper bound)
+      if (miss > 0 && miss != nest_warned[static_cast<std::size_t>(l)] && ax::ParallelDescriptor::IOProcessor())
+        std::fprintf(stderr,
+                     " rt_level_cells_max: level %d's ghost region (%d cells: rays moving %d cells per substep) reaches "
+                     "up to %lld cells of level %d outside its grids; the nesting margin should be at least %d cells "
+                     "of level %d (photons deposited there are lost)\n",
+                     l, F.ng, F.cells, static_cast<long long>(miss), l - 1, (F.ng + 1) / 2, l - 1);
+      nest_warned[static_cast<std::size_t>(l)] = miss;
+    }
+  }
+  int group_hi(int lo) const {
+    int hi = lo;
+    while (hi < finest && levels[static_cast<std::size_t>(hi) + 1]->nsub == levels[static_cast<std::size_t>(lo)]->nsub) ++hi;
+    return hi;
+  }
+  // place_rays restricted to the levels lo.. of a group: rays outside level
+  // lo (lo > 0) are parked for the parent group (in level lo-1's units).
+  // With lo = 0, place_rays. Collective.
+  void place_rays_group(int l, std::vector<RayP> rays, int lo) {
+    for (int k = l;; --k) {
+      std::vector<RayP> up;
+      if (k > 0) {
+        const L& Lk = *levels[static_cast<std::size_t>(k)];
+        const int Nk = Lk.N;
+        std::vector<RayP> keep;
+        keep.reserve(rays.size());
+        for (const RayP& r : rays) {
+          const ax::IntVect iv(rrk::cell_of(r.x[0], Nk), rrk::cell_of(r.x[1], Nk), rrk::cell_of(r.x[2], Nk));
+          if (Lk.ba.contains(iv))
+            keep.push_back(r);
+          else
+            up.push_back(L::rescaled(r, 0.5));
+        }
+        rays.swap(keep);
+      }
+      levels[static_cast<std::size_t>(k)]->add_rays(rays);
+      if (k == 0) break;
+      Long nup = static_cast<Long>(up.size());
+      ax::ParallelDescriptor::ReduceLongSum(nup);
+      if (nup == 0) break;
+      if (k == lo) {
+        auto& pk = park[static_cast<std::size_t>(lo)];
+        pk.insert(pk.end(), up.begin(), up.end());
+        break;
+      }
+      rays.swap(up);
+    }
+  }
+  // Group top l's ghost deposits outside its grids, summed per parent cell
+  // (int64, exact) into xup[l] (exchange_deposits' first part)
+  void up_collect(int l) {
+    L& F = *levels[static_cast<std::size_t>(l)];
+    constexpr int ND = rrk::kNdep;
+    LFab& up = *xup[static_cast<std::size_t>(l)];
+    for (ax::MFIter mfi(up); mfi.isValid(); ++mfi) {
+      auto u = up.array(mfi);
+      auto a = F.A.const_array(mfi);
+      auto inp = F.in_patch->const_array(mfi);
+      const ax::Box gbx = ax::grow(F.ba[mfi.index()], F.ng);
+      ax::ParallelForOMP(mfi.validbox(), ND, [=] AMREX_GPU_DEVICE(int i, int j, int k, int m) {
+        Long sum = 0;
+        for (int kk = 0; kk < 2; ++kk)
+          for (int jj = 0; jj < 2; ++jj)
+            for (int ii = 0; ii < 2; ++ii) {
+              const int fi = 2 * i + ii, fj = 2 * j + jj, fk = 2 * k + kk;
+              if (!gbx.contains(ax::IntVect(fi, fj, fk)) || inp(fi, fj, fk)) continue;
+              sum += a(fi, fj, fk, m);
+            }
+        u(i, j, k, m) += sum;
+      });
+    }
+  }
+  // xup[l] into the parent's deposits, weighted as exchange_deposits does
+  // (the parent's fgam of its previous substep, amrex_ghost_rule)
+  void up_apply(int l) {
+    L& F = *levels[static_cast<std::size_t>(l)];
+    L& P = *levels[static_cast<std::size_t>(l) - 1];
+    constexpr int ND = rrk::kNdep;
+    LFab tot(P.ba, P.dm, ND, 0);
+    tot.setVal(0);
+    tot.ParallelCopy(*xup[static_cast<std::size_t>(l)], 0, 0, ND, 0, 0, P.period, ax::FabArrayBase::ADD);
+    (void)F;
+    const int rule = cfg.amrex_ghost_rule;
+    for (ax::MFIter mfi(P.A); mfi.isValid(); ++mfi) {
+      auto pa = P.A.array(mfi);
+      auto t = tot.const_array(mfi);
+      auto tf = P.TF.const_array(mfi);
+      ax::ParallelForOMP(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) {
+        if (rule == 3) {
+          double w[5], wn = 0, n = 0;
+          for (int g = 0; g < 5; ++g) {
+            const double f = std::min(1.0, std::max(0.0, static_cast<double>(tf(i, j, k, 5 + g))));
+            w[g] = 1.0 / (1.0 + std::sqrt(f));
+            wn += w[g] * static_cast<double>(t(i, j, k, g));
+            n += static_cast<double>(t(i, j, k, g));
+          }
+          const double wdx = n > 0 ? wn / n : 0.5;
+          for (int m = 0; m < ND; ++m) {
+            const double wm = m < 5 ? w[m] : (m < 10 ? w[m - 5] : wdx);
+            pa(i, j, k, m) += static_cast<Long>(std::llround(static_cast<double>(t(i, j, k, m)) * wm / 8));
+          }
+        } else {
+          const Long d = rule == 2 ? 16 : 8;
+          for (int m = 0; m < ND; ++m) {
+            const Long v = t(i, j, k, m);
+            pa(i, j, k, m) += (v + (v >= 0 ? d / 2 : -(d / 2))) / d;
+          }
+        }
+      });
+    }
+  }
+  // Group top l's share j of r of the parent's deposits under it: the
+  // parent's value v of every covered cell split exactly (floor((j+1) v / r)
+  // - floor(j v / r): the r shares sum to v)
+  void down_share(int l, int j, int r) {
+    L& F = *levels[static_cast<std::size_t>(l)];
+    L& P = *levels[static_cast<std::size_t>(l) - 1];
+    constexpr int ND = rrk::kNdep;
+    const ax::BoxArray cba = ax::coarsen(F.ba, 2);
+    LFab down(cba, F.dm, ND, 0);
+    down.ParallelCopy(P.A, 0, 0, ND, 0, 0, P.period);
+    for (ax::MFIter mfi(F.A); mfi.isValid(); ++mfi) {
+      auto a = F.A.array(mfi);
+      auto d = down.const_array(mfi);
+      ax::ParallelForOMP(mfi.validbox(), ND, [=] AMREX_GPU_DEVICE(int i, int j2, int k, int m) {
+        const __int128 v = d(i >> 1, j2 >> 1, k >> 1, m);
+        auto fdiv = [](__int128 x, int q) -> __int128 { return x >= 0 ? x / q : -((-x + q - 1) / q); };
+        a(i, j2, k, m) += static_cast<Long>(fdiv(v * (j + 1), r) - fdiv(v * j, r));
+      });
+    }
+  }
+  // Group top l's fgam of this substep, summed over the 8 children of each
+  // parent cell, added into xfg[l]
+  void fg_collect(int l) {
+    L& F = *levels[static_cast<std::size_t>(l)];
+    ax::MultiFab& fg = *xfg[static_cast<std::size_t>(l)];
+    for (ax::MFIter mfi(fg); mfi.isValid(); ++mfi) {
+      auto f = F.TF.const_array(mfi);
+      auto a = fg.array(mfi);
+      ax::ParallelForOMP(mfi.validbox(), 5, [=] AMREX_GPU_DEVICE(int i, int j, int k, int m) {
+        double sum = 0;
+        for (int kk = 0; kk < 2; ++kk)
+          for (int jj = 0; jj < 2; ++jj)
+            for (int ii = 0; ii < 2; ++ii) sum += f(2 * i + ii, 2 * j + jj, 2 * k + kk, 5 + m);
+        a(i, j, k, m) += sum;
+      });
+    }
+  }
+  // The parent's covered cells take the children's fgam averaged over the
+  // 8 children and the r substeps (each substep received an equal share of
+  // the parent's deposit, so the parent's ray loses what they absorbed)
+  void fg_apply(int l, int r) {
+    L& P = *levels[static_cast<std::size_t>(l) - 1];
+    const ax::MultiFab& fg = *xfg[static_cast<std::size_t>(l)];
+    FFab Fc(fg.boxArray(), fg.DistributionMap(), 5, 0);
+    const double inv = 1.0 / (8.0 * r);
+    for (ax::MFIter mfi(Fc); mfi.isValid(); ++mfi) {
+      auto a = Fc.array(mfi);
+      auto f = fg.const_array(mfi);
+      ax::ParallelForOMP(mfi.validbox(), 5, [=] AMREX_GPU_DEVICE(int i, int j, int k, int m) {
+        a(i, j, k, m) = static_cast<float>(f(i, j, k, m) * inv);
+      });
+    }
+    FFab Pf(P.ba, P.dm, 5, 0);
+    Pf.setVal(0.0f);
+    Pf.ParallelCopy(Fc, 0, 0, 5, 0, 0, P.period);
+    for (ax::MFIter mfi(P.TF); mfi.isValid(); ++mfi) {
+      auto tf = P.TF.array(mfi);
+      auto f = Pf.const_array(mfi);
+      auto cov = P.covered->const_array(mfi);
+      ax::ParallelForOMP(mfi.validbox(), 5, [=] AMREX_GPU_DEVICE(int i, int j, int k, int m) {
+        if (cov(i, j, k)) tf(i, j, k, 5 + m) = f(i, j, k, m);
+      });
+    }
+    P.TF.FillBoundary(5, 5, P.period);
+  }
+  // The end of a group's substep: rays parked by the finer group go onto
+  // this group, rays leaving its levels up (those leaving its top parked
+  // for the parent group), rays under a finer level down (into the finer
+  // group too: it is synchronised now). With lo = 0 and no finer group,
+  // migrate(). Collective.
+  void migrate_group(int lo, int hi, bool finer) {
+    if (finer) {
+      std::vector<RayP> v;
+      v.swap(park[static_cast<std::size_t>(hi) + 1]);
+      place_rays_group(hi, std::move(v), lo);
+    }
+    for (int l = hi; l > lo; --l) {
+      std::vector<RayP> up;
+      up.swap(levels[static_cast<std::size_t>(l)]->leaving);
+      place_rays_group(l - 1, std::move(up), lo);
+    }
+    if (lo > 0) {
+      auto& lv = levels[static_cast<std::size_t>(lo)]->leaving;
+      auto& pk = park[static_cast<std::size_t>(lo)];
+      pk.insert(pk.end(), lv.begin(), lv.end());
+      lv.clear();
+    }
+    const int top = finer ? hi : hi - 1;
+    for (int l = lo; l <= top; ++l) {
+      std::vector<RayP> down;
+      levels[static_cast<std::size_t>(l)]->collect_down(down);
+      levels[static_cast<std::size_t>(l)]->pc->Redistribute();
+      if (cfg.amrex_split_on_entry) {
+        split_on_entry(*levels[static_cast<std::size_t>(l) + 1], down);
+        place_rays_group(l + 1, std::move(down), lo);
+      } else {
+        levels[static_cast<std::size_t>(l) + 1]->add_rays(down);
+      }
+    }
+  }
+  // One substep of the group whose top level is lo (share j of r of its
+  // parent's substep), the finer groups inside it
+  void run_group(Simulation& s, int lo, int j, int r) {
+    const int hi = group_hi(lo);
+    const bool finer = hi < finest;
+    for (int l = lo; l <= hi; ++l) levels[static_cast<std::size_t>(l)]->substep_tau(s);
+    for (int l = std::max(lo, 1); l <= hi; ++l) fill_ghost_tf(l, 0, 5);  // (the parent's tau is current)
+    for (int l = lo; l <= hi; ++l) levels[static_cast<std::size_t>(l)]->substep_cast(s);
+    if (lo > 0) {
+      up_collect(lo);
+      down_share(lo, j, r);
+    }
+    for (int l = hi; l > lo; --l) exchange_deposits(l);
+    int rf = 1;
+    if (finer) {
+      const int f = hi + 1;
+      L& F = *levels[static_cast<std::size_t>(f)];
+      rf = F.nsub / levels[static_cast<std::size_t>(hi)]->nsub;
+      ax::BoxArray gba = F.ba;
+      gba.grow(F.ng);
+      gba.coarsen(2);
+      xup[static_cast<std::size_t>(f)] = std::make_unique<LFab>(gba, F.dm, rrk::kNdep, 0);
+      xup[static_cast<std::size_t>(f)]->setVal(0);
+      xfg[static_cast<std::size_t>(f)] = std::make_unique<ax::MultiFab>(ax::coarsen(F.ba, 2), F.dm, 5, 0);
+      xfg[static_cast<std::size_t>(f)]->setVal(0.0);
+      for (int jj = 0; jj < rf; ++jj) run_group(s, f, jj, rf);
+      up_apply(f);
+    }
+    for (int l = lo; l <= hi; ++l) {
+      L& Ll = *levels[static_cast<std::size_t>(l)];
+      if (finer) Ll.tp4 = now();  // (the timers: the finer groups' substeps are not this level's physics)
+      Ll.substep_phys(s);
+    }
+    if (lo > 0) fg_collect(lo);
+    if (finer) fg_apply(hi + 1, rf);
+    for (int l = hi; l > lo; --l) fill_covered_fgam(l);
+    for (int l = std::max(lo, 1); l <= hi; ++l) fill_ghost_tf(l, 5, 5);  // (lo > 0: the parent's previous fgam)
+    for (int l = lo; l <= hi; ++l) {
+      L& Ll = *levels[static_cast<std::size_t>(l)];
+      Ll.substep_advance(s);
+      Acc& a = acc[static_cast<std::size_t>(l)];
+      for (int q = 0; q < 9; ++q) a.sv[q] = q == 5 ? Ll.sv_loc[q] : a.sv[q] + Ll.sv_loc[q];
+      for (int q = 0; q < 3; ++q) a.cmax[q] = std::max(a.cmax[q], Ll.cmax_loc[q]);
+      for (int q = 0; q < kSNstat; ++q) a.stats[q] += Ll.stats_loc[q];
+    }
+    migrate_group(lo, hi, finer);
+    if (finer) {
+      xup[static_cast<std::size_t>(hi) + 1].reset();
+      xfg[static_cast<std::size_t>(hi) + 1].reset();
+    }
+  }
+  void substep_sub(Simulation& s) {
+    const std::size_t nl = static_cast<std::size_t>(finest) + 1;
+    park.assign(nl, {});
+    xup.clear();
+    xup.resize(nl);
+    xfg.clear();
+    xfg.resize(nl);
+    acc.assign(nl, Acc{});
+    run_group(s, 0, 0, 1);
+    for (std::size_t l = 1; l < nl; ++l)
+      if (!park[l].empty()) throw std::runtime_error("rt_level_cells_max: parked rays left after the coarse substep");
+    // the levels' statistics: counts summed over a level's substeps, the
+    // live rays of its last, the instantaneous rates and cell counts
+    // averaged over its substeps
+    Long sv[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0}, cmax[3] = {0, 0, 0};
+    i128 stats[kSNstat] = {};
+    // (the averages: summed over the ranks first, then divided, on the I/O
+    // rank only, so they do not depend on the rank count)
+    const bool io = ax::ParallelDescriptor::IOProcessor();
+    for (std::size_t l = 0; l < nl; ++l) {
+      Acc a = acc[l];
+      const int n = levels[l]->nsub;
+      if (n > 1) {
+        Long v[2] = {a.sv[6], a.sv[7]};
+        ax::ParallelDescriptor::ReduceLongSum(v, 2);
+        a.sv[6] = io ? v[0] / n : 0;
+        a.sv[7] = io ? v[1] / n : 0;
+        allreduce_i128(a.stats + kSGamma, kSDtau - kSGamma);
+        for (int q = kSGamma; q < kSDtau; ++q) a.stats[q] = io ? a.stats[q] / n : 0;
+      }
+      for (int q = 0; q < 9; ++q) sv[q] += a.sv[q];
+      for (int q = 0; q < 3; ++q) cmax[q] = std::max(cmax[q], a.cmax[q]);
+      for (int q = 0; q < kSNstat; ++q) stats[q] += a.stats[q];
+    }
+    L::publish_stats(s, sv, cmax, stats);
+    debug_sums("substep_sub");
   }
 
   // The ghost cells of a refined level that lie outside its grids take the
@@ -2815,6 +3231,10 @@ struct Hierarchy : LevelBase {
     }
   }
   void substep(Simulation& s) override {
+    if (cfg.rt_level_cells_max > 0) {  // the deep levels' sub-cycling (below)
+      substep_sub(s);
+      return;
+    }
     debug_sums("start");
     for (auto& l : levels) l->check_cells("before tau");
     for (auto& l : levels) l->substep_tau(s);
@@ -2844,6 +3264,37 @@ struct Hierarchy : LevelBase {
     }
     L::publish_stats(s, sv, cmax, stats);
   }
+  // RADRAY_RT_BUDGET: each level's photon budget since the last post (base
+  // units; L::bud) on stdout, one line per level and a total
+  void print_budget(Simulation& s) {
+    i128 tot[L::kNbud] = {};
+    for (int l = 0; l <= finest; ++l) {
+      L& Ll = *levels[static_cast<std::size_t>(l)];
+      i128 b[L::kNbud];
+      for (int q = 0; q < L::kNbud; ++q) b[q] = Ll.bud[q];
+      allreduce_i128(b, L::kNbud);
+      for (int q = 0; q < L::kNbud; ++q) {
+        tot[q] += b[q];
+        Ll.bud[q] = 0;
+      }
+      if (ax::ParallelDescriptor::IOProcessor()) {
+        double v[L::kNbud];
+        for (int q = 0; q < L::kNbud; ++q) v[q] = from_fx128(b[q], kBitsNgam);
+        std::printf("RTBUDGET step %d lev %d cast %.9e kept %.9e loss %.9e dep %.9e abs %.9e absray %.9e thick %.9e "
+                    "pre %.9e post %.9e\n",
+                    s.clk.istep, l, v[0], v[1], v[0] - v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+      }
+    }
+    if (ax::ParallelDescriptor::IOProcessor()) {
+      double v[L::kNbud];
+      for (int q = 0; q < L::kNbud; ++q) v[q] = from_fx128(tot[q], kBitsNgam);
+      std::printf("RTBUDGET step %d all cast %.9e kept %.9e loss %.9e dep %.9e abs %.9e absray %.9e thick %.9e "
+                  "pre %.9e post %.9e | loss - absray %.6e, cast + thick - dep %.6e\n",
+                  s.clk.istep, v[0], v[1], v[0] - v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[0] - v[1] - v[4],
+                  v[0] + v[5] - v[2]);
+      std::fflush(stdout);
+    }
+  }
   void post(Simulation& s) override {
     // the photons in flight in base units: a ray's ngam is per RT-cell volume
     // (ray_source: ngam / vol_rt / nH_avg), 8^l times the base value on level l
@@ -2862,6 +3313,7 @@ struct Hierarchy : LevelBase {
     }
     s.ngam_total_backend = ngam_total;
     s.rays.Nray = nray;
+    if (std::getenv("RADRAY_RT_BUDGET")) print_budget(s);
     average_down();
     amrex_hydro_level0_is_current();  // the hydro must not push this change down again
   }

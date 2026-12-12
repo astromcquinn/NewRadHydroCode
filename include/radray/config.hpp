@@ -455,6 +455,18 @@ struct Config {
   //                section 3: sqrt created photons just outside the level;
   //                half loses them in thick gas)
   int amrex_ghost_rule = 3;
+  //   rt_level_cells_max (docs/zoom_turbulence.md section 4.4, "deep
+  //                levels"): 0 (default) = a level-l ray moves
+  //                rt_cells_per_substep 2^l of its cells per coarse substep
+  //                (refused above 16, kMaxCellsPerSubstep: the Stage F3
+  //                rule); K > 0 (a power of 2, rt_cells_per_substep <= K
+  //                <= 16) = a level moves at most K of its cells per
+  //                substep and takes rt_cells_per_substep 2^l / K substeps
+  //                of its own per coarse substep where that is more than one
+  //                (transport sub-cycling of the deep levels; rays leaving a
+  //                sub-cycled level join the parent at the parent's next
+  //                synchronisation). Rays only, amrex_max_level > 0.
+  int rt_level_cells_max = 0;
 
   // params.txt pm_backend = serial (default) | amrex (set_pm_backend_param
   // in pm_backend.hpp; docs/stage_e_pm.md):
@@ -547,8 +559,13 @@ struct Config {
   // tagging (tests: a refined region around a source). Empty = none.
   // Up to 4 boxes (6 values each): box l is tagged on level l, so level l+1
   // covers it (nested regions); the last box serves the deeper levels.
-  int amrex_refine_box[24] = {0, 0, 0, -1, -1, -1};
+  int amrex_refine_box[48] = {0, 0, 0, -1, -1, -1};
   int amrex_refine_nbox = 0;
+  // amrex_refine_box_fine = the same list (up to 8 boxes), box l in the
+  // cells of level l (tests of deep hierarchies whose regions are smaller
+  // than a base cell; docs/zoom_turbulence.md section 4.4); the deeper
+  // levels take the last box refined. Sets amrex_refine_box_fine = 1.
+  int amrex_refine_box_fine = 0;
   // WP2 of docs/zoom_turbulence.md section 4.2 (static zoom levels; needs
   // amrex_state = 1, pm_backend = amrex, pm_refine = 1 and Ndm = N; the
   // serial PM stays single-mass). set_pm_backend_param reads the keys.

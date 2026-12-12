@@ -84,6 +84,7 @@ struct CellPhys {
   rrk::PhotoStats st;
   double ngam_src[3][5];  // photo_source addends of a processed source cell
   double plane_abs;       // plane_parallel = 1: deposited - transmitted photons
+  double bud[3];          // RADRAY_RT_BUDGET: deposit, absorbed, deposit (1 - fgam)
   int flags;              // 1 processed, 2 photons (ngfill), 4 source (nsfill)
   int err;
 };

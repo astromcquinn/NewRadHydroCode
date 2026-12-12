@@ -540,23 +540,37 @@ rank count; a run with the default cap refuses that checkpoint. Rays per
 cell: 25 (12 cones per cell from `nside_merge = 1`, the pool at 64 per
 cell).
 
-*Two refined levels: not as expected, open.* The nightly
-`amrex_ray_cap_full_amr` puts two levels around the source of a 16³ box
-(level 1 over 8³ base cells, level 2 over the source's cell). The rays on
-level l count their distance in that level's cells, so the original cap
-should delete them 4003/2^l base cells from their source. Measured after
-7000 base cells of travel: the original cap has deleted only 1.5 % of the
-photons in flight (0.985 of the cap-17 run's; the difference starts at
-3000 base cells), and with `ray_lside_max = 17` no ray above nside 8192 is
-on any level at a step's end (rays per cell at the step ends: 31 on the
-base cells, 6.7 on level 1, 1.8 on level 2). Why the rays on the levels
-do not reach the nside of their distance in level cells there was not
-found in this session (candidates, untested: the few substeps a ray
-spends on a level against one split per substep; the merge on the base
-level; the splitting rule for faint rays). It bears on the ray count per
-fine cell of a zoom, and should be looked at before Z1. The identities
-hold there too: 1, 2 and 3 ranks, 1 and 2 threads, the restart on another
-rank count.
+*Two refined levels: the cap-13 puzzle, explained (2026-12-11, branch
+`zoom-rt-deep`).* The nightly `amrex_ray_cap_full_amr` puts two levels
+around the source of a 16³ box (level 1 over 8³ base cells, level 2 over
+the source's cell). If a ray's r were its distance in the cells of its
+level, the original cap would delete it 4003/2^l base cells from its
+source. Measured after 7000 base cells of travel: the original cap has
+deleted only 1.5 % of the photons in flight (0.985 of the cap-17 run's),
+and with `ray_lside_max = 17` no ray above nside 8192 is on any level at
+a step's end (rays per cell at the step ends: 31 base, 6.7 level 1, 1.8
+level 2). The cause, measured with temporary counters at each step's end
+(cap 17, step 8): **r is the split radius, not the distance.**
+- The base level merges 7.7 million rays a step (none merge on the
+  levels; level 1 has 3.6 million splits and 11.5 million splits on
+  entry). Each merge sets r from the merged rays' photon-weighted radius
+  and the nside from that r (`merge_finish`).
+- Rays entering a level carry that r times 2 and are split on entry from
+  it.
+- So the photon-weighted mean r is 590 (base), 1030 (level 1) and 1890
+  (level 2) level cells, the largest 5900, 7600 and 3400, after 7000 base
+  cells of travel.
+- Beyond the original cap's r_max(4096) = 4003 at a step's end: 0.004 %
+  (base), 0.08 % (level 1) and 0 (level 2) of the photons. The rays in
+  between are what the original cap deletes: 1.5 % in all.
+
+Nothing is wrong. Merge and split are the original's rules, and the cap
+binds on the levels only as far as merging lets r grow. The test now
+checks the explanation: cap 13's loss between 0.5 % and 5 %, and every
+level at nside 8192 with none above (`tests/ray_cap_full_check.py`
+`--amr`). For the zoom runs this means the cap is not the limit of the
+deep levels; the transport was (below). The identities hold too: 1, 2
+and 3 ranks, 1 and 2 threads, the restart on another rank count.
 
 *Cost at the default cap* (`lognormal_16src`, RT only, one thread, the
 best of 5, before → after): the two ray-tracing passes 1.103 → 1.092 s
@@ -596,6 +610,272 @@ kernels' path arrays hold 16 cells per substep, so level 5 and above with
 `rt_cells_per_substep = 1` is now refused with a message (before, there
 was no check). Six to eight levels need the transport sub-cycled inside
 the zoom levels or the beams above.
+
+#### Deep levels: `rt_level_cells_max` (2026-12-11, branch `zoom-rt-deep`)
+
+**The limit, with line references.** File:line references are to
+`zoom-healpix` 8c2efda2.
+- The coarse substep is a base-cell light crossing at ĉ times
+  k = `rt_cells_per_substep`: `nstep_rt = nint(dl_c / (k dl_rt) ĉ)`
+  (`src/cosmology.cpp:379-381`). ĉ changes only how many substeps there
+  are, never the cells per substep, so the depth limit does not depend on
+  ĉ.
+- Every level takes every coarse substep. Level l's rays move
+  `cells = k << l` of its cells (`rt_level.cpp:313`, `P.cells` at :601,
+  the physics' crossing speed at :1318). The clock is `s.clk.dtsec_rt`
+  for all levels (:1317, :1330).
+- The kernels' path arrays hold `kNsegMax = 3·16 + 1` segments
+  (`ray_kernels.hpp:188`, `kMaxCellsPerSubstep = 16`). A level above 16
+  cells is refused (`rt_level.cpp` just after :313).
+- Ghost width `ng = max(amrex_ghosts, cells + 1)` (:324-326). It carries
+  ten float components of tau and fgam, thirteen int64 deposit components
+  and `in_patch`. Splits clamp r to [rmin, rmin + cells]
+  (`ray_kernels.hpp:455`).
+- **Coarse–fine coupling each substep:**
+  - `fill_ghost_tf` (:2445): the parent's tau/2 and fgam into the ghost
+    cells outside the level.
+  - `exchange_deposits` (:2516): deposits in the ghost cells outside the
+    level go to the parent with the `amrex_ghost_rule` weights. The
+    parent's deposits in covered cells are copied to the 8 children.
+  - `fill_covered_fgam` (:2477): the children's mean fgam onto the
+    parent's covered cells.
+  - Migration (:2417): a leaving ray goes up rescaled by 0.5
+    (`rescaled`, :408, :1587), placed by `place_rays` (:2359), which walks
+    up the levels. A ray going down goes through `collect_down` (:429) and
+    `split_on_entry` (:2392).
+- The ray pool is per level: `nray_max = Nray_max · level cells / Nrt³`
+  (:991), with the thresholds from `calc_ngam_ray` / `pool_guard`
+  (:995, :1008).
+- **For the target** (k = 1): level 4 moves 16 cells and is the deepest
+  allowed, with a ghost of 17 cells. Level 5 (Z2) needs 32 cells and
+  level 7 (Z3) 128; both are refused. With k = 2 the deepest allowed is
+  level 3.
+- Reproduced: `rt_deep_levels_check.py` runs six levels without the flag,
+  and they are refused with the message.
+
+**Two hazards of today's transport, found on the way.**
+- *Nesting margin.* A level's ghost region (cells + 1 of its cells)
+  should lie inside its parent's grids. Where it does not, the tau there
+  is zero and the deposits there are lost. Hence the margin should be at
+  least ceil((cells + 1)/2) parent cells. Today's transport at level 4
+  needs 9; the zoom pads are 4–8.
+  - The deep test's geometry (margins of 4 parent cells) shows it:
+    without the flag, level 4's centre stops ionising. In a window
+    of 1/2 base cell at the centre, x_HII is 0.43, 0.58, 0.65 at steps
+    5–7. With the flag at K = 2 or 4 it is 0.41/0.50, 0.97/0.98, 0.99.
+    Two levels without the flag: 0.41, 0.73, 0.99.
+  - With the flag on, `check_nesting` now warns at every regrid where the
+    margin is short. A refusal is the alternative, to confirm.
+- *The cascade.* Deposits that a ray of level l−2 makes in cells covered
+  by level l are not passed down to level l (`exchange_deposits` runs
+  finest first). This only happens when a coarse ray overshoots a nesting
+  margin, so the same margin rule covers it.
+
+**Options for the deep levels.** Each is judged on boundaries, photon
+conservation, determinism, restart, ghosts/MPI, cost and the coupling to
+hydro and gravity.
+- *(b) More cells per substep, with photon_conserve.* Level 7 at k = 1
+  would move 128 cells per substep.
+  - Ghosts and margins: a 129-cell ghost around every box (27–127 times
+    the box's own memory at 16–32³ grids), and a nesting margin of
+    ≥ 65 parent cells.
+  - Kernel arrays: 3·128+1 segments.
+  - Accuracy: τ lags by 128 cells. rt_multicell found errors once
+    v_front > ĉ/k, and k ≥ 4 already fails light-limited fronts at
+    0.1c (`docs/rt_multicell.md`); photon_conserve keeps the totals but
+    not where the photons go.
+  - Not viable.
+- *(a) Sub-cycling.* A level of 2^l·k cells per coarse substep takes
+  2^l·k/K substeps of K cells each.
+  - Boundaries, ghosts and margins: K-cell substeps give a ghost of
+    K + 1 cells and a margin of ceil((K+1)/2) parent cells.
+  - Accuracy: τ lags by K cells, as on a uniform grid at k = K.
+  - Cost: every substep repeats the fixed per-cell work (tau, ghost
+    fills, physics, sort). The ray crossings per coarse substep are the
+    same as in (b).
+- *(c) The mix.* Sub-cycle only the levels whose cells exceed K; the
+  levels with 2^l·k ≤ K keep today's transport bit for bit.
+  - Cost of the fixed work relative to (b): about 0.63/K (K = 2: +32 %,
+    K = 4: +16 %, K = 16: +4 %, estimated from the per-cell and per-ray
+    timers).
+  - Measured: K = 2 is +11 % (4 levels, `deep`) and +57 % (2 levels,
+    `if8`, where level 2 holds most of the work).
+  - **Chosen**, with K = `rt_level_cells_max`.
+
+**What is built** (`src/amrex/rt_level.cpp`, `Hierarchy::substep_sub`
+and the functions after `check_nesting`).
+- `rt_level_cells_max` = 0 (default) keeps today's transport and its
+  refusal. Otherwise K is a power of 2 up to 16. It is for rays only, K ≥
+  `rt_cells_per_substep`, and not with the plane-parallel mode.
+- Level l with `k << l` > K gets `nsub = (k << l)/K` substeps of K cells
+  and dtsec_rt/nsub each.
+- Levels with equal nsub form a group that runs as today's substep does
+  (tau, cast, exchange, physics, advance, migrate). Each deeper group runs
+  its nsub ratio (always 2) of substeps inside its parent group's
+  substep, after the parent's casts and before its physics:
+  - The parent's deposits in covered cells are shared exactly among the
+    child substeps (int64; child j gets floor(v(j+1)/r) − floor(vj/r)),
+    then to the 8 children.
+  - The child's deposits outside it are summed over its substeps and
+    applied to the parent once, with the same weights as today.
+  - The parent's covered fgam is the mean of its children's over the
+    substeps.
+  - Rays that leave a sub-cycled level are parked until the parent's
+    migration. They lag by at most (r−1)/r of a parent substep, i.e.
+    ≤ K/2 parent cells. A catch-up cast is the alternative, not built.
+    Rays that enter it come at the parent's migration.
+  - No parked ray survives a coarse substep (checked; it throws), so
+    checkpoints and restarts are those of today.
+- Per-step statistics: counts are summed over a level's substeps. The
+  live-ray count is the last substep's. The rates (Γ and the cell counts)
+  are averaged over the substeps.
+- With all levels in one group (K ≥ the deepest level's cells) the
+  sequence is today's, operation by operation. Measured: K = 16 and
+  K = 4 on two levels are byte-identical to K = 0.
+- Hydro and gravity sub-cycle on their own schedule. The RT runs between
+  the coarse hydro steps as today. Only the RT substeps of the deep
+  levels are finer, so the coupling is unchanged.
+- `amrex_refine_box_fine = 1` (hydro levels, for tests): the l-th box of
+  `amrex_refine_box` is in level-(l−1) cells (up to 16 boxes) instead of
+  base cells. This is how the deep test nests six levels in a 16³ box.
+
+**Validation** (klone, 2026-12-11, logs in
+`radhydro/runs/zoom_rtdeep/logs`):
+- *Defaults.* See STATUS for the ctest counts. Before/after, the
+  8-source N = 32 problem with two levels (`ifront8.sh`, 6 steps) is
+  byte-identical to the pre-branch binary in every step file. K = 16 and
+  K = 4 are identical to K = 0.
+- *Two levels, K = 1 and 2 against today's transport*
+  (`ifront_multi.py --check`, base U32): both pass.
+  - The front radii are within 0.016 (K = 2) and 0.023 (K = 1) base cells
+    of K = 0; the base run is 0.061 away.
+  - x_HII,V is within 0.25 % and 0.40 % (base run: 0.74 %).
+  - The photons in flight are within 2.8 % and 3.0 % (base run: 0.6 %).
+    The sub-cycled levels hold 50 % more rays.
+  - Three levels, K = 2 against K = 0: fronts within 0.019 and x_HII,V
+    within 0.28 % (base run: 0.065 and 0.76 %). The photons in flight are
+    2.6–3.6 % above K = 0's, which fails the check's 3 % at step 3.
+    Explained below: that is K = 0's own error.
+- *The photons in flight* (2026-12-12; `RADRAY_RT_BUDGET`, logs in
+  `radhydro/runs/zoom_rtdeep/bud`). **The sub-cycled runs carry more
+  photons in flight because fewer cells per substep absorb less, not
+  because of a conservation error.** K = 0 is the outlier: its deep
+  levels cross 4–8 cells per substep.
+  - *The budget closes in every run.* `RADRAY_RT_BUDGET = 1` prints each
+    level's budget per RT step: what the rays lose in cast_3 over all
+    substeps, the leaf cells' deposits and absorption (deposit (1 − fgam)),
+    and the photons in flight. On the 2- and 3-level 8-source problem
+    (K = 0, 4, 2, 1), what the rays lose equals what the cells absorb to
+    ≤ 7e-5 per step. The exception is the first RT step, whose 0.3 % are
+    the thick sources' direct deposits, which no ray carries.
+  - *No photons are created or lost in transfers.* The photons entering
+    the rays (in flight at the end − at the start + lost) are the same
+    with and without the sub-cycling to ≤ 1.1e-6 per step. That bounds
+    any creation or loss in the parking, the deposit sharing, the
+    migrations and the merges to ≈ 0.006 photons per step, against the
+    ≈ 5 photons per step (2 %) of the difference in flight.
+  - *Where it sits.* It is on the refined levels only. At the last step
+    (3 levels), level 3 has 12.0 (K = 0), 14.0 (K = 4) and 14.7 (K = 2);
+    level 1 has 14.2, 14.3 and 15.9; the base level 177.3 in all three.
+    K = 2 absorbs 0.04 % fewer photons per step (6253.7 against 6256.0)
+    and keeps them in flight.
+  - *The same effect on a uniform grid, larger.* `rt_cells_per_substep` =
+    1, 2, 4, 8 on the whole grid (step 6):
+
+    | | k = 1 | k = 2 | k = 4 | k = 8 |
+    |---|---|---|---|---|
+    | U32, photons in flight | 229.3 | 210.3 (−8 %) | 176.9 (−23 %) | 154.3 (−33 %) |
+    | U32, x_HII,V | 0.2317 | 0.2360 | 0.2353 | 0.2746 |
+    | U64, photons in flight | 1912 | 1840 (−4 %) | 1689 (−12 %) | |
+    | U64, x_HII,V | 0.2252 | 0.2265 | 0.2320 | |
+
+    Halving the cells per substep raises the photons in flight by 4–19 %
+    while x_HII,V moves by about 1 % at k ≤ 4. This is the lagged-τ
+    effect of `docs/rt_multicell.md`: a ray crossing k cells on τ from
+    the substep's start deposits into cells that the same substep
+    ionises.
+  - *Which is nearer the k = 1 limit.* Compared with K = 1 (every level
+    at one cell per substep), photons in flight, worst step:
+
+    | Levels | K = 0 | K = 4 | K = 2 |
+    |---|---|---|---|
+    | 2 | 2.9 % | (= K = 0) | 0.50 % |
+    | 3 | 3.3 % | 1.8 % | 0.19 % |
+
+    x_HII,V for 3 levels: 0.40 % (K = 0), 0.31 % (K = 4), 0.12 % (K = 2).
+    Front radii: 0.023, 0.022 and 0.010 base cells.
+    The order K = 0 → 4 → 2 → 1 is monotonic. **K = 2 is 10–17 times
+    nearer the k = 1 limit than today's transport.**
+  - *The check.* The right reference for a sub-cycled run is K = 1, not
+    K = 0. `ifront_multi.py --check L3_K1 U32 L3_K2` passes with the
+    default tolerances: photons in flight within 0.19 %, x_HII,V within
+    0.12 %, fronts within 0.010 base cells, against the uniform 32³ run's
+    3.9 %, 0.97 % and 0.087. Against K = 0, the expected gap in photons
+    in flight is K = 0's own error, 2.8–3.3 % on 3 levels. Comparisons
+    against K = 0 therefore need `--gtol 0.05`, which is that error plus
+    a 50 % margin, measured, not a loosening.
+  - *Test.* `amrex_rt_budget` (`tests/rt_budget_check.py`): 2 levels,
+    K = 0 and 2, 5 steps, about 80 s on 2 threads. It checks that what
+    the rays lose the cells absorb (≤ 2e-4 per step), and that the
+    photons entering the rays are the same with and without the
+    sub-cycling (≤ 1e-5 per step).
+- *Deep* (`deep.sh`; the 16³ box, one source at base (2.5, 8.5, 8.5),
+  levels to 6 around (8.5, 8.5, 8.5)):
+  - The photons in flight and x_HII,V agree to 0.1 % between L4 K = 0,
+    L4 K = 2, L5 K = 4 and L6 K = 2. In the deep window
+    (7.75–9.25 base cells), x_HII at step 5 is 0.356, 0.354 and 0.354 for
+    L4, L5 and L6 at K = 2.
+  - The deepest level ionises (L6: 0.45 at step 5).
+  - Rays per deep cell are far below the ~10 budget here: the pool does
+    not bind with one weak source.
+- *Identities* (K = 2; 1, 2 and 3 ranks, 1 and 2 threads, a restart on
+  2 ranks): byte-identical in every file, checkpoints included.
+  - `amrex_rt_deep_levels`: 5 levels, 4 steps, 49 files.
+  - `amrex_rt_deep_levels6` (nightly): 6 levels, 7 steps to
+    x_HII,V = 0.31, 91 files.
+  - The first run found the averaged rates divided per rank before the
+    rank sum (checkpoint statistics differed by 3 in 6108 between 1 and
+    2 ranks). They are now summed over the ranks first.
+
+**Cost.**
+- Measured (4 threads, L6 K = 2, 3 RT steps = 292 coarse substeps):
+  level 6 (32³ cells, 32 substeps per coarse substep) spends 98 s wall in
+  its RT timers. That is 1.3 core-µs per cell-substep with almost no rays
+  in it: the fixed cost of sub-cycling.
+- The ray cost does not depend on the scheme: crossings per coarse
+  substep = cells × rays per cell × 2^l·k. The 0.2–0.7 core-µs per
+  crossing is from the cap and puzzle timers.
+- **Z2** (k = 1, K = 2): the 5 Mpc/h region at level 3 (1024³ cells) and
+  a 1.25 Mpc/h region at level 5 (1024³ cells).
+  - At 10 rays per cell: 4.3e11 crossings per coarse substep, 24–84
+    core-h.
+  - Plus the fixed cost: 1.07e9 × (16 + 4) cell-substeps × 1.3 µs,
+    about 8 core-h.
+- **Z3** (level 7, 1024³ cells).
+  - 1.4e12 crossings, 80–260 core-h per coarse substep.
+  - Plus the fixed cost: 1.07e9 × 64 × 1.3 µs = 25 core-h.
+- A coarse substep is 0.23 Myr at z = 7 and 0.1c (Δx₀ = 39 kpc/h), so
+  z = 12 → 5 is about 3500 coarse substeps.
+- That puts the deep levels at 1e5–1e6 core-h for the full history.
+  These are extrapolations from a 32³ level on 4 threads.
+- The budget, not the transport, is then the limit. Running the deep RT
+  over a short window, or with fewer rays per fine cell, has to be
+  decided before Z2.
+
+**Several disjoint boxes at one level.**
+- Already generic over BoxArrays: covered masks, `in_patch`, ghost fills
+  and `exchange_deposits` (ParallelCopy), `place_rays`, the nesting check
+  and the sub-cycling (a level is one group whatever its boxes).
+- Needs care:
+  - Each box needs its own nesting margin. `check_nesting` sums all
+    boxes, so it catches one thin box.
+  - Two boxes closer than 2(K+1) cells share ghost cells. That is handled
+    as within one level today: SumBoundary over the level's boxes.
+  - Rays leaving one box into a gap and entering another go through the
+    parent in between, so the coarse cells between them set the
+    resolution.
+- Not tested with disjoint boxes: every test nests one box per level,
+  chopped into several grids (which runs the multi-grid paths).
 
 ### 4.5 WP5: physics knobs
 

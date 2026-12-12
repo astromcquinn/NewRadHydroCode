@@ -109,6 +109,14 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
       throw std::runtime_error("amrex_split_on_entry must be 0 or 1");
     return true;
   }
+  // the deep levels' transport sub-cycling (docs/zoom_turbulence.md 4.4)
+  if (key == "rt_level_cells_max") {
+    c.rt_level_cells_max = std::stoi(val);
+    const int K = c.rt_level_cells_max;
+    if (K < 0 || K > 16 || (K & (K - 1)) != 0)
+      throw std::runtime_error("rt_level_cells_max must be 0 (off) or a power of 2 up to 16");
+    return true;
+  }
   if (key == "amrex_ghost_rule") {
     // by name or by the Config code (0..3)
     if (val == "sqrt" || val == "0") c.amrex_ghost_rule = 0;
@@ -144,6 +152,7 @@ void copy_rt_backend_param(const Config& from, Config& to) {
   to.amrex_moment_fft_threads = from.amrex_moment_fft_threads;
   to.amrex_split_on_entry = from.amrex_split_on_entry;
   to.amrex_ghost_rule = from.amrex_ghost_rule;
+  to.rt_level_cells_max = from.rt_level_cells_max;
 }
 
 // One line for the run header (rt_driver, radhydro): the values the level
@@ -194,6 +203,14 @@ void check_rt_backend_param(const Config& c) {
   // the level is rank- and thread-independent by construction
   if (c.det_parallel && c.rt_method == RTMethod::Rays)
     throw std::runtime_error("rt_backend = amrex: deterministic_parallel applies to the serial backend only");
+  if (c.rt_level_cells_max > 0) {
+    if (c.rt_method != RTMethod::Rays)
+      throw std::runtime_error("rt_level_cells_max > 0 sub-cycles the rays of the refined levels (rt_method = rays)");
+    if (c.rt_level_cells_max < c.rt_cells_per_substep)
+      throw std::runtime_error("rt_level_cells_max must be 0 or at least rt_cells_per_substep");
+    if (c.plane_parallel)
+      throw std::runtime_error("rt_level_cells_max > 0 is not implemented with plane_parallel = 1");
+  }
   // the level holds one gas cell per RT cell (no averaging of N_rt_gas^3 cells)
   if (c.N_rt_gas != 1) throw std::runtime_error("rt_backend = amrex needs N_rt_gas = 1");
   if (c.otvet_background)
