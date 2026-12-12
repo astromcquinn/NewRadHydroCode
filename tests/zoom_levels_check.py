@@ -283,6 +283,110 @@ def main():
         if not tn_[3] > t0_[3]:
             fails.append(f"zoom_tag_trim = 0: the stray particle did not stretch the tag box of level {lv}")
 
+    # 3d. zoom_movie and zoom_cube (docs/zoom_turbulence.md section 4.6): the
+    # frames and the cube of the refined region, here derived from the gas
+    # state (no RT), against zoom_gas_slice.bin of the same step and plane;
+    # and the same run without them, whose every file must be unchanged
+    dsets = sl + ["--set", "run_steps=2", "--set", "zdata1=99.9 75", "--set", "movie_dz=0.2", "--set", "movie_z0=100"]
+    od0, od1 = os.path.join(work, "zoom_diag_off"), os.path.join(work, "zoom_diag")
+    run([a.exe, prob, od0] + ZOOM + dsets, od0 + ".log")
+    zfields = ["rho", "temp", "xHI", "gammaHI", "vx", "vy", "vz"]
+    run([a.exe, prob, od1] + ZOOM + dsets + ["--set", "zoom_movie=1", "--set", "zoom_cube=1", "--set",
+                                             "zoom_movie_fields=" + ",".join(zfields)], od1 + ".log")
+    skip = ("timing.txt", "ray.log", "rt.log", "stdout.log")
+    rel0 = sorted(os.path.relpath(f, od0) for f in glob.glob(os.path.join(od0, "**", "*"), recursive=True)
+                  if os.path.isfile(f) and os.path.basename(f) not in skip and not os.path.relpath(f, od0).startswith("Log/"))
+    diff = [r for r in rel0 if not os.path.exists(os.path.join(od1, r)) or
+            open(os.path.join(od1, r), "rb").read() != open(os.path.join(od0, r), "rb").read()]
+    new = sorted(os.path.relpath(f, od1) for f in glob.glob(os.path.join(od1, "**", "*"), recursive=True)
+                 if os.path.isfile(f) and not os.path.exists(os.path.join(od0, os.path.relpath(f, od1))))
+    print(f"zoom_movie + zoom_cube: {len(rel0) - len(diff)} of {len(rel0)} files of the run without them unchanged; "
+          f"{len(new)} new files")
+    if diff or not rel0:
+        fails.append(f"zoom_movie/zoom_cube changed the run's other outputs: {diff[:5]}")
+    if any(not (r.startswith("Zoom" + os.sep) or r.startswith(os.path.join("movie", "zoom_"))) for r in new):
+        fails.append(f"unexpected new files: {new[:8]}")
+
+    def slice_window(step):
+        kv = keyvals(os.path.join(od1, "step_%04d" % step, "zoom_gas_slice.txt"))
+        nc, na, nb = int(kv["ncomp"]), int(kv["na"]), int(kv["nb"])
+        w = np.fromfile(os.path.join(od1, "step_%04d" % step, "zoom_gas_slice.bin"), "<f4").reshape((nc, na, nb), order="F")
+        return kv, w
+
+    def spread(x):
+        return float((x.max() - x.min()) / abs(x.mean())) if x.size else 0.0
+
+    zf = keyvals(os.path.join(od1, "movie", "zoom_frame.txt"))
+    ncz = int(zf["ncomp"])
+    rows = [ln.split() for ln in open(os.path.join(od1, "movie", "zoom_frames.txt")) if not ln.startswith("#")]
+    if not rows or zf["components"].split() != zfields + ["level"]:
+        fails.append(f"zoom frames: {len(rows)} lines, components {zf['components']}")
+    frame_of = {}
+    for r in rows:
+        fr, ist = int(r[0]), int(r[1])
+        fin, rl, pl, a0, b0, na, nb = (int(x) for x in r[4:11])
+        fa = np.fromfile(os.path.join(od1, "movie", "zoom_frame_%05d.bin" % fr), "<f4")
+        if fa.size != ncz * na * nb or r[11] != "gas":
+            fails.append(f"zoom frame {fr}: size {fa.size}, source {r[11]}")
+            break
+        fa = fa.reshape((ncz, na, nb), order="F")
+        frame_of[ist] = (fa, pl, a0, b0, na, nb)
+        kv, w = slice_window(ist)
+        sa0, sb0 = (int(x) for x in kv["origin"].split())
+        if pl != int(kv["plane"]) or fin != int(kv["finest"]) or rl != fin:
+            fails.append(f"zoom frame {fr}: plane {pl}, finest {fin}, region level {rl} (slice: {kv['plane']}, {kv['finest']})")
+            break
+        if a0 < sa0 or b0 < sb0 or a0 + na > sa0 + w.shape[1] or b0 + nb > sb0 + w.shape[2]:
+            fails.append(f"zoom frame {fr}: its window is not inside the gas slice's")
+            break
+        sub = w[:, a0 - sa0:a0 - sa0 + na, b0 - sb0:b0 - sb0 + nb].astype(np.float64)
+        lev_ok = np.array_equal(fa[ncz - 1], sub[6].astype(np.float32))
+        rho_sp = spread(fa[0] / sub[0])
+        vsp = []
+        for m in range(3):
+            big = np.abs(sub[1 + m]) > 1e-2 * np.abs(sub[1 + m]).max()
+            vsp.append(spread((fa[4 + m] * sub[0] / sub[1 + m])[big]))
+        ffin = float((fa[ncz - 1] == fin).mean())
+        print(f"zoom frame {fr} (step {ist}, plane {pl}, window {a0},{b0} + {na} x {nb}, {ffin:.2f} on level {fin}): level "
+              f"{'identical to' if lev_ok else 'DIFFERS from'} zoom_gas_slice; rho / u(1) constant to {rho_sp:.1e}, "
+              f"v rho / momentum to {max(vsp):.1e}; T {fa[1].min():.4g} .. {fa[1].max():.4g} K, x_HI {fa[2].min():.4g} .. "
+              f"{fa[2].max():.4g}")
+        if not lev_ok or rho_sp > 2e-6 or max(vsp) > 2e-5 or ffin < 0.5:
+            fails.append(f"zoom frame {fr} is not the gas slice's cells")
+        if not (np.all(np.isfinite(fa)) and fa[1].min() > 0 and fa[2].min() >= 0 and fa[2].max() <= 1):
+            fails.append(f"zoom frame {fr}: temperature or x_HI out of range")
+    heads = sorted(glob.glob(os.path.join(od1, "Zoom", "cube.*.txt")))
+    if not heads:
+        fails.append("no zoom cube written")
+    else:
+        hc = keyvals(heads[0])
+        tagc, istc = hc["tag"], int(hc["istep"])
+        org, nn = ivec(hc["origin"]), np.array([int(hc["nx"]), int(hc["ny"]), int(hc["nz"])])
+        gz = ivec(keyvals(os.path.join(od1, "step_%04d" % istc, "zoom.txt"))[f"grid {nlev - 1}"])
+        cube = {q: np.fromfile(os.path.join(od1, "Zoom", f"{q}.{tagc}"), "<f4").reshape(tuple(nn), order="F")
+                for q in hc["fields"].split()}
+        clev = np.fromfile(os.path.join(od1, "Zoom", f"level.{tagc}"), np.uint8).reshape(tuple(nn), order="F")
+        nfin = int((clev == nlev - 1).sum())
+        print(f"zoom cube {tagc} (step {istc}): origin {org}, {nn} cells, {nfin} on level {nlev - 1} (grids: {gz[6]}), "
+              f"{os.path.getsize(os.path.join(od1, 'Zoom', 'rho.' + tagc))} bytes per field")
+        if not (np.array_equal(org, gz[:3]) and np.array_equal(org + nn - 1, gz[3:6])):
+            fails.append(f"zoom cube: box {org} + {nn}, the finest level's grids {gz[:6]}")
+        if nfin != gz[6] or nfin != int(hc["cells_on_finest"]):
+            fails.append(f"zoom cube: {nfin} cells on the finest level, the grids hold {gz[6]}")
+        if istc in frame_of:
+            fa, pl, a0, b0, na, nb = frame_of[istc]
+            kz = pl - org[2]
+            same = (a0, b0, na, nb) == (org[0], org[1], nn[0], nn[1]) and all(
+                np.array_equal(cube[q][:, :, kz], fa[zfields.index(q)]) for q in zfields) and np.array_equal(
+                clev[:, :, kz], fa[ncz - 1].astype(np.uint8))
+            print(f"zoom cube plane {pl} against the frame of step {istc}: {'identical' if same else 'DIFFERENT'}")
+            if not same:
+                fails.append("the zoom cube's plane is not the frame of the same step")
+        else:
+            fails.append(f"no zoom frame at the cube's step {istc}")
+        if cube["gammaHI"].max() != 0 or cube["gammaHI"].min() != 0:
+            fails.append("zoom cube: Gamma_HI not zero without RT")
+
     # 4. the halo finder on the multi-mass snapshot
     if xvf:
         z = float(re.search(r"z=(\d+\.\d+)", os.path.basename(xvf[-1])).group(1))

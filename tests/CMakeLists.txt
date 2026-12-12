@@ -125,6 +125,16 @@ if(Python3_Interpreter_FOUND)
                    --selftest)
   set_tests_properties(excursion_set_selftest PROPERTIES TIMEOUT 300 LABELS analysis
                        SKIP_RETURN_CODE 77)
+  # The statistics of the refined region's cube (zoom_cube = 1; WP6 of
+  # docs/zoom_turbulence.md section 4.6) on synthetic cubes with known
+  # answers: uniform gas (clumping 1, the analytic mean free path), a
+  # lognormal density, a Kolmogorov velocity field cut out of a periodic box
+  # (the slope and the normalisation under the window), a single mode, the
+  # trusted k range with coarse cells and the file round trip (numpy only)
+  add_test(NAME zoom_region_stats_selftest
+           COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/analysis/zoom_region_stats.py
+                   --selftest)
+  set_tests_properties(zoom_region_stats_selftest PROPERTIES TIMEOUT 300 LABELS "analysis;zoom")
   # The single-absorber problem generator (Phase 2 (c) of
   # docs/absorbers_closures.md): the gas.bin record round trip against the
   # kernel's gas state, the r^-2 profile, a written problem read back
@@ -2023,6 +2033,17 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                        ${RADRAY_MPIEXEC_NP} 2 $<TARGET_FILE:radhydro> ${PROJECT_SOURCE_DIR})
       set_tests_properties(amrex_fields_levels PROPERTIES TIMEOUT 900 LABELS "amrex;amr"
                            ENVIRONMENT OMP_NUM_THREADS=2 PROCESSORS 4)
+      # zoom_movie and zoom_cube (docs/zoom_turbulence.md section 4.6) with
+      # the RT on two nested refined levels: the cube against the RT cells'
+      # plane (levels_slice.bin), the level map, the injection from the
+      # coarser level, the frames written from the RT substeps, and 1, 2 and
+      # 3 ranks byte-identical
+      add_test(NAME amrex_zoom_region
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/zoom_region_check.py
+                       ${amrex_runs}/zoom_region "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                       ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro> ${PROJECT_SOURCE_DIR})
+      set_tests_properties(amrex_zoom_region PROPERTIES TIMEOUT 900 LABELS "amrex;amr;zoom"
+                           ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
       # two refined levels: byte-identical for 1 rank (two fine box sizes)
       # and 2 and 3 ranks (the fine grids are chopped by the rank count)
       add_test(NAME amrex_rt_amr_layout

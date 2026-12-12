@@ -135,6 +135,9 @@ struct LevelBase {
   virtual void restore_levels(bool /*keep_dr*/, const std::string& /*dir*/) {}
   virtual void write_levels(const std::string& /*dir*/) const {}
   virtual std::string timers() const = 0;
+  // The cells of RT level l, or nullptr beyond the finest RT level in use
+  // (zoom_region.cpp: the movie frames and the cube of the refined region)
+  virtual const CFab* level_cells(int l) const = 0;
   // fields_levels = 1: amrex_rt_level_slice (amrex_state.hpp). Collective.
   virtual void level_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& finest,
                            int& plane) const = 0;
@@ -256,6 +259,7 @@ struct CellLevel : LevelBase {
       ax::ParallelForOMP(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) { c(i, j, k) = RTCell{}; });
     }
   }
+  const CFab* level_cells(int l) const override { return l == 0 ? &C : nullptr; }
   // The gas state's FabArray of this level (level 0: G; refined: fine[lev-1].G)
   gs::FFab& state_G() const {
     return lev == 0 ? state->G : state->fine[static_cast<std::size_t>(lev) - 1].G;
@@ -644,6 +648,10 @@ struct CellLevel : LevelBase {
 std::unique_ptr<LevelBase> make_moment_level(const Config& cfg, bool with_e);
 // the moment hierarchy (docs/moment_amr.md): amrex_max_level > 0
 std::unique_ptr<LevelBase> make_moment_hierarchy(const Config& cfg, bool with_e);
+
+// The RT level object of a simulation (rt_level.cpp), or nullptr before the
+// first RT call made it
+const LevelBase* rt_level_ptr(const Simulation& s);
 
 }  // namespace rtl
 }  // namespace radray

@@ -71,6 +71,7 @@
 #include "radray/igm_diag.hpp"
 #include "radray/simulation.hpp"
 #include "radray/zoom_levels.hpp"
+#include "radray/zoom_region.hpp"
 
 namespace {
 
@@ -195,6 +196,31 @@ struct RunParams {
   int fields_levels = 0;
   int fields_levels_axis = 2;
   int fields_levels_index = -1;
+  // Diagnostics of the refined region (WP6 of docs/zoom_turbulence.md
+  // section 4.6; zoom_region.hpp; all off by default; they need amrex_state
+  // = 1 and amrex_max_level > 0, which a zoom_levels = 1 run has).
+  //   zoom_movie = 1 (needs movie_dz > 0): with every movie frame one plane
+  //     of the refined region at the finest resolution, movie/
+  //     zoom_frame_NNNNN.bin, float32 (ncomp, na, nb) in Fortran order: the
+  //     fields of zoom_movie_fields and the level each cell comes from. The
+  //     plane is that of zoom_gas_slice.bin: normal to fields_levels_axis,
+  //     through the middle of the finest level, or through base cell
+  //     fields_levels_index when that is >= 0. One line per frame in
+  //     movie/zoom_frames.txt (the window moves with the levels), the fixed
+  //     part in movie/zoom_frame.txt.
+  //   zoom_cube = 1: at every zdata1 output the region as a cube at the
+  //     finest resolution, Zoom/<field>.<ztag> (float32 (nx, ny, nz), one
+  //     file per field of zoom_cube_fields), Zoom/level.<ztag> (uint8) and
+  //     the header Zoom/cube.<ztag>.txt.
+  //   zoom_region_level: the level whose bounding box is the region (the
+  //     in-plane window of the frames, the box of the cube); 0 (default):
+  //     the finest level in use.
+  //   Fields: rho temp xHI gammaHI vx vy vz (zoom_region.hpp).
+  int zoom_movie = 0;
+  std::string zoom_movie_fields = "rho,temp,xHI";
+  int zoom_cube = 0;
+  std::string zoom_cube_fields = "rho,temp,xHI,gammaHI,vx,vy,vz";
+  int zoom_region_level = 0;
   int fields_at_data1 = 1;  // write fields at the zdata1 output steps
   // tensor_dump = 1: the Eddington-tensor diagnostic at the zdata1 output
   // steps (rt_tensor_diag.hpp; tensor.bin, otvet_h.bin, sources.txt)
@@ -385,6 +411,18 @@ void set_run_param(RunParams& P, const std::string& key_in, const std::string& v
     P.fields_levels_axis = val[0] - 'x';
   } else if (key == "fields_levels_index")
     P.fields_levels_index = std::stoi(val);
+  else if (key == "zoom_movie" || key == "zoom_cube") {
+    const int v = std::stoi(val);
+    if (v != 0 && v != 1) throw std::runtime_error(key + " must be 0 or 1");
+    (key == "zoom_movie" ? P.zoom_movie : P.zoom_cube) = v;
+  } else if (key == "zoom_movie_fields")
+    P.zoom_movie_fields = val;
+  else if (key == "zoom_cube_fields")
+    P.zoom_cube_fields = val;
+  else if (key == "zoom_region_level") {
+    P.zoom_region_level = std::stoi(val);
+    if (P.zoom_region_level < 0) throw std::runtime_error("zoom_region_level must be >= 0");
+  }
   else if (key == "fields_at_data1")
     P.fields_at_data1 = std::stoi(val);
   else if (key == "tensor_dump")
@@ -904,6 +942,28 @@ int main(int argc, char** argv) {
                                           cfg.hydro_scheme != HydroScheme::Unsplit))
       throw std::runtime_error("diag_dz > 0 and movie_fields vmag need the host grids (amrex_state = 0), "
                                "Nrt = Ngas, hydro_scheme = unsplit and diag_nbins >= 1");
+    // zoom_movie, zoom_cube: the refined region of the hierarchy (zoom_region.hpp)
+    auto zoom_field_list = [](const std::string& key, std::string f) {
+      for (auto& ch : f)
+        if (ch == ',') ch = ' ';
+      std::istringstream in(f);
+      std::string tok;
+      std::vector<int> v;
+      while (in >> tok) {
+        const int q = zoom_field_index(tok);
+        if (q < 0) throw std::runtime_error(key + ": unknown field " + tok + " (rho temp xHI gammaHI vx vy vz)");
+        if (std::find(v.begin(), v.end(), q) != v.end()) throw std::runtime_error(key + ": " + tok + " listed twice");
+        v.push_back(q);
+      }
+      if (v.empty()) throw std::runtime_error(key + ": no field");
+      return v;
+    };
+    const std::vector<int> zmovie_fields = zoom_field_list("zoom_movie_fields", P.zoom_movie_fields);
+    const std::vector<int> zcube_fields = zoom_field_list("zoom_cube_fields", P.zoom_cube_fields);
+    if ((P.zoom_movie || P.zoom_cube) && (!on_level || cfg.amrex_max_level < 1))
+      throw std::runtime_error("zoom_movie and zoom_cube need the gas on refined levels (amrex_state = 1 and "
+                               "amrex_max_level > 0, as a zoom_levels = 1 run has)");
+    if (P.zoom_movie && !(P.movie_dz > 0)) throw std::runtime_error("zoom_movie = 1 needs movie_dz > 0");
     if (cfg.T_max > 0 && (cfg.hydro_scheme != HydroScheme::Unsplit ||
                           !(cfg.T_max > cfg.T_min && cfg.T_max > cfg.thermal_floor)))
       throw std::runtime_error("T_max > 0 needs the unsplit hydro (hydro_scheme = unsplit) "
@@ -1737,7 +1797,116 @@ int main(int argc, char** argv) {
       dst.movie_next -= P.movie_dz;
     };
 
+    // zoom_movie = 1: the plane of the refined region at the finest
+    // resolution that goes with a movie frame (zoom_region.hpp). Inside an
+    // RT step (in_rt_substep) the fields are the RT levels' cells, which are
+    // the current ones there; otherwise they are derived from the gas state.
+    // Collective.
+    std::ofstream zoomlog;
+    bool in_rt_substep = false;
+    double zoom_frame_sec = 0, zoom_cube_sec = 0;
+    std::int64_t zoom_frame_count = 0, zoom_frame_bytes = 0, zoom_cube_count = 0, zoom_cube_bytes = 0;
+    auto write_zoom_frame = [&](const Simulation& ss) {
+      if (!P.zoom_movie) return;
+      const auto tz = Clock::now();
+      const ZoomRegionGeom g = amrex_zoom_region_geom(P.zoom_region_level);
+      const int axis = P.fields_levels_axis, F = 1 << g.finest;
+      if (P.fields_levels_index >= cfg.Ngas) throw std::runtime_error("fields_levels_index must be within 0..N-1");
+      const int plane = P.fields_levels_index >= 0 ? P.fields_levels_index * F + F / 2 : g.mid[axis];
+      int lo[3] = {g.lo[0], g.lo[1], g.lo[2]}, n[3] = {g.n[0], g.n[1], g.n[2]};
+      lo[axis] = plane;
+      n[axis] = 1;
+      std::vector<float> fr;
+      amrex_zoom_region_stream(s, lo, n, zmovie_fields, in_rt_substep, [&](const ZoomRegionSlab& sl) {
+        fr.insert(fr.end(), sl.data, sl.data + sl.ncell() * sl.ncomp);
+      });
+      if (!io) return;
+      char name[64];
+      std::snprintf(name, sizeof name, "/movie/zoom_frame_%05d.bin", dst.movie_frame);
+      write_f32(odir + name, fr.data(), fr.size());
+      const int ia = axis == 0 ? 1 : 0, ib = axis == 2 ? 1 : 2;
+      char line[256];
+      std::snprintf(line, sizeof line, "%6d %6d %6d %.8f %2d %2d %7d %7d %7d %6d %6d %s\n", dst.movie_frame,
+                    ss.clk.istep, ss.clk.istep_rt, ss.clk.redshift, g.finest, g.level, plane, lo[ia], lo[ib], n[ia],
+                    n[ib], in_rt_substep ? "rt" : "gas");
+      zoomlog << line << std::flush;
+      zoom_frame_sec += std::chrono::duration<double>(Clock::now() - tz).count();
+      zoom_frame_count += 1;
+      zoom_frame_bytes += static_cast<std::int64_t>(fr.size() * sizeof(float));
+    };
+    // zoom_cube = 1: the region as a cube at the finest resolution, one file
+    // per field, with a zdata1 output (zoom_region.hpp). From the gas state
+    // (current at the end of a step); Gamma_HI from the RT levels' cells.
+    // Rank 0 holds one slab at a time. Collective.
+    auto write_zoom_cube = [&](const std::string& tag) {
+      if (!P.zoom_cube) return;
+      const auto tz = Clock::now();
+      const ZoomRegionGeom g = amrex_zoom_region_geom(P.zoom_region_level);
+      if (io) std::filesystem::create_directories(odir + "/Zoom");
+      const int nfld = static_cast<int>(zcube_fields.size());
+      std::vector<std::unique_ptr<F32Out>> ff;
+      for (int f : zcube_fields)
+        ff.push_back(std::make_unique<F32Out>(odir + "/Zoom/" + zoom_field_name(f) + "." + tag, io));
+      const std::string lpath = odir + "/Zoom/level." + tag;
+      std::ofstream lf;
+      if (io) {
+        lf.open(lpath, std::ios::binary);
+        if (!lf) throw std::runtime_error("cannot write " + lpath);
+      }
+      std::vector<float> one;
+      std::vector<std::uint8_t> lev;
+      std::int64_t ncell = 0, nfinest = 0;
+      amrex_zoom_region_stream(s, g.lo, g.n, zcube_fields, false, [&](const ZoomRegionSlab& sl) {
+        const std::size_t nc = static_cast<std::size_t>(sl.ncell()), nco = static_cast<std::size_t>(sl.ncomp);
+        one.resize(nc);
+        lev.resize(nc);
+        for (int m = 0; m < nfld; ++m) {
+          for (std::size_t c = 0; c < nc; ++c) one[c] = sl.data[c * nco + static_cast<std::size_t>(m)];
+          ff[static_cast<std::size_t>(m)]->write(one.data(), nc);
+        }
+        for (std::size_t c = 0; c < nc; ++c) {
+          lev[c] = static_cast<std::uint8_t>(sl.data[c * nco + static_cast<std::size_t>(nfld)]);
+          if (lev[c] == g.finest) nfinest += 1;
+        }
+        lf.write(reinterpret_cast<const char*>(lev.data()), static_cast<std::streamsize>(nc));
+        ncell += sl.ncell();
+      });
+      if (!io) return;
+      for (auto& f : ff) f->close();
+      lf.close();
+      if (!lf) report_output_write_failure(lpath);
+      std::ofstream t(odir + "/Zoom/cube." + tag + ".txt");
+      t << "# zoom_cube: the refined region at the finest resolution (docs/zoom_turbulence.md section 4.6)\n"
+        << "# <field>." << tag << ": float32 (nx, ny, nz) in Fortran order (x fastest); level." << tag
+        << ": uint8, the level\n# each cell's values come from (a coarser cell fills its fine cells unchanged)\n"
+        << "tag = " << tag << "\nistep = " << s.clk.istep << "\n";
+      char num[512];
+      std::snprintf(num, sizeof num, "redshift = %.9g\nscalefactor = %.9g\n", s.clk.redshift, s.clk.scalefactor);
+      t << num << "fields =";
+      for (int f : zcube_fields) t << " " << zoom_field_name(f);
+      t << "\nN = " << cfg.Ngas << "\nfinest = " << g.finest << "\ncells_per_base_cell = " << (1 << g.finest)
+        << "\nn = " << g.nf << "\nregion_level = " << g.level << "\norigin = " << g.lo[0] << " " << g.lo[1] << " "
+        << g.lo[2] << "\nnx = " << g.n[0] << "\nny = " << g.n[1] << "\nnz = " << g.n[2]
+        << "\ncells_on_finest = " << nfinest << "\n";
+      std::snprintf(num, sizeof num,
+                    "# box: comoving Mpc/h; hubble0: h; cell_cm: the proper size of a fine cell [cm]; nH_mean: the mean proper\n"
+                    "# hydrogen density [cm^-3] (n_H = rho nH_mean); rho: in units of the mean baryon density;\n"
+                    "# temp [K]; xHI = n_HI / n_H; gammaHI [1/s], last RT substep (rt_levels = 0: no RT yet, zeros);\n"
+                    "# vx vy vz: proper peculiar velocity [km/s]\n"
+                    "box = %.9g\nhubble0 = %.9g\nomegam = %.9g\ncell_cm = %.9e\nnH_mean = %.9e\nrt_levels = %d\n",
+                    cfg.box, cfg.cosmo.hubble0, cfg.cosmo.omegam, s.units.x_unit / (1 << g.finest), s.units.nH_avg,
+                    s.amrex ? 1 : 0);
+      t << num;
+      const double sec = std::chrono::duration<double>(Clock::now() - tz).count();
+      zoom_cube_sec += sec;
+      zoom_cube_count += 1;
+      zoom_cube_bytes += ncell * (static_cast<std::int64_t>(nfld) * 4 + 1);
+      std::printf(" zoom_cube %s: %d x %d x %d fine cells (level %d of %d), %d fields, %.3f s\n", tag.c_str(), g.n[0],
+                  g.n[1], g.n[2], g.level, g.finest, nfld, sec);
+    };
+
     auto write_frame = [&](const Simulation& ss) {
+      write_zoom_frame(ss);
       if (on_level) {
         write_frame_streamed(ss);
         return;
@@ -1820,6 +1989,23 @@ int main(int argc, char** argv) {
           }
         }
         movielog.open(odir + "/movie/frames.txt", logmode);
+        if (P.zoom_movie) {
+          const char* names = "xyz";
+          const int axis = P.fields_levels_axis, ia = axis == 0 ? 1 : 0, ib = axis == 2 ? 1 : 2;
+          std::ofstream zt(odir + "/movie/zoom_frame.txt");
+          zt << "# zoom_movie: one plane of the refined region at the finest resolution per movie frame\n"
+             << "# zoom_frame_NNNNN.bin: float32 (ncomp, na, nb) in Fortran order, the first in-plane axis fastest;\n"
+             << "# its cell (0, 0) is the fine cell (a0, b0) of the plane; per frame in zoom_frames.txt\n"
+             << "ncomp = " << zmovie_fields.size() + 1 << "\ncomponents =";
+          for (int f : zmovie_fields) zt << " " << zoom_field_name(f);
+          zt << " level\nN = " << cfg.Ngas << "\naxis = " << names[axis] << "\nin_plane = " << names[ia] << " "
+             << names[ib] << "\n";
+          zoomlog.open(odir + "/movie/zoom_frames.txt", logmode);
+          if (restart_from.empty())
+            zoomlog << "# frame istep istep_rt redshift finest region_level plane a0 b0 na nb source (plane, a0, b0, "
+                       "na, nb in cells of level `finest`, 2^finest per base cell; source: rt = the RT levels' cells "
+                       "inside an RT step, gas = derived from the gas state)\n";
+        }
       }
       if (restart_from.empty()) {
         if (P.movie_slab > 0)
@@ -1837,14 +2023,18 @@ int main(int argc, char** argv) {
       s.substep_hook = [&](Simulation& ss) {
         if (P.movie_every_substep) {  // a frame after every RT substep
           if (use_amrex(cfg) && !on_level) amrex_rt_sync_fields(ss);
+          in_rt_substep = true;
           write_frame(ss);
+          in_rt_substep = false;
           return;
         }
         if (!(ss.clk.redshift <= dst.movie_next)) return;
         // rt_backend = amrex: the fields live on the level inside a hydro step
         // (amrex_state = 1: write_frame gathers them onto rank 0 itself)
         if (use_amrex(cfg) && !on_level) amrex_rt_sync_fields(ss);
+        in_rt_substep = true;
         while (ss.clk.redshift <= dst.movie_next) write_frame(ss);
+        in_rt_substep = false;
       };
     }
 
@@ -2202,6 +2392,7 @@ int main(int argc, char** argv) {
           write_stars(odir + "/DM/stars." + pm::ztag(s.clk.redshift), pm.stars);
           write_sink_summary(odir + "/sink.txt", pm);
         }
+        write_zoom_cube(pm::ztag(s.clk.redshift));
         idata1 = idata1 + 1;
         data1_out = false;
         if (P.fields_at_data1) fields = true;
@@ -2319,6 +2510,10 @@ int main(int argc, char** argv) {
       if (use_amrex_hydro(cfg)) std::printf(" %s\n", amrex_hydro_timers().c_str());
       if (cfg.amrex_balance) std::printf(" balance: remapped in %lld of %lld RT steps\n",
                                          static_cast<long long>(balance_moves), static_cast<long long>(s.clk.istep));
+      if (P.zoom_movie || P.zoom_cube)
+        std::printf(" zoom region: %lld frames, %.3f s, %lld bytes; %lld cubes, %.3f s, %lld bytes\n",
+                    static_cast<long long>(zoom_frame_count), zoom_frame_sec, static_cast<long long>(zoom_frame_bytes),
+                    static_cast<long long>(zoom_cube_count), zoom_cube_sec, static_cast<long long>(zoom_cube_bytes));
       if (output_write_failures() > 0)
         std::fprintf(stderr, "radhydro: error: %lld snapshot/movie writes failed during the run (see above)\n",
                      output_write_failures());
