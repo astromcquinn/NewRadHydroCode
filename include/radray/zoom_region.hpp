@@ -25,14 +25,24 @@ struct Simulation;
 // last RT substep [1/s] (the RT cells' gamma(1); 0 before the first RT
 // step); vx, vy, vz: the gas velocity, proper peculiar km/s (momentum over
 // density times vel_unit, as the movie's vmag).
-enum ZoomField { kZfRho = 0, kZfTemp, kZfXHI, kZfGammaHI, kZfVx, kZfVy, kZfVz, kZfCount };
+//
+// Derived from the velocities of neighbouring cells (not in the default
+// lists): vort, the magnitude of the vorticity |curl v| in km/s per proper
+// kpc. Differences of the streamed fine cells: centred over the two
+// neighbours, (v(i+1) - v(i-1)) / 2 cells, one-sided at the faces of the
+// stencil box (amrex_zoom_region_stream), zero along an axis on which the
+// stencil box is one cell thick; in double from the float velocities, |curl|
+// = sqrt(wx^2 + wy^2 + wz^2) / cell. Fine cells filled from one coarser
+// cell have equal velocities: zero differences inside the coarse cell and
+// steps at its faces (the level index tells).
+enum ZoomField { kZfRho = 0, kZfTemp, kZfXHI, kZfGammaHI, kZfVx, kZfVy, kZfVz, kZfCount, kZfVort = kZfCount, kZfAll };
 // The name of a field and the reverse (-1: no such field)
 inline const char* zoom_field_name(int f) {
-  static const char* const names[kZfCount] = {"rho", "temp", "xHI", "gammaHI", "vx", "vy", "vz"};
-  return f >= 0 && f < kZfCount ? names[f] : "";
+  static const char* const names[kZfAll] = {"rho", "temp", "xHI", "gammaHI", "vx", "vy", "vz", "vort"};
+  return f >= 0 && f < kZfAll ? names[f] : "";
 }
 inline int zoom_field_index(const std::string& name) {
-  for (int f = 0; f < kZfCount; ++f)
+  for (int f = 0; f < kZfAll; ++f)
     if (name == zoom_field_name(f)) return f;
   return -1;
 }
@@ -79,7 +89,15 @@ using ZoomRegionFn = std::function<void(const ZoomRegionSlab&)>;
 // from_rt = true: every field from the RT levels' cells, which are the
 // current ones inside an RT step (the gas state is updated when the RT step
 // ends): for the movie frames written from the RT substeps.
+//
+// vort (kZfVort) needs the velocities of the neighbouring cells: the stream
+// then gathers the box grown by one cell on every side, cut to the stencil
+// box stencil_lo .. stencil_lo + stencil_n - 1 (which must contain the box;
+// null: the box itself, so one-sided differences at all its faces, as the
+// cube), and holds two slabs on rank 0. A frame one cell thick passes the
+// plane and its two neighbours as the stencil box along its normal.
 void amrex_zoom_region_stream(Simulation& s, const int lo[3], const int n[3], const std::vector<int>& fields,
-                              bool from_rt, const ZoomRegionFn& fn, std::int64_t max_slab_cells = std::int64_t(1) << 22);
+                              bool from_rt, const ZoomRegionFn& fn, std::int64_t max_slab_cells = std::int64_t(1) << 22,
+                              const int* stencil_lo = nullptr, const int* stencil_n = nullptr);
 
 }  // namespace radray

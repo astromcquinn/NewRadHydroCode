@@ -13,6 +13,10 @@ A frame field is either
                                    and ngam (Nfreq).
 
 movie/slab.txt (key = value; '#' comments) holds N, thick, axes and start.
+With movie_slab_centre set in the run the slabs do not pass through the box
+centre and each axis has its own first cell: slab.txt then also holds
+`starts` (one per axis of `axes`; `start` is the first of them), `centre`
+and `centre_from`; start_of(info, axis) is the first cell either way.
 The whole-box means x_HII,V and x_HII,M are in movie/frames.txt either way.
 A run restarted with movie_slab changed from 0 may hold both kinds; each
 frame file is read by its extension.
@@ -26,7 +30,8 @@ _INFO = {}
 
 
 def slab_info(movie_dir):
-    """dict(N, thick, axes, start) from movie_dir/slab.txt, or None."""
+    """dict(N, thick, axes, start) from movie_dir/slab.txt, or None; with
+    movie_slab_centre also starts (dict by axis letter) and centre."""
     movie_dir = os.path.abspath(movie_dir)
     if movie_dir not in _INFO:
         p = os.path.join(movie_dir, "slab.txt")
@@ -40,8 +45,16 @@ def slab_info(movie_dir):
                     d[k.strip()] = v.strip()
             info = dict(N=int(d["N"]), thick=int(d["thick"]), axes=d["axes"],
                         start=int(d["start"].split()[0]))
+            if "starts" in d:
+                info["starts"] = dict(zip(info["axes"], (int(x) for x in d["starts"].split())))
+                info["centre"] = [int(x) for x in d["centre"].split()]
         _INFO[movie_dir] = info
     return _INFO[movie_dir]
+
+
+def start_of(info, axis):
+    """First stored cell of the slab normal to axis (0, 1, 2)."""
+    return info["starts"][AXES[axis]] if "starts" in info else info["start"]
 
 
 def run_slab_info(rundir):
@@ -104,10 +117,11 @@ def plane_error(path, axis, i0, thick):
     if not is_slab(path):
         return None
     info = info_of(path)
-    s0, t = info["start"], info["thick"]
+    t = info["thick"]
     if AXES[axis] not in info["axes"]:
         return ("the slab frames hold slabs normal to %s only (movie_slab_axes); use --axis %s"
                 % (",".join(info["axes"]), info["axes"][0]))
+    s0 = start_of(info, axis)
     if i0 < s0 or i0 + thick > s0 + t:
         return ("the slab frames hold cells %d..%d along %s (movie_slab = %d); cells %d..%d "
                 "requested: choose --pos/--thick inside the slab" % (s0, s0 + t - 1, AXES[axis], t,
@@ -115,12 +129,15 @@ def plane_error(path, axis, i0, thick):
     return None
 
 
-def default_i0(N, thick, info):
+def default_i0(N, thick, info, axis=None):
     """First cell of the default plane: N//2 for full cubes (as before);
     with slab frames the plane of thick cells centred on N/2, kept inside
-    the slab (thick = 1: also N//2)."""
+    the slab (thick = 1: also N//2), or, with movie_slab_centre (the slab
+    normal to `axis` then starts at its own cell), centred in the slab."""
     if info is None:
         return N // 2
+    if "starts" in info and axis is not None:
+        return int(start_of(info, axis) + (info["thick"] - thick) // 2)
     i0 = N // 2 if thick == 1 else N // 2 - thick // 2
     return int(min(max(i0, info["start"]), info["start"] + info["thick"] - thick))
 
@@ -152,7 +169,7 @@ def read_cells(path, axis, i0, thick, N=None):
         err = plane_error(path, axis, i0, thick)
         if err:
             raise ValueError("%s: %s" % (path, err))
-        return _cells(slab_block(path, axis), axis, i0 - info_of(path)["start"], thick)
+        return _cells(slab_block(path, axis), axis, i0 - start_of(info_of(path), axis), thick)
     N = N or cube_N(path)
     a = np.memmap(path, dtype="<f4", mode="r", shape=(N, N, N), order="F")
     return _cells(a, axis, i0, thick)

@@ -163,6 +163,17 @@ struct RunParams {
   // movie/slab.txt
   int movie_slab = 0;
   std::string movie_slab_axes = "xyz";
+  // movie_slab_centre (movie_slab > 0; default unset: the box centre, as
+  // before): `i j k`, the base cell through which the slab normal to each
+  // axis passes (first cell c - t/2, kept inside the box), or `zoom`: the
+  // base cell at the middle of the finest level's bounding box at the first
+  // frame, kept for the run (slab.txt records it and a restart reads it
+  // there), which also puts the plane of the zoom_movie frames at the middle
+  // of that base cell along fields_levels_axis, so the two show one plane
+  // (with fields_levels_index >= 0 that index is the centre along the axis).
+  // Set: slab.txt gains the lines centre, centre_from and starts.
+  int movie_slab_centre_mode = 0;  // 0 unset, 1 given, 2 zoom
+  int movie_slab_centre[3] = {0, 0, 0};
   // movie_every_substep = 1: a frame after every RT substep (movie_dz > 0
   // still turns the movie on; for the tests of the substep-averaged fields)
   int movie_every_substep = 0;
@@ -215,7 +226,9 @@ struct RunParams {
   //   zoom_region_level: the level whose bounding box is the region (the
   //     in-plane window of the frames, the box of the cube); 0 (default):
   //     the finest level in use.
-  //   Fields: rho temp xHI gammaHI vx vy vz (zoom_region.hpp).
+  //   Fields: rho temp xHI gammaHI vx vy vz, and vort, |curl v| in km/s per
+  //   proper kpc from the neighbouring fine cells (zoom_region.hpp; not in
+  //   the defaults).
   int zoom_movie = 0;
   std::string zoom_movie_fields = "rho,temp,xHI";
   int zoom_cube = 0;
@@ -357,6 +370,17 @@ void set_run_param(RunParams& P, const std::string& key_in, const std::string& v
       if ((val[i] != 'x' && val[i] != 'y' && val[i] != 'z') || val.find(val[i]) != i)
         throw std::runtime_error("movie_slab_axes must be distinct letters of xyz, e.g. xyz or z");
     P.movie_slab_axes = val;
+  }
+  else if (key == "movie_slab_centre") {
+    if (val == "zoom") {
+      P.movie_slab_centre_mode = 2;
+    } else {
+      std::istringstream in(val);
+      std::string rest;
+      if (!(in >> P.movie_slab_centre[0] >> P.movie_slab_centre[1] >> P.movie_slab_centre[2]) || (in >> rest))
+        throw std::runtime_error("movie_slab_centre must be three base cells `i j k` or `zoom`");
+      P.movie_slab_centre_mode = 1;
+    }
   }
   else if (key == "fields")
     P.fields = val;
@@ -951,7 +975,7 @@ int main(int argc, char** argv) {
       std::vector<int> v;
       while (in >> tok) {
         const int q = zoom_field_index(tok);
-        if (q < 0) throw std::runtime_error(key + ": unknown field " + tok + " (rho temp xHI gammaHI vx vy vz)");
+        if (q < 0) throw std::runtime_error(key + ": unknown field " + tok + " (rho temp xHI gammaHI vx vy vz vort)");
         if (std::find(v.begin(), v.end(), q) != v.end()) throw std::runtime_error(key + ": " + tok + " listed twice");
         v.push_back(q);
       }
@@ -964,6 +988,15 @@ int main(int argc, char** argv) {
       throw std::runtime_error("zoom_movie and zoom_cube need the gas on refined levels (amrex_state = 1 and "
                                "amrex_max_level > 0, as a zoom_levels = 1 run has)");
     if (P.zoom_movie && !(P.movie_dz > 0)) throw std::runtime_error("zoom_movie = 1 needs movie_dz > 0");
+    if (P.movie_slab_centre_mode && !(P.movie_dz > 0 && P.movie_slab > 0))
+      throw std::runtime_error("movie_slab_centre needs movie_dz > 0 and movie_slab > 0");
+    if (P.movie_slab_centre_mode == 2 && (!on_level || cfg.amrex_max_level < 1))
+      throw std::runtime_error("movie_slab_centre = zoom needs the gas on refined levels (amrex_state = 1 and "
+                               "amrex_max_level > 0, as a zoom_levels = 1 run has)");
+    if (P.movie_slab_centre_mode == 1)
+      for (int d = 0; d < 3; ++d)
+        if (P.movie_slab_centre[d] < 0 || P.movie_slab_centre[d] >= cfg.Nrt)
+          throw std::runtime_error("movie_slab_centre: the cells must be within 0..N-1");
     if (cfg.T_max > 0 && (cfg.hydro_scheme != HydroScheme::Unsplit ||
                           !(cfg.T_max > cfg.T_min && cfg.T_max > cfg.thermal_floor)))
       throw std::runtime_error("T_max > 0 needs the unsplit hydro (hydro_scheme = unsplit) "
@@ -1618,6 +1651,51 @@ int main(int argc, char** argv) {
     const int mN = cfg.Nrt;
     const int mt = std::min(P.movie_slab, mN);
     const int ms0 = mN / 2 - mt / 2;
+    // the first cell of the slab normal to each axis: ms0, or by
+    // movie_slab_centre (slab_c: the centre cells once they are known)
+    int ms0v[3] = {ms0, ms0, ms0}, slab_c[3] = {-1, -1, -1};
+    bool slab_centre_known = false;
+    auto set_slab_centre = [&](const int c[3]) {
+      for (int d = 0; d < 3; ++d) {
+        slab_c[d] = c[d];
+        ms0v[d] = std::min(std::max(c[d] - mt / 2, 0), mN - mt);
+      }
+      slab_centre_known = true;
+    };
+    if (P.movie_slab_centre_mode == 1) set_slab_centre(P.movie_slab_centre);
+    // movie/slab.txt: the slab geometry, for the tools (tools/movies/movie_frames.py)
+    auto slab_txt = [&]() {
+      std::ostringstream sd;
+      sd << "# movie slab frames (movie_slab, docs/movies.md): frame_NNNNN_<field>.slab holds,\n"
+            "# for each axis in 'axes' in turn, the cells start .. start+thick-1 (0-based) along\n"
+            "# that axis and all N along the others: float32, Fortran order (ncomp, nx, ny, nz)\n"
+         << "N = " << mN << "\nthick = " << mt << "\naxes = " << P.movie_slab_axes << "\nstart = "
+         << ms0v[P.movie_slab_axes[0] - 'x'] << "\n";
+      if (P.movie_slab_centre_mode) {
+        sd << "# movie_slab_centre: the slab normal to an axis passes through the base cell `centre` (x y z);\n"
+              "# starts: its first cell for each axis of 'axes' in turn (start: the first of them)\n"
+           << "centre = " << slab_c[0] << " " << slab_c[1] << " " << slab_c[2] << "\ncentre_from = "
+           << (P.movie_slab_centre_mode == 2 ? "zoom" : "given") << "\nstarts =";
+        for (char a : P.movie_slab_axes) sd << " " << ms0v[a - 'x'];
+        sd << "\n";
+      }
+      return sd.str();
+    };
+    // movie_slab_centre = zoom: the centre is fixed at the first frame (every
+    // rank: the grids are known on each) and written to slab.txt by rank 0
+    auto fix_slab_centre = [&]() {
+      if (P.movie_slab_centre_mode != 2 || slab_centre_known) return;
+      const ZoomRegionGeom g = amrex_zoom_region_geom(0);
+      int c[3];
+      for (int d = 0; d < 3; ++d) c[d] = g.mid[d] >> g.finest;
+      if (P.fields_levels_index >= 0) c[P.fields_levels_axis] = P.fields_levels_index;
+      set_slab_centre(c);
+      if (io) {
+        std::ofstream sout(odir + "/movie/slab.txt");
+        sout << slab_txt();
+        std::printf(" movie_slab_centre = zoom: base cell %d %d %d (finest level %d)\n", c[0], c[1], c[2], g.finest);
+      }
+    };
     std::vector<float> slabbuf;
     auto write_slabs = [&](const std::string& path, const std::vector<float>& v) {
       const std::int64_t nc = static_cast<std::int64_t>(mN) * mN * mN;
@@ -1626,8 +1704,8 @@ int main(int argc, char** argv) {
       for (char a : P.movie_slab_axes) {
         int lo[3] = {0, 0, 0}, hi[3] = {mN, mN, mN};
         const int d = a - 'x';
-        lo[d] = ms0;
-        hi[d] = ms0 + mt;
+        lo[d] = ms0v[d];
+        hi[d] = ms0v[d] + mt;
         for (int k = lo[2]; k < hi[2]; ++k)
           for (int j = lo[1]; j < hi[1]; ++j) {
             const std::int64_t c0 =
@@ -1691,8 +1769,8 @@ int main(int argc, char** argv) {
       for (std::size_t ai = 0; ai < P.movie_slab_axes.size(); ++ai) {
         int lo[3] = {0, 0, 0}, hi[3] = {mN, mN, mN};
         const int d = P.movie_slab_axes[ai] - 'x';
-        lo[d] = ms0;
-        hi[d] = ms0 + mt;
+        lo[d] = ms0v[d];
+        hi[d] = ms0v[d] + mt;
         std::vector<float>& out = blocks[ai];
         for (int k = std::max(lo[2], k0); k < std::min(hi[2], k0 + nk); ++k)
           for (int j = lo[1]; j < hi[1]; ++j) {
@@ -1812,14 +1890,22 @@ int main(int argc, char** argv) {
       const ZoomRegionGeom g = amrex_zoom_region_geom(P.zoom_region_level);
       const int axis = P.fields_levels_axis, F = 1 << g.finest;
       if (P.fields_levels_index >= cfg.Ngas) throw std::runtime_error("fields_levels_index must be within 0..N-1");
-      const int plane = P.fields_levels_index >= 0 ? P.fields_levels_index * F + F / 2 : g.mid[axis];
+      // the plane: the middle of base cell fields_levels_index, or of the
+      // fixed cell of movie_slab_centre = zoom, else the middle of the finest
+      // level's bounding box (which moves with the levels)
+      const int plane = P.fields_levels_index >= 0 ? P.fields_levels_index * F + F / 2
+                        : P.movie_slab_centre_mode == 2 ? slab_c[axis] * F + F / 2 : g.mid[axis];
       int lo[3] = {g.lo[0], g.lo[1], g.lo[2]}, n[3] = {g.n[0], g.n[1], g.n[2]};
       lo[axis] = plane;
       n[axis] = 1;
+      // vort: the differences along the normal take the two neighbouring planes
+      int slo[3] = {lo[0], lo[1], lo[2]}, sn[3] = {n[0], n[1], n[2]};
+      slo[axis] = std::max(plane - 1, 0);
+      sn[axis] = std::min(plane + 1, g.nf - 1) - slo[axis] + 1;
       std::vector<float> fr;
       amrex_zoom_region_stream(s, lo, n, zmovie_fields, in_rt_substep, [&](const ZoomRegionSlab& sl) {
         fr.insert(fr.end(), sl.data, sl.data + sl.ncell() * sl.ncomp);
-      });
+      }, std::int64_t(1) << 22, slo, sn);
       if (!io) return;
       char name[64];
       std::snprintf(name, sizeof name, "/movie/zoom_frame_%05d.bin", dst.movie_frame);
@@ -1880,7 +1966,7 @@ int main(int argc, char** argv) {
         << "# <field>." << tag << ": float32 (nx, ny, nz) in Fortran order (x fastest); level." << tag
         << ": uint8, the level\n# each cell's values come from (a coarser cell fills its fine cells unchanged)\n"
         << "tag = " << tag << "\nistep = " << s.clk.istep << "\n";
-      char num[512];
+      char num[1024];
       std::snprintf(num, sizeof num, "redshift = %.9g\nscalefactor = %.9g\n", s.clk.redshift, s.clk.scalefactor);
       t << num << "fields =";
       for (int f : zcube_fields) t << " " << zoom_field_name(f);
@@ -1892,8 +1978,12 @@ int main(int argc, char** argv) {
                     "# box: comoving Mpc/h; hubble0: h; cell_cm: the proper size of a fine cell [cm]; nH_mean: the mean proper\n"
                     "# hydrogen density [cm^-3] (n_H = rho nH_mean); rho: in units of the mean baryon density;\n"
                     "# temp [K]; xHI = n_HI / n_H; gammaHI [1/s], last RT substep (rt_levels = 0: no RT yet, zeros);\n"
-                    "# vx vy vz: proper peculiar velocity [km/s]\n"
+                    "# vx vy vz: proper peculiar velocity [km/s]\n%s"
                     "box = %.9g\nhubble0 = %.9g\nomegam = %.9g\ncell_cm = %.9e\nnH_mean = %.9e\nrt_levels = %d\n",
+                    std::find(zcube_fields.begin(), zcube_fields.end(), static_cast<int>(kZfVort)) != zcube_fields.end()
+                        ? "# vort: |curl v| [km/s per proper kpc], centred differences of the fine cells, one-sided at the\n"
+                          "# cube's faces (zero inside a cell filled from a coarser level, steps at its faces)\n"
+                        : "",
                     cfg.box, cfg.cosmo.hubble0, cfg.cosmo.omegam, s.units.x_unit / (1 << g.finest), s.units.nH_avg,
                     s.amrex ? 1 : 0);
       t << num;
@@ -1906,6 +1996,7 @@ int main(int argc, char** argv) {
     };
 
     auto write_frame = [&](const Simulation& ss) {
+      fix_slab_centre();
       write_zoom_frame(ss);
       if (on_level) {
         write_frame_streamed(ss);
@@ -1962,30 +2053,38 @@ int main(int argc, char** argv) {
       dst.movie_next -= P.movie_dz;
     };
     if (P.movie_dz > 0) {
+      if (P.movie_slab_centre_mode == 2 && !restart_from.empty()) {
+        // a restart keeps the centre the run fixed at its first frame
+        // (every rank reads it; the file does not change during a restart's setup)
+        std::ifstream in(odir + "/movie/slab.txt");
+        std::string line;
+        while (std::getline(in, line)) {
+          int c[3];
+          if (std::sscanf(line.c_str(), "centre = %d %d %d", &c[0], &c[1], &c[2]) == 3) set_slab_centre(c);
+        }
+      }
       if (io) {
         std::filesystem::create_directories(odir + "/movie");
         if (P.movie_slab > 0) {
           if (P.movie_slab > mN)
             throw std::runtime_error("movie_slab = " + std::to_string(P.movie_slab) + " > N = " +
                                      std::to_string(mN));
-          // the slab geometry, for the tools (tools/movies/movie_frames.py)
-          std::ostringstream sd;
-          sd << "# movie slab frames (movie_slab, docs/movies.md): frame_NNNNN_<field>.slab holds,\n"
-                "# for each axis in 'axes' in turn, the cells start .. start+thick-1 (0-based) along\n"
-                "# that axis and all N along the others: float32, Fortran order (ncomp, nx, ny, nz)\n"
-             << "N = " << mN << "\nthick = " << mt << "\naxes = " << P.movie_slab_axes
-             << "\nstart = " << ms0 << "\n";
           const std::string sp = odir + "/movie/slab.txt";
-          if (!restart_from.empty() && std::filesystem::exists(sp)) {
-            std::ifstream in(sp);
-            std::stringstream prev;
-            prev << in.rdbuf();
-            if (prev.str() != sd.str())
-              throw std::runtime_error(sp + " differs from movie_slab/movie_slab_axes of this run: "
-                                       "keep them the same at every restart");
-          } else {
-            std::ofstream sout(sp);
-            sout << sd.str();
+          const bool had = !restart_from.empty() && std::filesystem::exists(sp);
+          // movie_slab_centre = zoom: unknown until the first frame
+          // (fix_slab_centre writes the file then)
+          if (P.movie_slab_centre_mode != 2 || slab_centre_known) {
+            if (had) {
+              std::ifstream in(sp);
+              std::stringstream prev;
+              prev << in.rdbuf();
+              if (prev.str() != slab_txt())
+                throw std::runtime_error(sp + " differs from movie_slab/movie_slab_axes/movie_slab_centre of this run: "
+                                         "keep them the same at every restart");
+            } else {
+              std::ofstream sout(sp);
+              sout << slab_txt();
+            }
           }
         }
         movielog.open(odir + "/movie/frames.txt", logmode);

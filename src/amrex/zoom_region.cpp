@@ -18,6 +18,7 @@
 #include "radray/zoom_region.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
@@ -32,6 +33,7 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include "gas_state.hpp"
+#include "radray/constants.hpp"
 #include "radray/kernels/rt_cell.hpp"
 #include "radray/simulation.hpp"
 #include "rt_level_base.hpp"
@@ -106,8 +108,10 @@ ZoomRegionGeom amrex_zoom_region_geom(int region_level) {
   return g;
 }
 
-void amrex_zoom_region_stream(Simulation& s, const int lo[3], const int n[3], const std::vector<int>& fields,
-                              bool from_rt, const ZoomRegionFn& fn, std::int64_t max_slab_cells) {
+namespace {
+// The stream of the fields that are a cell's own (zoom_region.hpp)
+void stream_raw(Simulation& s, const int lo[3], const int n[3], const std::vector<int>& fields, bool from_rt,
+                const ZoomRegionFn& fn, std::int64_t max_slab_cells) {
   const gs::GasState* st = gs::active();
   if (!st) throw std::runtime_error("the refined region's diagnostics (zoom_movie, zoom_cube) need amrex_state = 1");
   const rtl::LevelBase* rt = rtl::rt_level_ptr(s);
@@ -262,6 +266,125 @@ void amrex_zoom_region_stream(Simulation& s, const int lo[3], const int n[3], co
     sl.data = out.data();
     fn(sl);
   }
+}
+}  // namespace
+
+void amrex_zoom_region_stream(Simulation& s, const int lo[3], const int n[3], const std::vector<int>& fields,
+                              bool from_rt, const ZoomRegionFn& fn, std::int64_t max_slab_cells, const int* stencil_lo,
+                              const int* stencil_n) {
+  const int nfld = static_cast<int>(fields.size());
+  bool want_vort = false;
+  for (int f : fields) {
+    if (f < 0 || f >= kZfAll) throw std::runtime_error("zoom region: unknown field");
+    want_vort = want_vort || f == kZfVort;
+  }
+  if (!want_vort) {
+    stream_raw(s, lo, n, fields, from_rt, fn, max_slab_cells);
+    return;
+  }
+  const gs::GasState* st = gs::active();
+  if (!st) throw std::runtime_error("the refined region's diagnostics (zoom_movie, zoom_cube) need amrex_state = 1");
+  // the box gathered: one more cell on every side, inside the stencil box
+  int e0[3], en[3], off[3];
+  for (int d = 0; d < 3; ++d) {
+    const int L = stencil_lo ? stencil_lo[d] : lo[d];
+    const int H = stencil_lo && stencil_n ? stencil_lo[d] + stencil_n[d] - 1 : lo[d] + n[d] - 1;
+    if (n[d] < 1 || L > lo[d] || H < lo[d] + n[d] - 1) throw std::runtime_error("zoom region: the stencil box must contain the box");
+    e0[d] = std::max(lo[d] - 1, L);
+    en[d] = std::min(lo[d] + n[d], H) - e0[d] + 1;
+    off[d] = lo[d] - e0[d];
+  }
+  // the fields gathered: the cells' own among those asked, and the velocities
+  std::vector<int> raw, src(static_cast<std::size_t>(nfld), -1);
+  auto pos_of = [&](int f) {
+    for (std::size_t m = 0; m < raw.size(); ++m)
+      if (raw[m] == f) return static_cast<int>(m);
+    raw.push_back(f);
+    return static_cast<int>(raw.size()) - 1;
+  };
+  for (int m = 0; m < nfld; ++m)
+    if (fields[static_cast<std::size_t>(m)] != kZfVort) src[static_cast<std::size_t>(m)] = pos_of(fields[static_cast<std::size_t>(m)]);
+  const int pv[3] = {pos_of(kZfVx), pos_of(kZfVy), pos_of(kZfVz)};
+  const int rnc = static_cast<int>(raw.size()) + 1, ncomp = nfld + 1;
+  const double cell_kpc = s.units.x_unit / static_cast<double>(1 << st->finest) / (pc::Mpc2cm / 1e3);  // proper
+  const std::size_t ex = static_cast<std::size_t>(en[0]), ey = static_cast<std::size_t>(en[1]), eplane = ex * ey;
+  const int nx = n[0], ny = n[1];
+
+  // Rank 0 holds the slab before the newest one (held), the velocities of
+  // the plane before it (below) and, while a slab is worked on, a pointer to
+  // the plane after it.
+  std::vector<float> held, below, out;
+  int hk0 = 0, hnk = 0;
+  auto work = [&](const float* above) {
+    if (hnk == 0) return;
+    // the planes of the held slab that are in the box
+    const int k_first = std::max(hk0, off[2]), k_last = std::min(hk0 + hnk - 1, off[2] + n[2] - 1);
+    if (k_last >= k_first) {
+      const int nk = k_last - k_first + 1;
+      out.resize(static_cast<std::size_t>(nk) * nx * ny * ncomp);
+      const float* hp = held.data();
+      const float* bp = below.data();
+      float* op = out.data();
+      // the velocity component c of the cell (i, j, k) of the gathered box
+      auto V = [&](int c, int i, int j, int k) -> double {
+        const std::size_t q = static_cast<std::size_t>(i) + ex * static_cast<std::size_t>(j);
+        if (k < hk0) return static_cast<double>(bp[q * 3 + static_cast<std::size_t>(c)]);
+        if (k >= hk0 + hnk) return static_cast<double>(above[q * static_cast<std::size_t>(rnc) + static_cast<std::size_t>(pv[c])]);
+        return static_cast<double>(hp[(q + eplane * static_cast<std::size_t>(k - hk0)) * static_cast<std::size_t>(rnc) +
+                                      static_cast<std::size_t>(pv[c])]);
+      };
+      // d v_c / d x_d in velocity per cell
+      auto D = [&](int c, int d, int i, int j, int k) -> double {
+        int a[3] = {i, j, k}, b[3] = {i, j, k};
+        a[d] = std::max(a[d] - 1, 0);
+        b[d] = std::min(b[d] + 1, en[d] - 1);
+        if (a[d] == b[d]) return 0.0;
+        return (V(c, b[0], b[1], b[2]) - V(c, a[0], a[1], a[2])) / static_cast<double>(b[d] - a[d]);
+      };
+#pragma omp parallel for schedule(static) collapse(2)
+      for (int kk = 0; kk < nk; ++kk)
+        for (int jj = 0; jj < ny; ++jj) {
+          const int k = k_first + kk, j = jj + off[1];
+          for (int ii = 0; ii < nx; ++ii) {
+            const int i = ii + off[0];
+            const float* r = hp + (static_cast<std::size_t>(i) + ex * static_cast<std::size_t>(j) +
+                                   eplane * static_cast<std::size_t>(k - hk0)) * static_cast<std::size_t>(rnc);
+            float* o = op + (static_cast<std::size_t>(ii) + static_cast<std::size_t>(nx) *
+                                                                 (static_cast<std::size_t>(jj) + static_cast<std::size_t>(ny) * kk)) *
+                                static_cast<std::size_t>(ncomp);
+            for (int m = 0; m < nfld; ++m)
+              if (src[static_cast<std::size_t>(m)] >= 0) o[m] = r[src[static_cast<std::size_t>(m)]];
+            const double wx = D(2, 1, i, j, k) - D(1, 2, i, j, k);
+            const double wy = D(0, 2, i, j, k) - D(2, 0, i, j, k);
+            const double wz = D(1, 0, i, j, k) - D(0, 1, i, j, k);
+            const float w = static_cast<float>(std::sqrt(wx * wx + wy * wy + wz * wz) / cell_kpc);
+            for (int m = 0; m < nfld; ++m)
+              if (src[static_cast<std::size_t>(m)] < 0) o[m] = w;
+            o[nfld] = r[rnc - 1];
+          }
+        }
+      ZoomRegionSlab sl;
+      sl.k0 = k_first - off[2];
+      sl.nk = nk;
+      sl.nx = nx;
+      sl.ny = ny;
+      sl.ncomp = ncomp;
+      sl.data = out.data();
+      fn(sl);
+    }
+    // the last plane's velocities, for the slab that follows
+    below.resize(eplane * 3);
+    const float* lp = held.data() + eplane * static_cast<std::size_t>(hnk - 1) * static_cast<std::size_t>(rnc);
+    for (std::size_t q = 0; q < eplane; ++q)
+      for (int c = 0; c < 3; ++c) below[q * 3 + static_cast<std::size_t>(c)] = lp[q * static_cast<std::size_t>(rnc) + static_cast<std::size_t>(pv[c])];
+  };
+  stream_raw(s, e0, en, raw, from_rt, [&](const ZoomRegionSlab& sl) {
+    work(sl.data);
+    held.assign(sl.data, sl.data + sl.ncell() * sl.ncomp);
+    hk0 = sl.k0;
+    hnk = sl.nk;
+  }, max_slab_cells);
+  work(nullptr);  // (rank 0: the last slab; nothing is held on the others)
 }
 
 }  // namespace radray

@@ -50,6 +50,8 @@ def slab_geom(mdir):
         if "=" in line and not line.startswith("#"):
             k, v = [x.strip() for x in line.split("=", 1)]
             g[k] = v
+    if "starts" in g and len(set(g["starts"].split())) > 1:
+        sys.exit("slab.txt: movie_slab_centre put the slabs at different cells per axis; not supported here")
     return int(g["N"]), int(g["thick"]), g["axes"], int(g["start"])
 
 

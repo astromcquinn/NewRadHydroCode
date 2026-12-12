@@ -268,7 +268,7 @@ def plane_start(run, args, i0=None):
     elif args.pos is not None:
         i0 = int(np.floor(args.pos / (run.box / N))) % N
     else:
-        i0 = mf.default_i0(N, thick, run.slab)
+        i0 = mf.default_i0(N, thick, run.slab, ax)
     for fr in run.frames:
         for p in fr["files"].values():
             err = mf.plane_error(p, ax, i0, thick)

@@ -1977,7 +1977,9 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                        ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro>
                        ${amrex_runs}/zoom_levels/problem --quiet ${zoom_sets} --set run_steps=2
                        --set "zdata1=85 75" --set movie_dz=12 --set movie_z0=100 --set zoom_movie=1
-                       --set zoom_movie_fields=rho,temp,xHI,gammaHI,vx,vy,vz --set zoom_cube=1)
+                       --set zoom_movie_fields=rho,temp,xHI,gammaHI,vx,vy,vz,vort --set zoom_cube=1
+                       --set zoom_cube_fields=rho,temp,xHI,gammaHI,vx,vy,vz,vort --set movie_slab=1
+                       --set movie_slab_centre=zoom)
       set_tests_properties(amrex_zoom_region_ranks PROPERTIES TIMEOUT 1800
                            LABELS "amrex;amrex_pm;amr;level_solve;zoom;full" ENVIRONMENT OMP_NUM_THREADS=1
                            RUN_SERIAL TRUE FIXTURES_REQUIRED zoom_levels_problem)

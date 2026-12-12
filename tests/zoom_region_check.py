@@ -41,7 +41,8 @@ N = 16
 BOX1 = (4, 4, 4, 11, 11, 11)  # base cells, inclusive (level 1)
 BOX2 = (6, 6, 6, 9, 9, 9)     # level 2
 INDEX = 7                      # the plane: base cell 7 along z, inside both boxes
-FIELDS = ["rho", "temp", "xHI", "gammaHI", "vx", "vy", "vz"]
+FIELDS = ["rho", "temp", "xHI", "gammaHI", "vx", "vy", "vz", "vort"]
+OWN = FIELDS[:-1]              # (vort: from the neighbouring cells' velocities)
 STEPS = 4
 
 
@@ -73,7 +74,8 @@ def main():
     sets = ["run_steps=%d" % STEPS, "land_outputs=1", "amrex_max_level=2", "amrex_refine_mass=1e9", "amrex_n_error_buf=0",
             "amrex_refine_box=" + box, "amrex_max_grid_size=8", "fields_levels=1", f"fields_levels_index={INDEX}",
             "fields=fHI,temp,rhog", "movie_dz=0.5", "movie_every_substep=1", "zoom_movie=1",
-            "zoom_movie_fields=" + ",".join(FIELDS), "zoom_cube=1", "zoom_region_level=1"]
+            "zoom_movie_fields=" + ",".join(FIELDS), "zoom_cube=1", "zoom_cube_fields=" + ",".join(FIELDS),
+            "zoom_region_level=1"]
     outs = {}
     for npr in [int(x) for x in nps.split()]:
         out = os.path.join(work, f"np{npr}")
@@ -126,6 +128,8 @@ def main():
         a = cube[name]
         if not np.all(np.isfinite(a)):
             bad.append(f"cube {name}: non-finite values")
+        if name == "vort":
+            continue
         b = blk(a)
         if not (np.array_equal((b.max(axis=(1, 3, 5)) == b.min(axis=(1, 3, 5)))[l1], np.ones(int(l1.sum()), bool))):
             bad.append(f"cube {name}: level-1 cells not constant over their 2^3 fine cells")
@@ -154,6 +158,21 @@ def main():
     print(f"cube {tag} (step {istep}): {n0}, levels {dict(zip(*np.unique(lev, return_counts=True)))}, "
           f"gammaHI max {g.max():.4g}, x_HI min {cube['xHI'].min():.4g}, |v| max "
           f"{max(np.abs(cube[q]).max() for q in ('vx', 'vy', 'vz')):.4g} km/s")
+
+    # ---- vort: the cube's against the statistics tool's |curl v| of the cube's
+    # velocities (the same stencil, in numpy)
+    sys.path.insert(0, os.path.join(src, "tools", "analysis"))
+    sys.path.insert(0, os.path.join(src, "tools", "movies"))
+    import movie_frames as mf
+    import zoom_region_stats as zrs
+    zc = zrs.Cube(out, tag)
+    wst = zrs.vorticity(zc, os.path.join(work, "vort_tool.bin"))
+    wt = np.fromfile(os.path.join(work, "vort_tool.bin"), "<f4").reshape(n0, order="F")
+    dw = float(np.abs(cube["vort"] - wt).max() / wt.max())
+    print(f"cube vort against the tool's |curl v|: max difference {dw:.2e} of the maximum {wt.max():.4g} km/s/kpc; "
+          f"rms over the cells with the stencil on level 2 ({wst['mask_fraction']:.3f}): {wst.get('rms', 0):.4g} km/s/kpc")
+    if not (dw < 2e-6 and wt.max() > 0):
+        bad.append(f"cube vort differs from the tool's ({dw})")
 
     # ---- the frames
     zf = keyvals(os.path.join(out, "movie", "zoom_frame.txt"))
@@ -196,6 +215,19 @@ def main():
               f"{'identical to the cube' if ok else 'max |diff| %g' % np.abs(q - cube['gammaHI'][:, :, kz]).max()}")
         if not ok:
             bad.append("frame gammaHI differs from the cube's of the same step")
+        # vort: the frame's velocities are the RT cells' inside the step; where they are the
+        # cube's (the RT does not move the gas), the frame's vort is the cube's on the plane
+        same_v = all(np.array_equal(a[FIELDS.index(q)], cube[q][:, :, kz]) for q in ("vx", "vy", "vz"))
+        dv = float(np.abs(a[FIELDS.index("vort")] - cube["vort"][:, :, kz]).max() / wt.max())
+        print(f"frame {last} vort: velocities {'identical to' if same_v else 'not'} the cube's, vort max difference "
+              f"{dv:.2e} of the maximum (plane {kz} of the cube's {n0[2]})")
+        if same_v and not dv < 2e-6:
+            bad.append(f"frame vort is not the cube's on the plane ({dv})")
+        if not same_v:
+            # the frame's own velocities on its three planes are not in the files: its vort is
+            # then only checked for the in-plane part being finite
+            if not np.all(np.isfinite(a[FIELDS.index("vort")])):
+                bad.append("frame vort not finite")
         for name, m, tol in (("rho", 0, 1e-6), ("xHI", 1, 1e-5), ("temp", 4, 5e-2)):
             q, ref = a[FIELDS.index(name)], sl[m][win]
             d = float((np.abs(q - ref) / np.maximum(np.abs(ref), 1e-30)).max()) if name != "xHI" else float(np.abs(q - ref).max())
@@ -215,6 +247,94 @@ def main():
         print(f"{npr} ranks against {min(outs)}: {len(rel) - len(nd)} of {len(rel)} zoom files identical")
         if nd:
             bad.append(f"{npr} ranks: {len(nd)} files differ, first {nd[0]}")
+    # ---- movie_slab_centre: the whole-box slabs through a given cell and through the refined
+    # region, against the full-cube frames of the run above; a restart keeps the zoom centre
+    full = out
+    lines = [ln for ln in open(os.path.join(full, "movie", "frames.txt")) if not ln.startswith("#")]
+    cen_zoom = [(BOX2[d] * F + (BOX2[3 + d] + 1) * F) // 2 // F for d in range(3)]
+    cen_zoom[2] = INDEX   # (fields_levels_index rules along the axis of the zoom frames)
+    mset = [s for s in sets if not s.startswith("zoom_cube")]
+    for name, extra, t, cen, frm in (("slab_given", ["movie_slab=2", "movie_slab_centre=3 12 5"], 2, [3, 12, 5], "given"),
+                                     ("slab_zoom", ["movie_slab=1", "movie_slab_centre=zoom", "restart_every=2",
+                                                    "restart_keep_latest=0"], 1, cen_zoom, "zoom")):
+        o = os.path.join(work, name)
+        cmd = [drv, prob, o, "--quiet"]
+        for s in mset + extra:
+            cmd += ["--set", s]
+        with open(o + ".log", "w") as f:
+            r = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT)
+        if r.returncode != 0:
+            print(open(o + ".log").read()[-3000:])
+            sys.exit(f"driver failed: {name}")
+        info = mf.run_slab_info(o)
+        st = keyvals(os.path.join(o, "movie", "slab.txt"))
+        starts = [min(max(c - t // 2, 0), N - t) for c in cen]
+        if (info.get("centre") != cen or info.get("starts") != dict(zip("xyz", starts)) or st.get("centre_from") != frm
+                or info["start"] != starts[0] or info["thick"] != t):
+            bad.append(f"{name}: slab.txt {st}, expected centre {cen}, starts {starts}")
+            continue
+        n = 0
+        for ln in lines:
+            fr = int(ln.split()[0])
+            for fld in ("fHI", "temp"):
+                c3 = np.fromfile(os.path.join(full, "movie", "frame_%05d_%s.bin" % (fr, fld)), "<f4").reshape((N,) * 3, order="F")
+                ps = os.path.join(o, "movie", "frame_%05d_%s.slab" % (fr, fld))
+                want = b"".join(np.take(c3, range(starts[d], starts[d] + t), axis=d).ravel(order="F").tobytes() for d in range(3))
+                n += 1
+                if not (os.path.exists(ps) and open(ps, "rb").read() == want and all(
+                        np.array_equal(mf.read_cells(ps, d, starts[d], t), np.take(c3, range(starts[d], starts[d] + t), axis=d))
+                        for d in range(3))):
+                    bad.append(f"{name}: frame {fr} {fld} is not the slab of the full cube")
+                    break
+        zrow = [ln.split() for ln in open(os.path.join(o, "movie", "zoom_frames.txt")) if not ln.startswith("#")]
+        zsame = all(open(os.path.join(o, "movie", "zoom_frame_%05d.bin" % int(r[0])), "rb").read() ==
+                    open(os.path.join(full, "movie", "zoom_frame_%05d.bin" % int(r[0])), "rb").read() for r in zrow)
+        print(f"{name}: centre {cen}, starts {starts}; {n} slab files are the slabs of the full cubes; the zoom frames "
+              f"{'identical to' if zsame else 'DIFFER from'} the first run's (plane {zrow[0][6]})")
+        if not zsame or len(zrow) != len(rows) or n == 0:
+            bad.append(f"{name}: the zoom frames changed")
+        if frm == "zoom":
+            # the restart from step 2 reads the centre from slab.txt and writes the same frames
+            o2 = os.path.join(work, name + "_restart")
+            os.makedirs(os.path.join(o2, "movie"))
+            shutil.copy(os.path.join(o, "movie", "slab.txt"), os.path.join(o2, "movie", "slab.txt"))
+            cmd = [drv, prob, o2, "--quiet", "--restart", os.path.join(o, "restart", "checkpoint_0002.bin")]
+            for s in mset + extra:
+                cmd += ["--set", s]
+            with open(o2 + ".log", "w") as f:
+                r = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT)
+            if r.returncode != 0:
+                print(open(o2 + ".log").read()[-3000:])
+                sys.exit("driver failed: the restart with movie_slab_centre = zoom")
+            # (run_steps counts from the restart: the restarted run goes on past the first run's
+            # last step; the frames both wrote are compared)
+            fl = sorted(os.path.basename(q) for q in glob.glob(os.path.join(o2, "movie", "*frame_0*"))
+                        if os.path.exists(os.path.join(o, "movie", os.path.basename(q))))
+            nd = [q for q in fl if open(os.path.join(o2, "movie", q), "rb").read() != open(os.path.join(o, "movie", q), "rb").read()]
+            same_txt = open(os.path.join(o2, "movie", "slab.txt")).read() == open(os.path.join(o, "movie", "slab.txt")).read()
+            print(f"{name}: restart from step 2: {len(fl) - len(nd)} of {len(fl)} frame files identical, slab.txt "
+                  f"{'unchanged' if same_txt else 'CHANGED'}")
+            if nd or len(fl) < 12 or not same_txt:
+                bad.append(f"{name}: the restart did not reproduce the frames ({nd[:3]})")
+    # ---- what the whole-box frames show under the refined region (reported, and the end of
+    # the step checked): the base level's cells. At the end of a step they are the mean of the
+    # fine cells; inside an RT step they are not brought up to date
+    blk3 = lambda a: a.astype(np.float64).reshape(n0[0] // F, F, n0[1] // F, F, n0[2] // F, F).mean(axis=(1, 3, 5))  # noqa: E731
+    bsl = tuple(slice(BOX1[d], BOX1[3 + d] + 1) for d in range(3))
+    for fld, cf in (("fHI", "xHI"), ("temp", "temp"), ("rhog", "rho")):
+        e = np.fromfile(os.path.join(sd, fld + ".bin"), "<f4").reshape((N,) * 3, order="F")[bsl]
+        de = float(np.abs(e / blk3(cube[cf]) - 1).max())
+        msg = f"base level {fld} under the refined region against the mean of the cube's fine cells: end of step {istep} {de:.1e}"
+        if fld != "rhog" and last is not None:
+            m = np.fromfile(os.path.join(out, "movie", "frame_%05d_%s.bin" % (last, fld)), "<f4").reshape((N,) * 3, order="F")[bsl]
+            prev = os.path.join(out, "step_%04d" % (istep - 1), fld + ".bin")
+            msg += f"; the whole-box frame after the last RT substep {float(np.abs(m / blk3(cube[cf]) - 1).max()):.1e}"
+            if os.path.exists(prev):
+                pv = np.fromfile(prev, "<f4").reshape((N,) * 3, order="F")[bsl]
+                msg += f" (from the end of step {istep - 1}: {float(np.abs(m / pv - 1).max()):.1e})"
+        print(msg)
+        if not de < 1e-5:
+            bad.append(f"base level {fld} at the end of the step is not the mean of the fine cells ({de})")
     if bad:
         print("FAIL:\n  " + "\n  ".join(bad))
         sys.exit(1)
