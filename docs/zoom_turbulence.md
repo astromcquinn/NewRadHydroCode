@@ -752,6 +752,16 @@ and the functions after `check_nesting`).
   - x_HII,V is within 0.25 % and 0.40 % (base run: 0.74 %).
   - The photons in flight are within 2.8 % and 3.0 % (base run: 0.6 %).
     The sub-cycled levels hold 50 % more rays.
+  - Three levels, K = 2: fronts within 0.019 and x_HII,V within 0.28 %
+    (base run: 0.065 and 0.76 %). The photons in flight are 2.6–3.6 %
+    above K = 0's, which fails the check's 3 % tolerance at step 3.
+  - **Open:** the sub-cycled runs carry 2–4 % more photons in flight at
+    the same ionised fraction. The problem already has
+    `legacy_physics = 0` (photon_conserve), so that is not the cause. Not
+    traced: candidates are the parked rays, the faint-ray deletions on
+    the finer substeps, and K = 0's lagged τ absorbing more. It needs a
+    photon budget per level (emitted = in flight + absorbed + deleted)
+    before production use.
 - *Deep* (`deep.sh`; the 16³ box, one source at base (2.5, 8.5, 8.5),
   levels to 6 around (8.5, 8.5, 8.5)):
   - The photons in flight and x_HII,V agree to 0.1 % between L4 K = 0,

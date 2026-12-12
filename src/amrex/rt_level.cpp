@@ -2779,12 +2779,23 @@ struct Hierarchy : LevelBase {
     // averaged over its substeps
     Long sv[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0}, cmax[3] = {0, 0, 0};
     i128 stats[kSNstat] = {};
+    // (the averages: summed over the ranks first, then divided, on the I/O
+    // rank only, so they do not depend on the rank count)
+    const bool io = ax::ParallelDescriptor::IOProcessor();
     for (std::size_t l = 0; l < nl; ++l) {
-      const Acc& a = acc[l];
+      Acc a = acc[l];
       const int n = levels[l]->nsub;
-      for (int q = 0; q < 9; ++q) sv[q] += (q == 6 || q == 7) ? a.sv[q] / n : a.sv[q];
+      if (n > 1) {
+        Long v[2] = {a.sv[6], a.sv[7]};
+        ax::ParallelDescriptor::ReduceLongSum(v, 2);
+        a.sv[6] = io ? v[0] / n : 0;
+        a.sv[7] = io ? v[1] / n : 0;
+        allreduce_i128(a.stats + kSGamma, kSDtau - kSGamma);
+        for (int q = kSGamma; q < kSDtau; ++q) a.stats[q] = io ? a.stats[q] / n : 0;
+      }
+      for (int q = 0; q < 9; ++q) sv[q] += a.sv[q];
       for (int q = 0; q < 3; ++q) cmax[q] = std::max(cmax[q], a.cmax[q]);
-      for (int q = 0; q < kSNstat; ++q) stats[q] += (q >= kSGamma && q < kSDtau) ? a.stats[q] / n : a.stats[q];
+      for (int q = 0; q < kSNstat; ++q) stats[q] += a.stats[q];
     }
     L::publish_stats(s, sv, cmax, stats);
     debug_sums("substep_sub");
