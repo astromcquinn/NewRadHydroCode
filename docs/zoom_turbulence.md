@@ -862,20 +862,109 @@ and the functions after `check_nesting`).
   over a short window, or with fewer rays per fine cell, has to be
   decided before Z2.
 
-**Several disjoint boxes at one level.**
-- Already generic over BoxArrays: covered masks, `in_patch`, ghost fills
-  and `exchange_deposits` (ParallelCopy), `place_rays`, the nesting check
-  and the sub-cycling (a level is one group whatever its boxes).
-- Needs care:
-  - Each box needs its own nesting margin. `check_nesting` sums all
-    boxes, so it catches one thin box.
-  - Two boxes closer than 2(K+1) cells share ghost cells. That is handled
-    as within one level today: SumBoundary over the level's boxes.
-  - Rays leaving one box into a gap and entering another go through the
-    parent in between, so the coarse cells between them set the
-    resolution.
-- Not tested with disjoint boxes: every test nests one box per level,
-  chopped into several grids (which runs the multi-grid paths).
+**Several disjoint boxes at one level** (tested 2026-12-12, test
+`amrex_rt_disjoint_levels`, `tests/rt_disjoint_levels_check.py`). The
+user's target geometry is several separate deep sub-regions inside one
+~5 Mpc/h intermediate region, ionised at different times.
+- *The test geometry.* `amrex_refine_box_fine` takes chains of boxes
+  separated by `;` (test key; up to 4 chains of equal length, 24 boxes in
+  all; one chain is byte-identical to before). Base 24³ cells of
+  125 kpc/h. One shared level-1 region. Under it, chains A, B, C reach
+  level 5 (and 6), 16³ cells per level per chain, margins of 4 parent
+  cells. A gap of 2 level-1 cells separates A's and B's level-2 grids.
+  Sources: one at A's centre; one at base (0.5, 6.5, 6.5), outside every
+  refined level, whose rays cross A, the gap and then B along x.
+- *AMReX joins nearby sub-regions.* At `amrex_grid_eff` 0.7 (the
+  default) or 0.9, the clustering merges A's and B's level-1 tags into one
+  level-2 box, because that box is 91 % tagged. The test uses 0.95.
+  Production sub-regions closer than about their own size end up as one
+  region at that level unless `amrex_grid_eff` is raised.
+- *It runs, and is deterministic.* Five levels at K = 2 and K = 4, and six
+  levels at K = 2. Each level ≥ 2 has one connected region per chain
+  (`RADRAY_RT_GRIDS=1` prints every level's grids and ranks after each
+  rebuild). On 3 ranks the three chains' finest grids sit on ranks 0, 1
+  and 2. Every output is byte-identical (49 files, checkpoints included)
+  on 1, 2 and 3 ranks and on 1 and 2 threads. A restart from step 3
+  reproduces the uninterrupted run's files.
+- *The nesting check is per region.* `check_nesting` groups a level's
+  grids into connected regions. When more than one region exists, it names
+  only the short one, with its cells. Test: K = 4 (3 parent cells needed),
+  with B's deepest box moved 2 cells. It warns once, for level 5's
+  region 2 of 2 (B: cells 396,200,200..411,215,215), and not for A. One
+  region prints the old message unchanged.
+- *Physics: each sub-region against the same sub-region alone.* The runs
+  were ABC, AB, A, B and C, with the same two sources and 12 steps (RT from
+  step 3). The comparison is x_HII on the plane z = 6.5 base, over each
+  chain's level-5 and level-2 footprints (`runs/zoom_rtdisj/analyse.py`).
+  - **The ray pool couples the regions.** It holds whenever the pool binds
+    (this problem's `nray_max_factor = 16`). The faint-ray threshold
+    `ngam_ray`, split/merge and the pool guard come from one photon
+    histogram per level, with `Nray_max` ∝ the level's cells. Disjoint
+    regions of a level therefore share one budget: a bright region (A,
+    with its source) sets the threshold for a faint one.
+    - A's level-5 x_HII is 0.9925 with B present and 0.9848 alone, at the
+      first RT step.
+    - B's level-5 x_HII at the last step is 0.964 in ABC and 0.778 in AB:
+      C, which has no source, changes B by 20 %. Per cell, fHI differs by
+      up to 0.8–0.99 at the front.
+    - With `nray_max_factor = 256` (pool not binding), the coupling is
+      gone. A agrees across ABC, AB and A alone, and B across ABC and AB,
+      to |ΔfHI| ≤ 3e-6 (not bit for bit: the gas levels differ at
+      round-off, vrms_gas 1e-23).
+    - This is the base level's behaviour too: one pool for the whole box.
+      Whether a level's disjoint regions should get pools of their own is
+      a **decision for the user (open)**. Per-region pools would need a
+      histogram and kernel parameters per region, behind a flag.
+  - **Upstream resolution.** With the pool not binding, a region still
+    differs from the same region alone through the regions upstream along
+    the light path. With A refined (AB), B's level-5 front arrives about
+    one step earlier than with A at level 1 (B alone): x_HII 0.54 vs
+    0.0004, then 0.967 vs 0.543. Once the front has passed they agree to
+    0.5 % (0.994 vs 0.995). Over B's level-2 footprint, AB reaches 0.958
+    and B alone 0.803 at the last step; C in ABC reaches 0.850 against
+    0.719 alone. This is the coarser transport across the unrefined
+    upstream region, not the disjoint machinery. A region downstream of
+    nothing (A) is unchanged.
+  - **The photon budget closes as in the single-box case**
+    (`RADRAY_RT_BUDGET`): |loss − absray|/loss per step after the first is
+    1.8e-4 to 4.3e-4 for ABC, AB, A and C, and 4.9e-4 to 7.2e-4 for B
+    alone. The budget includes the parked rays that leave A and cross the
+    gap (two level-1 cells: one level-1 substep) into B.
+- *Single-box assumptions found (2026-12-12 audit):*
+  - RT path:
+    - the per-level ray pool (above; open);
+    - `check_nesting` (fixed: per region);
+    - `restore_levels` compares only the bounding box of the
+      checkpoint's fgam with the level's. This is a weaker check with
+      disjoint regions, but correct. The moment levels do the same.
+    - The rest is generic over BoxArrays: covered masks, ghost fills,
+      `place_rays`, the sub-cycling groups, `slice_of_levels`, the
+      statistics (sums over the level).
+  - Outside the RT (reported, not changed):
+    - The zoom gas slice (`amrex_hydro_gas_slice`) is windowed to the
+      bounding box of level 1. Its default plane runs through the middle
+      of the finest level's bounding box, which can miss every finest
+      region when there are several.
+    - `zoom.txt`'s `grid` lines and `amrex_hydro_level_boxes` give one
+      bounding box per level (the cell count is right).
+    - The hydro checkpoint check of `Level_0_prev` compares bounding boxes
+      (level 0: harmless).
+    - The PM level solve checks the nesting per grid (generic). A level
+      that does not fill its bounding box is not agglomerated, so the
+      multigrid is shallower: cost, not correctness.
+    - The sink is per cell (generic).
+  - **The static zoom levels cannot make disjoint deep boxes.**
+    `zoom_boxes` (`pm_level.cpp`) projects the tagging particles onto one
+    occupancy line per axis and takes the shortest periodic arc. Each
+    level is one rectangle: the user's decision of 2026-10-31. Disjoint
+    sub-regions would need:
+    - 3-D occupancy per level, split into connected components, one box
+      each;
+    - a list of boxes per level in `tag()`, as the chains above;
+    - zoom ICs with several high-resolution Lagrangian regions. Our MUSIC
+      converter writes one nested region per level; whether MUSIC can
+      make several has not been checked here.
+    That is not small; not done.
 
 ### 4.5 WP5: physics knobs
 

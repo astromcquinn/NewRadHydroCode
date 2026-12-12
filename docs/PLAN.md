@@ -2397,7 +2397,7 @@ time sub-cycling reverses the Stage F decision (no RT sub-cycling,
   only with the flag on). Today's transport is not checked (that would
   print for existing runs).
 * **`amrex_refine_box_fine`**, a test-only key: the boxes of
-  `amrex_refine_box` in the previous level's cells, up to 16 boxes.
+  `amrex_refine_box` in the previous level's cells, up to 8 boxes (16 was a slip; since 2026-12-12 also up to 4 disjoint chains separated by `;`).
 * **Cost.** The flag does not change the ray crossings. Z2/Z3 at 10 rays
   per fine cell extrapolate to 1e5–1e6 core-h for z = 12 → 5. Before Z2,
   the user needs to decide the deep levels' RT window or the ray budget.
