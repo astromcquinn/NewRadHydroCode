@@ -625,8 +625,8 @@ periodic, `z_init = 10⁶` (see the note at the end).
 | shear wave | γ = −d ln a/dt of the mode's amplitude; ν_num = γ/k_p²; "left per wavelength" = exp(−γλ/u_x) |
 
 **Baseline, turbulence** (`plm` = `hydro_scheme = unsplit`, `legacy` = the
-original; pre-branch binary, klone job 44090490; the 256³ runs, jobs
-44091920/21, are added to `hydro_unsplit.md` §11 when they finish):
+original; pre-branch binary, klone job 44090490 and, for 256³, jobs
+44091920/21):
 
 | scheme | N | t/T | Mach | Re_eff | ν_eff/(v_rms Δx) | η_eff | λ_Ω | λ_½ | λ_ref |
 |---|---|---|---|---|---|---|---|---|---|
@@ -636,12 +636,23 @@ original; pre-branch binary, klone job 44090490; the 256³ runs, jobs
 | plm | 128 | 1.5 | 0.220 | 2395 | 0.054 | 0.351 | 14.0 | 5.8 | – |
 | plm | 64 | 2.0 | 0.165 | 867 | 0.074 | 0.370 | 9.6 | 5.9 | 6.9 |
 | plm | 128 | 2.0 | 0.170 | 2008 | 0.064 | 0.372 | 10.6 | 5.1 | – |
+| plm | 256 | 1.0 | 0.284 | 8383 | 0.031 | 0.353 | 28.2 | 9.7 | – |
+| plm | 256 | 1.5 | 0.228 | 5473 | 0.047 | 0.362 | 12.4 | 5.5 | – |
+| plm | 256 | 2.0 | 0.165 | 4431 | 0.058 | 0.389 | 12.2 | 4.8 | – |
 | legacy | 64 | 1.0 | 0.202 | 318 | 0.201 | 0.796 | 15.4 | 10.3 | 14.2 |
 | legacy | 128 | 1.0 | 0.244 | 1002 | 0.128 | 0.735 | 25.8 | 13.4 | – |
 | legacy | 64 | 1.5 | 0.165 | 290 | 0.221 | 0.859 | 15.0 | 10.6 | 13.2 |
 | legacy | 128 | 1.5 | 0.199 | 830 | 0.154 | 0.795 | 24.9 | 13.3 | – |
 | legacy | 64 | 2.0 | 0.141 | 262 | 0.244 | 0.937 | 16.8 | 10.7 | 13.2 |
 | legacy | 128 | 2.0 | 0.164 | 703 | 0.182 | 0.869 | 21.4 | 13.0 | – |
+| legacy | 256 | 1.0 | 0.269 | 2925 | 0.088 | 0.718 | 28.5 | 17.5 | – |
+| legacy | 256 | 1.5 | 0.220 | 2121 | 0.121 | 0.773 | 28.3 | 13.7 | – |
+| legacy | 256 | 2.0 | 0.172 | 1692 | 0.151 | 0.856 | 27.7 | 12.8 | – |
+
+The 256³ rows were added when jobs 44091920/21 finished (after the PPM
+code existed; the plm and legacy runs used the pre-branch binary). η_eff
+at 256³ is 4–5 % above the 64³/128³ values (plm), i.e. still set by the
+grid.
 
 * **η_eff is the scale to quote: it is set by the grid.** For the unsplit
   scheme it is 0.34, 0.35, 0.37 cells at t = 1, 1.5, 2 T at both 64³ and

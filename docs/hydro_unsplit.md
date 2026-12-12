@@ -1202,12 +1202,31 @@ cells, ν_eff the effective viscosity, Re_eff = v_rms N/ν_eff.
 | 128 | 1.0 | 3177 / 5190 | 0.040 / 0.025 | 0.339 / 0.241 | 1.41 | 14.3 / 14.1 | 8.6 / 6.0 |
 | 128 | 1.5 | 2395 / 3540 | 0.054 / 0.036 | 0.351 / 0.255 | 1.38 | 14.0 / 7.9 | 5.8 / 4.0 |
 | 128 | 2.0 | 2008 / 2991 | 0.064 / 0.043 | 0.372 / 0.269 | 1.38 | 10.6 / 7.9 | 5.1 / 3.5 |
+| 256 | 1.0 | 8383 / 13637 | 0.031 / 0.019 | 0.353 / 0.252 | 1.40 | 28.2 / 15.5 | 9.7 / 7.3 |
+| 256 | 1.5 | 5473 / 8030 | 0.047 / 0.032 | 0.362 / 0.263 | 1.38 | 12.4 / 10.1 | 5.5 / 3.7 |
+| 256 | 2.0 | 4431 / 6726 | 0.058 / 0.038 | 0.389 / 0.282 | 1.38 | 12.2 / 9.1 | 4.8 / 3.4 |
 
-256³: see the end of this section.
+The 256³ runs (jobs 44091920 plm, 44092053 ppm, 44091921 legacy) give the
+same ratio; their η_eff is 4–5 % above the 64³/128³ values for both
+reconstructions. Legacy at 256³: η_eff 0.72, 0.77, 0.86 cells, Re_eff
+2925, 2121, 1692.
+
+λ_ref, the wavelength at which a run's spectrum falls to half that of the
+256³ ppm run at the same time (t = 1, 1.5, 2 T; 64³ and 128³ runs):
+plm 7.5–8.0, 6.4–7.5, 5.4–6.3 cells; ppm 5.5–5.7, 5.0–5.5, 4.3–4.8 cells
+(a ratio of 1.3–1.45); legacy 14–16, 12–14, 11–12 cells.
+
+![turbulence](figures/hydro_turbulence.png)
+
+*Figure (`turbulence.py figures`): compensated spectra at t = 2 T against
+k and against the wavelength in cells (normalised to the "plateau" of
+§13, which these spectra do not really have: they rise to a bump before
+the cut-off), and the shear wave's numerical viscosity.*
 
 * **η_eff is set by the grid for both reconstructions** (64³ and 128³
-  agree to 1–2 %): 0.34–0.37 cells for plm, 0.24–0.27 for ppm, **a ratio
-  of 1.38–1.41** at every time and both resolutions.
+  agree to 1–2 %, 256³ within 5 %): 0.34–0.39 cells for plm, 0.24–0.28
+  for ppm, **a ratio of 1.38–1.41** at every time and all three
+  resolutions.
 * ν_eff is 1.5–1.6× lower and Re_eff 1.5–1.6× higher at the same N. Since
   Re_eff ∝ N^{4/3} at fixed η_eff/Δx, that is the Re_eff of a plm run with
   1.4× more cells per side.
@@ -1312,7 +1331,9 @@ and fails six pancake limits.
   with ppm, 1, 2 and 4 threads, byte-identical.
 * **Cost** (128³ turbulence, hydro wall per cell-substep, one AMD Genoa
   node): 0.51 µs plm, 1.06 µs ppm on one thread (×2.08); 0.92 and 1.80
-  core-µs on 16 threads (×1.96). The substep count is the same. Memory:
+  core-µs on 16 threads (×1.96). The substep count is the same. The 256³
+  turbulence runs took 4001 s (plm) and 7132 s (ppm) of hydro wall time on
+  32 threads (×1.78), the legacy scheme 3452 s. Memory:
   the predictor array holds 35 instead of 20 doubles per cell, and the
   padding is 3 cells.
 * **In resolution terms:** a factor 1.4 in η_eff costs 2× with ppm and
