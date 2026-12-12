@@ -42,6 +42,10 @@ bool set_hydro_scheme_param(Config& cfg, const std::string& key, const std::stri
     if (val == "legacy") cfg.hydro_scheme = HydroScheme::Legacy;
     else if (val == "unsplit") cfg.hydro_scheme = HydroScheme::Unsplit;
     else bad("must be legacy or unsplit");
+  } else if (key == "hydro_recon") {
+    if (val == "plm") cfg.hydro_ppm = false;
+    else if (val == "ppm") cfg.hydro_ppm = true;
+    else bad("must be plm or ppm");
   } else if (key == "unsplit_cfl") {
     cfg.unsplit_cfl = std::stod(val);
     if (!(cfg.unsplit_cfl > 0 && cfg.unsplit_cfl <= 1)) bad("must be in (0, 1]");
@@ -91,6 +95,7 @@ bool set_hydro_scheme_param(Config& cfg, const std::string& key, const std::stri
 void copy_hydro_scheme(const Config& from, Config& to) {
   to.hydro_scheme = from.hydro_scheme;
   to.unsplit_cfl = from.unsplit_cfl;
+  to.hydro_ppm = from.hydro_ppm;
   to.dual_energy = from.dual_energy;
   to.dual_eta1 = from.dual_eta1;
   to.dual_eta2 = from.dual_eta2;
@@ -115,6 +120,7 @@ std::string hydro_scheme_summary(const Config& cfg) {
          ", dual_reset_rule = " + std::to_string(cfg.dual_reset_rule) +
          ", dual_eta2_local = " + (cfg.dual_eta2_local ? "1" : "0") +
          ", dual_p_old = " + (cfg.dual_p_old ? "1" : "0") +
+         (cfg.hydro_ppm ? ", hydro_recon = ppm" : "") +
          (cfg.floor_rho_reset ? ", floor_rho_reset = 1" : "") +
          (cfg.dual_e_self ? ", dual_e_self = 1" : "");
 }
@@ -124,28 +130,34 @@ namespace {
 // Work arrays of one step, kept between calls (one simulation per process).
 struct Work {
   int n = 0, m = 0;
+  int ng = NG;                 // ghost layers: NG (plm) or NG_PPM (hydro_recon = ppm)
+  int nq = NQ;                 // predictor values per cell: NQ or NQP
   std::vector<double> U, S;    // padded (m^3): conserved state, scalars
   std::vector<double> Es;      // padded (m^3): selected thermal energy density
   std::vector<double> Q;       // (n+2)^3: predictor states
   std::vector<double> Un, Sn;  // interior (n^3): updated state, scalars
 
-  void resize(int nn) {
-    if (nn == n) return;
+
+  void resize(int nn, bool ppm) {
+    const int ng_new = ppm ? rrh::NG_PPM : NG;
+    if (nn == n && ng_new == ng) return;
     n = nn;
-    m = n + 2 * NG;
+    ng = ng_new;
+    nq = ppm ? rrh::NQP : NQ;
+    m = n + 2 * ng;
     const std::int64_t mc = static_cast<std::int64_t>(m) * m * m;
     const std::int64_t qc = static_cast<std::int64_t>(n + 2) * (n + 2) * (n + 2);
     const std::int64_t nc = static_cast<std::int64_t>(n) * n * n;
     U.assign(mc * NV, 0.0);
     S.assign(mc * NS, 0.0);
     Es.assign(mc, 0.0);
-    Q.assign(qc * NQ, 0.0);
+    Q.assign(qc * nq, 0.0);
     Un.assign(nc * NV, 0.0);
     Sn.assign(nc * NS, 0.0);
   }
-  // padded index, i,j,k in [-NG, n+NG)
+  // padded index, i,j,k in [-ng, n+ng)
   std::int64_t at(int i, int j, int k) const {
-    return (i + NG) + static_cast<std::int64_t>(m) * ((j + NG) + static_cast<std::int64_t>(m) * (k + NG));
+    return (i + ng) + static_cast<std::int64_t>(m) * ((j + ng) + static_cast<std::int64_t>(m) * (k + ng));
   }
   // predictor index, i,j,k in [-1, n+1)
   std::int64_t aq(int i, int j, int k) const {
@@ -159,21 +171,21 @@ struct Work {
 };
 
 // one Work per process, resized when the grid size changes
-Work& work(int n) {
+Work& work(int n, bool ppm) {
   static std::unique_ptr<Work> w;
   if (!w) w = std::make_unique<Work>();
-  w->resize(n);
+  w->resize(n, ppm);
   return *w;
 }
 
 // Periodic ghost cells of U and S (state = true) or of Es
 void fill_ghosts(Work& W, bool state) {
-  const int n = W.n;
+  const int n = W.n, ng = W.ng;
   const bool par_ok = par::worth(static_cast<long long>(n) * n * n);
 #pragma omp parallel for schedule(static) if (par_ok)
-  for (int k = -NG; k < n + NG; ++k)
-    for (int j = -NG; j < n + NG; ++j)
-      for (int i = -NG; i < n + NG; ++i) {
+  for (int k = -ng; k < n + ng; ++k)
+    for (int j = -ng; j < n + ng; ++j)
+      for (int i = -ng; i < n + ng; ++i) {
         if (i >= 0 && i < n && j >= 0 && j < n && k >= 0 && k < n) continue;
         const int ii = (i + n) % n, jj = (j + n) % n, kk = (k + n) % n;
         const std::int64_t d = W.at(i, j, k), s = W.at(ii, jj, kk);
@@ -222,12 +234,13 @@ inline double e_ratio_at(const Work& W, std::int64_t c, bool e_self) {
 // on the work arrays)
 inline void compute_face(const Work& W, int ia, int ja, int ka, int d, double dtdx, bool e_self,
                          Face& f) {
-  auto Qa = [&W](int i, int j, int k) { return &W.Q[W.aq(i, j, k) * NQ]; };
+  const int nq = W.nq;
+  auto Qa = [&W, nq](int i, int j, int k) { return &W.Q[W.aq(i, j, k) * nq]; };
   auto Ua = [&W](int i, int j, int k, int c) { return W.U[W.at(i, j, k) * NV + c]; };
   auto Sa = [&W](int i, int j, int k, int s) { return W.S[W.at(i, j, k) * NS + s]; };
   const bool own_a = e_own_at(W, W.at(ia, ja, ka), e_self);
   const bool own_b = e_own_at(W, W.at(ia + (d == 0), ja + (d == 1), ka + (d == 2)), e_self);
-  rrh::face_all(Qa, Ua, Sa, ia, ja, ka, d, dtdx, f, own_a, own_b);
+  rrh::face_all(Qa, Ua, Sa, ia, ja, ka, d, dtdx, f, own_a, own_b, nq == rrh::NQP);
 }
 
 // Thread-local face buffers of one slab
@@ -257,11 +270,20 @@ SubstepCounts substep(Work& W, double dt, const rrh::DualEnergy& de, double rho_
   // 1. predictor on the interior plus one ghost layer
   auto Ua = [&W](int i, int j, int k, int c) { return W.U[W.at(i, j, k) * NV + c]; };
   auto Ea = [&W](int i, int j, int k) { return W.Es[W.at(i, j, k)]; };
+  const int nq = W.nq;
+  if (nq == rrh::NQP) {  // hydro_recon = ppm
 #pragma omp parallel for schedule(static) if (par_ok)
-  for (int k = -1; k < n + 1; ++k)
-    for (int j = -1; j < n + 1; ++j)
-      for (int i = -1; i < n + 1; ++i)
-        rrh::predict_cell(Ua, Ea, i, j, k, dtdx, &W.Q[W.aq(i, j, k) * NQ]);
+    for (int k = -1; k < n + 1; ++k)
+      for (int j = -1; j < n + 1; ++j)
+        for (int i = -1; i < n + 1; ++i)
+          rrh::ppm_predict_cell(Ua, Ea, i, j, k, dtdx, &W.Q[W.aq(i, j, k) * nq]);
+  } else {
+#pragma omp parallel for schedule(static) if (par_ok)
+    for (int k = -1; k < n + 1; ++k)
+      for (int j = -1; j < n + 1; ++j)
+        for (int i = -1; i < n + 1; ++i)
+          rrh::predict_cell(Ua, Ea, i, j, k, dtdx, &W.Q[W.aq(i, j, k) * nq]);
+  }
 
   // 2. fluxes and update, slab by slab (the z faces of a slab are computed
   // by that slab, so no data is shared between iterations)
@@ -293,7 +315,7 @@ SubstepCounts substep(Work& W, double dt, const rrh::DualEnergy& de, double rho_
         // the old time (Bryan et al. 2014 eq. 43); with e_self that of the
         // cell's own internal energy
         const double p_half = (p_old ? (rrh::kGamma - 1) * rrf::max(W.Es[c], 0.0)
-                                     : W.Q[W.aq(i, j, k) * NQ + 4]) *
+                                     : W.Q[W.aq(i, j, k) * nq + 4]) *
                               e_ratio_at(W, c, de.e_self);
         rrh::update_from_faces(&W.U[c * NV], &W.S[c * NS], x0, x1, y0, y1, z0, z1, p_half, dtdx,
                                &W.Un[cn * NV], &W.Sn[cn * NS]);
@@ -412,7 +434,7 @@ void hydro_step_unsplit(const Config& cfg, const Units& un, double dt, GasGrid& 
     amrex_hydro_step(cfg, un, dt, scalefactor, gas, hs);
     return;
   }
-  Work& W = work(n);
+  Work& W = work(n, cfg.hydro_ppm);
   UnsplitCounters& C = hs.ucounters;
 
   // float -> double
