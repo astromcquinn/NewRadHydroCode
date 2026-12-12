@@ -80,10 +80,21 @@ def run(cmd, log, expect_fail=False):
     return 0, ""
 
 
-def slice_density(step_dir):
+def read_zoom_slice(step_dir):
+    """zoom_gas_slice.bin embedded in the plane's n x n fine cells (level -1 outside the region's window)"""
     kv = keyvals(os.path.join(step_dir, "zoom_gas_slice.txt"))
-    n, nc = int(kv["n"]), int(kv["ncomp"])
-    a = np.fromfile(os.path.join(step_dir, "zoom_gas_slice.bin"), "<f4").reshape((nc, n, n), order="F")
+    n, nc, na, nb = int(kv["n"]), int(kv["ncomp"]), int(kv["na"]), int(kv["nb"])
+    a0, b0 = (int(x) for x in kv["origin"].split())
+    w = np.fromfile(os.path.join(step_dir, "zoom_gas_slice.bin"), "<f4").reshape((nc, na, nb), order="F")
+    a = np.zeros((nc, n, n), dtype="<f4")
+    a[nc - 1] = -1
+    a[:, a0:a0 + na, b0:b0 + nb] = w
+    return kv, a
+
+
+def slice_density(step_dir):
+    kv, a = read_zoom_slice(step_dir)
+    nc = a.shape[0]
     return a[0].astype(float), a[nc - 1], int(kv["plane"]), int(kv["finest"])
 
 

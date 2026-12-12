@@ -1913,23 +1913,25 @@ int main(int argc, char** argv) {
       ZoomContamination zc;
       amrex_pm_zoom_contamination(pm, zoom_tag_boxes, zc);
       // with every field output: the gas of the levels on one plane at the
-      // finest resolution (zoom_gas_slice.bin; the plane of fields_levels_axis
-      // and fields_levels_index, as the RT cells' levels_slice.bin)
+      // finest resolution, inside the refined region (zoom_gas_slice.bin; the
+      // plane of fields_levels_axis through base cell fields_levels_index,
+      // by default through the middle of the finest level)
       if (with_fields && cfg.amrex_max_level > 0) {
         std::vector<float> sl;
-        int nf = 0, fin = 0, plane = 0;
-        const int idx = P.fields_levels_index >= 0 ? P.fields_levels_index : cfg.Ngas / 2;
-        amrex_hydro_gas_slice(P.fields_levels_axis, idx, sl, nf, fin, plane);
+        int nf = 0, fin = 0, plane = 0, win[4] = {0, 0, 0, 0};
+        amrex_hydro_gas_slice(P.fields_levels_axis, P.fields_levels_index, sl, nf, fin, plane, win);
         if (io) {
           write_f32(d + "/zoom_gas_slice.bin", sl.data(), sl.size());
           std::ofstream t(d + "/zoom_gas_slice.txt");
           const char* names = "xyz";
           const int axis = P.fields_levels_axis, ia = axis == 0 ? 1 : 0, ib = axis == 2 ? 1 : 2;
-          t << "# zoom_levels: one plane of the gas levels at the finest resolution\n"
-            << "# zoom_gas_slice.bin: float32 (ncomp, n, n) in Fortran order, the first in-plane axis fastest\n"
+          t << "# zoom_levels: one plane of the gas levels at the finest resolution, inside the refined region\n"
+            << "# zoom_gas_slice.bin: float32 (ncomp, na, nb) in Fortran order, the first in-plane axis fastest;\n"
+            << "# its cell (0, 0) is the fine cell origin of the plane's n x n fine cells; level -1: not covered\n"
             << "ncomp = " << kGasSliceComps << "\ncomponents = rho px py pz E e level\n"
-            << "n = " << nf << "\nfinest = " << fin << "\ncells_per_base_cell = " << (1 << fin) << "\naxis = "
-            << names[axis] << "\nin_plane = " << names[ia] << " " << names[ib] << "\nbase_index = " << idx
+            << "n = " << nf << "\nna = " << win[2] << "\nnb = " << win[3] << "\norigin = " << win[0] << " " << win[1]
+            << "\nfinest = " << fin << "\ncells_per_base_cell = " << (1 << fin) << "\naxis = " << names[axis]
+            << "\nin_plane = " << names[ia] << " " << names[ib] << "\nbase_index = " << (plane >> fin)
             << "\nplane = " << plane << "\n";
         }
       }

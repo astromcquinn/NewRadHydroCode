@@ -62,6 +62,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <limits>
 #include <vector>
 
 #include <AMReX.H>
@@ -587,43 +588,79 @@ class HydroLevel {
 
   // One plane of the gas at the finest resolution from the state's levels
   // (amrex_hydro_gas_slice): the finest level covering each fine cell of
-  // the plane. Collective; every rank gets the result.
-  void gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& fin, int& plane) {
+  // the plane, inside the window of the refined region (the bounding box of
+  // level 1's grids in the plane; the whole plane without refined levels).
+  // base_index < 0: the plane through the middle of the finest level's
+  // bounding box. Collective; every rank gets the result.
+  void gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& fin, int& plane, int win[4]) {
     if (!state) throw std::runtime_error("the gas slice of the levels needs amrex_state = 1");
-    if (axis < 0 || axis > 2 || base_index < 0 || base_index >= N)
+    if (axis < 0 || axis > 2 || base_index >= N)
       throw std::runtime_error("gas slice: the axis must be x, y or z and the index within 0..N-1");
     fin = state->finest;
     const int F = 1 << fin, nc = kGasSliceComps;
     nf = N * F;
-    plane = base_index * F + F / 2;
     const int ia = axis == 0 ? 1 : 0, ib = axis == 2 ? 1 : 2;
-    const std::size_t nn = static_cast<std::size_t>(nc) * nf * nf;
+    if (base_index >= 0) {
+      plane = base_index * F + F / 2;
+    } else if (fin > 0) {
+      const ax::Box fb = state->fine[static_cast<std::size_t>(fin) - 1].G.boxArray().minimalBox();
+      plane = (fb.smallEnd(axis) + fb.bigEnd(axis) + 1) / 2;
+    } else {
+      plane = N / 2;
+    }
+    // the window in finest cells: first cell and length along the two in-plane axes
+    win[0] = win[1] = 0;
+    win[2] = win[3] = nf;
+    if (fin > 0) {
+      const ax::Box b1 = state->fine[0].G.boxArray().minimalBox();
+      win[0] = b1.smallEnd(ia) << (fin - 1);
+      win[1] = b1.smallEnd(ib) << (fin - 1);
+      win[2] = b1.length(ia) << (fin - 1);
+      win[3] = b1.length(ib) << (fin - 1);
+    }
+    const int a0 = win[0], b0 = win[1], na = win[2], nb = win[3];
+    const std::size_t nn = static_cast<std::size_t>(nc) * na * nb;
+    if (nn > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+      throw std::runtime_error("gas slice: the plane of the refined region has more than 2^31 values (" +
+                               std::to_string(na) + " x " + std::to_string(nb) + " fine cells)");
     out.assign(nn, 0.0f);
+    for (std::size_t c = static_cast<std::size_t>(nc) - 1; c < nn; c += static_cast<std::size_t>(nc)) out[c] = -1.0f;
     std::vector<float> buf(nn);
     for (int l = 0; l <= fin; ++l) {
       std::fill(buf.begin(), buf.end(), 0.0f);
       const gs::FFab& G = l == 0 ? state->G : state->fine[static_cast<std::size_t>(l) - 1].G;
       const int sh = fin - l, pl = plane >> sh, w = 1 << sh;
+      // the window in this level's cells
+      ax::Box wb(G.boxArray().minimalBox());
+      wb.setSmall(axis, pl);
+      wb.setBig(axis, pl);
+      wb.setSmall(ia, a0 >> sh);
+      wb.setBig(ia, (a0 + na - 1) >> sh);
+      wb.setSmall(ib, b0 >> sh);
+      wb.setBig(ib, (b0 + nb - 1) >> sh);
       for (ax::MFIter mfi(G); mfi.isValid(); ++mfi) {
-        ax::Box bx = mfi.validbox();
-        if (pl < bx.smallEnd(axis) || pl > bx.bigEnd(axis)) continue;
-        bx.setSmall(axis, pl);
-        bx.setBig(axis, pl);
+        const ax::Box bx = mfi.validbox() & wb;
+        if (!bx.ok()) continue;
         auto g = G.const_array(mfi);
         const auto lo = ax::lbound(bx), hi = ax::ubound(bx);
         for (int k = lo.z; k <= hi.z; ++k)
           for (int j = lo.y; j <= hi.y; ++j)
             for (int i = lo.x; i <= hi.x; ++i) {
               const int idx[3] = {i, j, k};
-              for (int db = 0; db < w; ++db)
+              for (int db = 0; db < w; ++db) {
+                const int jb = (idx[ib] << sh) + db - b0;
+                if (jb < 0 || jb >= nb) continue;
                 for (int da = 0; da < w; ++da) {
+                  const int ja = (idx[ia] << sh) + da - a0;
+                  if (ja < 0 || ja >= na) continue;
                   float* o = buf.data() + static_cast<std::size_t>(nc) *
-                                              (static_cast<std::size_t>((idx[ia] << sh) + da) +
-                                               static_cast<std::size_t>(nf) * static_cast<std::size_t>((idx[ib] << sh) + db));
+                                              (static_cast<std::size_t>(ja) +
+                                               static_cast<std::size_t>(na) * static_cast<std::size_t>(jb));
                   for (int m = 0; m < NV; ++m) o[m] = g(i, j, k, m);
                   o[NV] = g(i, j, k, NV);
                   o[nc - 1] = static_cast<float>(l + 1);
                 }
+              }
             }
       }
 #ifdef AMREX_USE_MPI
@@ -1573,9 +1610,10 @@ void amrex_hydro_set_level_ics(const std::string& ics_dir, LevelIcsCell cell) {
   g_zoom.cell = std::move(cell);
   g_zoom.ics = true;
 }
-void amrex_hydro_gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& finest, int& plane) {
+void amrex_hydro_gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& finest, int& plane,
+                           int win[4]) {
   if (!g_level) throw std::runtime_error("the gas slice of the levels: no hydro level yet");
-  g_level->gas_slice(axis, base_index, out, nf, finest, plane);
+  g_level->gas_slice(axis, base_index, out, nf, finest, plane, win);
 }
 std::vector<std::int64_t> amrex_hydro_level_boxes() {
   std::vector<std::int64_t> out;

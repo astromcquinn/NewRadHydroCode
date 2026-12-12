@@ -340,7 +340,9 @@ run does, and the parameters:
   per class the particles inside the finest level, their total, and those
   inside the bounding box of the finest class; with every field output
   also one plane of the gas levels at the finest resolution
-  (`zoom_gas_slice.bin`).
+  (`zoom_gas_slice.bin`), restricted to the refined region (the bounding
+  box of level 1 in the plane, so its size follows the region and not the
+  box) and by default through the middle of the finest level.
 * **FoF**: two particles are friends within b times the spacing of the
   finer of their classes (`fof_partition_classes`); centre, velocity, mass
   and the SO profile are mass-weighted; a halo needs `fof_min_npart`

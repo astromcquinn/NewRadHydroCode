@@ -22,7 +22,7 @@ void amrex_hydro_set_level_ics(const std::string&, LevelIcsCell) {
   throw std::runtime_error("zoom_levels = 1: this build has no AMReX (cmake -DRADRAY_AMREX=ON)");
 }
 std::vector<std::int64_t> amrex_hydro_level_boxes() { return {}; }
-void amrex_hydro_gas_slice(int, int, std::vector<float>&, int&, int&, int&) {
+void amrex_hydro_gas_slice(int, int, std::vector<float>&, int&, int&, int&, int[4]) {
   throw std::runtime_error("zoom_levels = 1: this build has no AMReX (cmake -DRADRAY_AMREX=ON)");
 }
 

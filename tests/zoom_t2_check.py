@@ -90,12 +90,23 @@ def read_catalog(path):
     return np.frombuffer(raw[8:8 + 56 * n], rec)
 
 
+def read_zoom_slice(step_dir):
+    """zoom_gas_slice.bin embedded in the plane's n x n fine cells (level -1 outside the region's window)"""
+    kv = keyvals(os.path.join(step_dir, "zoom_gas_slice.txt"))
+    n, nc, na, nb = int(kv["n"]), int(kv["ncomp"]), int(kv["na"]), int(kv["nb"])
+    a0, b0 = (int(x) for x in kv["origin"].split())
+    w = np.fromfile(os.path.join(step_dir, "zoom_gas_slice.bin"), "<f4").reshape((nc, na, nb), order="F")
+    a = np.zeros((nc, n, n), dtype="<f4")
+    a[nc - 1] = -1
+    a[:, a0:a0 + na, b0:b0 + nb] = w
+    return kv, a
+
+
 def last_slice(run_dir):
     """Z: the gas levels' plane of the last step (rho, e, level), the finest level, the fine plane index"""
     d = sorted(x for x in glob.glob(os.path.join(run_dir, "step_*")) if os.path.exists(os.path.join(x, "zoom_gas_slice.bin")))[-1]
-    kv = keyvals(os.path.join(d, "zoom_gas_slice.txt"))
-    n, nc = int(kv["n"]), int(kv["ncomp"])
-    a = np.fromfile(os.path.join(d, "zoom_gas_slice.bin"), "<f4").reshape((nc, n, n), order="F").astype(float)
+    kv, a = read_zoom_slice(d)
+    a = a.astype(float)
     return d, (a[0], a[5], a[6]), int(kv["finest"]), int(kv["plane"])
 
 

@@ -84,13 +84,19 @@ void amrex_hydro_read_levels(const Config& cfg, int N, const std::string& dir);
 // level_boxes: per refined level in use, the bounding box of its grids in
 // its own cells (lo(3), hi(3)) and its cell count: 7 numbers per level.
 // gas_slice: one plane of the gas at the finest resolution, from the finest
-// level covering each fine cell: (kGasSliceComps, nf, nf) floats in Fortran
-// order, the in-plane axes in the order x, y, z without the slice's axis;
-// the components are u(1..5) (density, momenta, total energy), the thermal
-// energy e and the level. The plane is the fine plane just above the middle
-// of base cell base_index. Collective; every rank gets the result.
+// level covering each fine cell, inside the window of the refined region
+// (win: first fine cell and length along the two in-plane axes; the
+// bounding box of level 1's grids, the whole plane without refined levels,
+// so the size follows the region and not the box): (kGasSliceComps, win[2],
+// win[3]) floats in Fortran order, the in-plane axes in the order x, y, z
+// without the slice's axis; the components are u(1..5) (density, momenta,
+// total energy), the thermal energy e and the level. The plane is the fine
+// plane just above the middle of base cell base_index, or with base_index
+// < 0 the middle of the finest level's bounding box. nf: the fine cells
+// across the whole box. Collective; every rank gets the result.
 constexpr int kGasSliceComps = 7;
-void amrex_hydro_gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& finest, int& plane);
+void amrex_hydro_gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& finest, int& plane,
+                           int win[4]);
 void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag);
 using LevelIcsCell = std::function<void(float* u, float* w, float& e)>;
 void amrex_hydro_set_level_ics(const std::string& ics_dir, LevelIcsCell cell);
