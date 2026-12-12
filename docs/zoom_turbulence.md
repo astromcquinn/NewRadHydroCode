@@ -771,9 +771,14 @@ and the functions after `check_nesting`).
   - The deepest level ionises (L6: 0.45 at step 5).
   - Rays per deep cell are far below the ~10 budget here: the pool does
     not bind with one weak source.
-- *Identities.* `amrex_rt_deep_levels` (5 levels, K = 2): 1, 2 and 3
-  ranks, 1 and 2 threads, and the restart are byte-identical (checkpoints
-  included). See STATUS for the result.
+- *Identities* (K = 2; 1, 2 and 3 ranks, 1 and 2 threads, a restart on
+  2 ranks): byte-identical in every file, checkpoints included.
+  - `amrex_rt_deep_levels`: 5 levels, 4 steps, 49 files.
+  - `amrex_rt_deep_levels6` (nightly): 6 levels, 7 steps to
+    x_HII,V = 0.31, 91 files.
+  - The first run found the averaged rates divided per rank before the
+    rank sum (checkpoint statistics differed by 3 in 6108 between 1 and
+    2 ranks). They are now summed over the ranks first.
 
 **Cost.**
 - Measured (4 threads, L6 K = 2, 3 RT steps = 292 coarse substeps):
