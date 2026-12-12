@@ -529,6 +529,8 @@ tests/hydro_suite/
   analyze.py           analysis per test and the figures (analyze.py figures)
   run_suite.py         runner (+ tests_extra.py sections), --tier quick|full
   tolerances.py        pass/fail limits (from the measured values + margin)
+  turbulence.py        decaying turbulence and shear waves, the dissipation scale (§13)
+  compare_results.py   side-by-side table of two result sets
   results/*_full.json  results of the full tier (the numbers above)
 ```
 
@@ -574,6 +576,14 @@ numbers from `results/*_full_unsplit.json`, legacy from `results/*_full.json`.
 | Energy conservation | −10⁻⁴ to −5 % (H9) | round-off, except the U4 leak in cold Mach ≫ 1 gas ahead of strong shocks (≤ 0.6 %) | better |
 | Orientation / symmetry (H2) | 10⁻³ tubes, 2–8 % Sedov axes/diag, 0.3–2 % pancake | exact for 1-D problems; Sedov 10 % (N = 32) to 1.1 % (128); pancake 10⁻⁴ | better except Sedov at N = 32 (U6) |
 | Cost | 6 sweeps per step, 0.6–0.9 µs/cell/sweep | 2–4 substeps per step, see the doc §9 | |
+
+**`hydro_recon = ppm`** (2026-12-12): the same tests with the PPM
+reconstruction, side by side with the table above, are in
+`docs/hydro_unsplit.md` §11 (results `results/*_full_unsplit_ppm.json`,
+`compare_results.py`; CTests `hydro_suite_ppm_{tubes,sound,turbulence}`).
+In short: better on Sod, the strong shock, Galilean, Sedov, sound waves
+and KH; worse on the 123 problem at N = 64 and on the pancake's infall
+entropy (5×10⁻⁴ against 1×10⁻⁴ at N = 64) and late shock position.
 
 ## 13. Numerical dissipation: decaying turbulence and advected shear waves
 
