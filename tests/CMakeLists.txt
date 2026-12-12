@@ -1359,6 +1359,26 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
   set_tests_properties(amrex_ray_cap_full_amr PROPERTIES TIMEOUT 7200 LABELS "amrex;amr;zoom;restart;nightly"
                        PROCESSORS 8 ENVIRONMENT OMP_NUM_THREADS=1
                        DISABLED $<NOT:$<BOOL:${RADRAY_NIGHTLY_TESTS}>>)
+  # The deep RT levels, rt_level_cells_max (docs/zoom_turbulence.md 4.4,
+  # "Deep levels"): five nested levels around a region that a source outside
+  # them ionises, the plain substep refused, the sub-cycled one byte-identical
+  # on 1, 2 and 3 ranks, 1 and 2 threads and through a restart; the nightly
+  # one with six levels until the front has crossed the finest region
+  add_test(NAME amrex_rt_deep_levels
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rt_deep_levels_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/rt_deep_levels --levels 5 --steps 4
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
+  set_tests_properties(amrex_rt_deep_levels PROPERTIES TIMEOUT 1800 LABELS "amrex;amr;zoom;restart" PROCESSORS 8
+                       ENVIRONMENT OMP_NUM_THREADS=1)
+  add_test(NAME amrex_rt_deep_levels6
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rt_deep_levels_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/rt_deep_levels6 --levels 6 --steps 7
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
+  set_tests_properties(amrex_rt_deep_levels6 PROPERTIES TIMEOUT 7200 LABELS "amrex;amr;zoom;restart;nightly"
+                       PROCESSORS 8 ENVIRONMENT OMP_NUM_THREADS=1
+                       DISABLED $<NOT:$<BOOL:${RADRAY_NIGHTLY_TESTS}>>)
   # The preheating floor on the RT backend (bitwise against the serial RT
   # on the source-free cooling test) and a Planck full loop on the three
   # backends (docs/production_run.md section 10)

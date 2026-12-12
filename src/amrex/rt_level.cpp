@@ -2358,6 +2358,7 @@ struct Hierarchy : LevelBase {
     finest = nf;
     for (int l = 0; l <= finest; ++l)
       levels[static_cast<std::size_t>(l)]->set_covered(l < finest ? &levels[static_cast<std::size_t>(l) + 1]->ba : nullptr);
+    if (cfg.rt_level_cells_max > 0) check_nesting();
     migrate(keep_dr);
   }
 
@@ -2536,6 +2537,36 @@ struct Hierarchy : LevelBase {
   };
   std::vector<Acc> acc;
 
+  // rt_level_cells_max > 0: a level's ghost region (its rays' reach, cells
+  // + 1 of its cells) must lie on the parent's grids, or the ghosts there
+  // get no optical depth and the deposits there are lost: the nesting
+  // margin must be at least (cells + 2) / 2 parent cells. Warns (I/O rank)
+  // with the parent cells missing, once per change of the hierarchy.
+  std::vector<Long> nest_warned;
+  void check_nesting() {
+    nest_warned.resize(static_cast<std::size_t>(finest) + 1, -1);
+    for (int l = 2; l <= finest; ++l) {
+      const L& F = *levels[static_cast<std::size_t>(l)];
+      const L& P = *levels[static_cast<std::size_t>(l) - 1];
+      ax::BoxArray g = F.ba;
+      g.grow(F.ng);
+      g.coarsen(2);
+      Long miss = 0;
+      for (int b = 0; b < static_cast<int>(g.size()); ++b) {
+        const ax::Box bx = g[b] & P.domain;
+        if (bx.ok())
+          for (const ax::Box& c : P.ba.complementIn(bx)) miss += c.numPts();
+      }
+      // (overlapping grown boxes count twice: an upper bound)
+      if (miss > 0 && miss != nest_warned[static_cast<std::size_t>(l)] && ax::ParallelDescriptor::IOProcessor())
+        std::fprintf(stderr,
+                     " rt_level_cells_max: level %d's ghost region (%d cells: rays moving %d cells per substep) reaches "
+                     "up to %lld cells of level %d outside its grids; the nesting margin should be at least %d cells "
+                     "of level %d (photons deposited there are lost)\n",
+                     l, F.ng, F.cells, static_cast<long long>(miss), l - 1, (F.ng + 1) / 2, l - 1);
+      nest_warned[static_cast<std::size_t>(l)] = miss;
+    }
+  }
   int group_hi(int lo) const {
     int hi = lo;
     while (hi < finest && levels[static_cast<std::size_t>(hi) + 1]->nsub == levels[static_cast<std::size_t>(lo)]->nsub) ++hi;
@@ -2765,7 +2796,11 @@ struct Hierarchy : LevelBase {
       for (int jj = 0; jj < rf; ++jj) run_group(s, f, jj, rf);
       up_apply(f);
     }
-    for (int l = lo; l <= hi; ++l) levels[static_cast<std::size_t>(l)]->substep_phys(s);
+    for (int l = lo; l <= hi; ++l) {
+      L& Ll = *levels[static_cast<std::size_t>(l)];
+      if (finer) Ll.tp4 = now();  // (the timers: the finer groups' substeps are not this level's physics)
+      Ll.substep_phys(s);
+    }
     if (lo > 0) fg_collect(lo);
     if (finer) fg_apply(hi + 1, rf);
     for (int l = hi; l > lo; --l) fill_covered_fgam(l);
