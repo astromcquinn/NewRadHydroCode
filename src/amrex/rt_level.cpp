@@ -250,7 +250,6 @@ struct Level : LevelBase {
   mutable Long nsplit_entry = 0;  // splits of arriving rays on this rank (amrex_split_on_entry)
   Long nsplit_entry_total = 0;    // summed over the ranks at each post
   Long sv_loc[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
-  Long diag_sv[5] = {0, 0, 0, 0, 0};  // TEMPORARY (zoom-rt-deep)
   Long cmax_loc[3] = {0, 0, 0};
   i128 stats_loc[kSNstat] = {};
   bool has_e = false;
@@ -1659,7 +1658,6 @@ struct Level : LevelBase {
       sv[7] = ngfill_sub;
       sv[8] = 0;
       for (int a = 0; a < 9; ++a) sv_loc[a] = sv[a];
-      for (int a = 0; a < 5; ++a) diag_sv[a] += sv[a];  // TEMPORARY (zoom-rt-deep)
       for (int a = 0; a < 3; ++a) cmax_loc[a] = cmax_sub[a];
       for (int a = 0; a < kSNstat; ++a) stats_loc[a] = stats_sub[a];
       if (in_hierarchy) {  // the hierarchy sums the levels and publishes once
@@ -1748,60 +1746,6 @@ struct Level : LevelBase {
       ax::ParallelForOMP(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) {
         rrk::post_cell(c(i, j, k), u, sig, he);
       });
-    }
-    if (std::getenv("RADRAY_RT_DEEP_DIAG")) {  // TEMPORARY (zoom-rt-deep puzzle)
-      // rays behind their split radius (dr < 0), their photons, those above
-      // the level's split threshold, and the ratio r / rmax(nside)
-      double ph[4] = {0, 0, 0, 0};  // all, dr<0, dr<0 & > ngam_ray32, dr<0 & <= ngam_ray16
-      Long cnt[8] = {0, 0, 0, 0, 0, 0, 0, 0};  // all, dr<0, bright, faint, r/rmax in (1,2], (2,4], (4,8], >8
-      double rs[4] = {0, 0, 0, 0};  // sum w r, max r, photons beyond r_max(4096), beyond r_max(2048)
-      for (ax::MFIter mfi(C); mfi.isValid(); ++mfi) {
-        auto& pt = pc->DefineAndReturnParticleTile(0, mfi.index(), mfi.LocalTileIndex());
-        const PTD p = pt.getParticleTileData();
-        for (int n = 0; n < static_cast<int>(pt.numParticles()); ++n) {
-          const RayP r = Enc::load(p, n, ectx);
-          const double w = rrk::sum_ngam(r);
-          ph[0] += w;
-          cnt[0] += 1;
-          rs[0] += w * r.r;
-          rs[1] = std::max(rs[1], static_cast<double>(r.r));
-          if (r.r > rrk::rmax_from_nside(4096)) rs[2] += w;  // beyond the original cap's horizon (level cells)
-          if (r.r > rrk::rmax_from_nside(2048)) rs[3] += w;
-          if (r.dr < 0) {
-            ph[1] += w;
-            cnt[1] += 1;
-            if (have_last_P && w > last_P.ngam_ray32) { ph[2] += w; cnt[2] += 1; }
-            if (have_last_P && w <= last_P.ngam_ray16) { ph[3] += w; cnt[3] += 1; }
-            const double q = r.r / rrk::rmax_from_nside(r.nside());
-            cnt[q <= 2 ? 4 : q <= 4 ? 5 : q <= 8 ? 6 : 7] += 1;
-          }
-        }
-      }
-      ax::ParallelDescriptor::ReduceRealSum(ph, 4);
-      ax::ParallelDescriptor::ReduceLongSum(cnt, 8);
-      ax::ParallelDescriptor::ReduceRealSum(rs, 1);
-      ax::ParallelDescriptor::ReduceRealMax(rs[1]);
-      ax::ParallelDescriptor::ReduceRealSum(rs + 2, 2);
-      if (ax::ParallelDescriptor::IOProcessor())
-        std::fprintf(stderr, "DEEPDIAG-R lev %d photon-weighted mean r %.1f max r %.1f (level cells) | photons r > 4003: %.4g, r > 2001: %.4g\n",
-                     lev, ph[0] > 0 ? rs[0] / ph[0] : 0.0, rs[1], ph[0] > 0 ? rs[2] / ph[0] : 0.0,
-                     ph[0] > 0 ? rs[3] / ph[0] : 0.0);
-      Long sv[5];
-      for (int a = 0; a < 5; ++a) sv[a] = diag_sv[a];
-      ax::ParallelDescriptor::ReduceLongSum(sv, 5);
-      if (ax::ParallelDescriptor::IOProcessor())
-        std::fprintf(stderr,
-                     "DEEPDIAG lev %d rays %lld ngam %.4g | dr<0: %lld (%.4g of photons), >ngam_ray32 %lld (%.4g), "
-                     "<=ngam_ray16 %lld (%.4g) | r/rmax (1,2] %lld (2,4] %lld (4,8] %lld >8 %lld | thresholds "
-                     "ngam_ray16 %.4g ngam_ray32 %.4g mean ngam %.4g | substeps: cast %lld split %lld merge %lld "
-                     "del1 %lld del3 %lld, entry splits %lld\n",
-                     lev, (long long)cnt[0], ph[0], (long long)cnt[1], ph[0] > 0 ? ph[1] / ph[0] : 0.0,
-                     (long long)cnt[2], ph[0] > 0 ? ph[2] / ph[0] : 0.0, (long long)cnt[3],
-                     ph[0] > 0 ? ph[3] / ph[0] : 0.0, (long long)cnt[4], (long long)cnt[5], (long long)cnt[6],
-                     (long long)cnt[7], last_P.ngam_ray16, last_P.ngam_ray32, cnt[0] ? ph[0] / cnt[0] : 0.0,
-                     (long long)sv[0], (long long)sv[1], (long long)sv[2], (long long)sv[3], (long long)sv[4],
-                     (long long)nsplit_entry_total);
-      for (int a = 0; a < 5; ++a) diag_sv[a] = 0;
     }
     allreduce_i128(&tot, 1);
     ax::ParallelDescriptor::ReduceLongSum(nr);
