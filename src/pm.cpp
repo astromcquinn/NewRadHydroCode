@@ -162,6 +162,24 @@ void init_pm(PMState& s, const PMConfig& pc, const Domains& dom, bool host_array
   s.density.assign((N + 2) * N * N, 0.0f);
 }
 
+// zoom_levels = 1 (header)
+void set_particle_classes(PMState& s, const ParticleClasses& pc) {
+  if (s.pc.backend != PMBackend::AMReX || !s.pc.amrex_state || s.pc.refine != 1 || s.pc.Ndm != s.pc.Ngas)
+    throw std::runtime_error("zoom_levels = 1 (multi-mass dark matter) needs pm_backend = amrex, amrex_state = 1, "
+                             "pm_refine = 1 and Ndm = N; the serial PM is single-mass");
+  if (pc.nclass() < 1 || static_cast<int>(pc.first.size()) != pc.nclass() + 1 || pc.first[0] != 0)
+    throw std::runtime_error("set_particle_classes: malformed classes");
+  for (int c = 0; c < pc.nclass(); ++c)
+    if (pc.first[c + 1] < pc.first[c] || !(pc.weight[c] > 0) || !(pc.weight[c] <= 1))
+      throw std::runtime_error("set_particle_classes: malformed classes");
+  s.classes = pc;
+  s.pc.Npart = pc.npart();
+  s.dm_cpu[0] = 1;
+  s.dm_cpu[1] = s.pc.Npart;
+  if (!s.xv.empty()) s.xv.assign(static_cast<std::size_t>(6 * s.pc.Npart), 0.0f);
+  if (!s.ll.empty()) s.ll.assign(static_cast<std::size_t>(s.pc.Npart + 1), 0);
+}
+
 // pm_tools.f90: calc_drift
 //   xv_dm(1:3,ip) = mod(xv_dm(1:3,ip) + xv_dm(4:6,ip)*dt_sim/2 + ndmr,ndmr)
 void calc_drift(PMState& s, double dt_sim) {

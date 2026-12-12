@@ -669,6 +669,9 @@ bool set_halo_param(HaloSourceParams& p, const std::string& key, const std::stri
     p.finder.b = num();
   } else if (key == "fof_min_npart") {
     p.finder.min_npart = static_cast<std::int64_t>(num());
+  } else if (key == "fof_min_mass") {
+    p.finder.min_mass = num();
+    if (p.finder.min_mass < 0) throw std::runtime_error("fof_min_mass must be >= 0 (Msun)");
   } else if (key == "fof_so") {
     p.finder.so_refine = num() != 0;
   } else if (key == "sfr_model") {

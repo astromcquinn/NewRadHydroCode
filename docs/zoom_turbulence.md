@@ -289,6 +289,94 @@ code's growing mode at z = 300 and the gas lags (0.74× at k = 50 h/Mpc,
   run's floor. Sources inside the region that the base run already has
   must be the same objects (check the catalogue across the ladder).
 
+**Status (2026-12-10, branch `zoom-levels`): implemented behind
+`zoom_levels = 1`** (default 0; nothing changes without it). What a zoom
+run does, and the parameters:
+
+* `zoom_levels = 1` reads the zoom set of §4.1 from the `ics` directory
+  (`ics_levels.txt`, `xv_dm.L<l>`, `u_gas.init.L<l>`; reader in
+  `src/zoom_levels.cpp`). It needs `pm_backend = amrex`, `amrex_state = 1`,
+  `pm_refine = 1` and `Ndm = N`, and is refused otherwise; the serial PM
+  stays single-mass.
+* **Multi-mass dark matter.** The particles are the base particles not
+  under level 1, then class 1, 2, …; the class follows from the particle
+  index (`ParticleClasses`), and the container's mass component carries
+  the class weight (8⁻ˡ; 0 in a single-mass run, whose arithmetic is
+  unchanged). The deposits of the PM, the momentum check and the level
+  solve weight by it. The host mirror and the snapshots hold all the
+  particles in that order; `summarize_dm` averages over particles (not
+  mass-weighted); the P(k) outputs are skipped. The checkpoint is version
+  11 with the class table when there are classes, and version 10 byte for
+  byte otherwise.
+* **Tags** (`zoom_tag = 1`, the default in a zoom): before every hydro
+  call the PM finds, per level and axis, the shortest periodic arc that
+  holds every cell with a particle of a finer class, and the hydro tags
+  that box; `amrex_n_error_buf` and AMReX's nesting add the shells. The
+  density criterion is off unless `zoom_density_tag = 1`;
+  `amrex_refine_box` still acts.
+* **The trimmed box and the periodic boundary (user decisions
+  2026-12-10).** `zoom_tag_trim` (default 0.01): each level's box may
+  leave out that fraction of its tagging particles along each axis, half
+  at each end, so the box holds 99 % of them per axis and a few stray
+  particles do not stretch the level; the box still follows the region's
+  bulk flow. The trimmed boxes are cut to their parent's, and 0 gives the
+  box of every particle. On a level N cells wide with no strays the trim
+  takes about 0.005 N cells off each face (5 at 1024; 0.001 gives half a
+  cell). T2 with the default: level 2 stays at 80³ = 512 000 cells and
+  level 1 at 48³ from z = 100 to 5 (743 424 cells and the whole box along
+  two axes without the trim), 99.82 % of the finest class inside at the
+  end, the comparison with the uniform run unchanged (0.078 fine cells
+  rms in the inner half, gas mass 0.9985, 21 of 21 halos). A tag box
+  that crosses the periodic boundary (after the trim) stops the run: a
+  level cannot wrap, and the two rectangles it would need are not tested
+  with the level solve; shift the box at IC time so that the region lies
+  in its interior. `amrex_zoom_levels` checks both (one stray particle;
+  the classes moved by half the box).
+* **The levels' gas** (`zoom_gas_ics = 1`): a run from initial conditions
+  makes all its levels at the first regrid, sets their cells from
+  `u_gas.init.L<l>` where the file covers them (the parent's interpolation
+  elsewhere), and averages the levels down onto their parents.
+* **Contamination**, every step, in `step_NNNN/zoom.txt` and one log line:
+  per class the particles inside the finest level, their total, and those
+  inside the bounding box of the finest class; with every field output
+  also one plane of the gas levels at the finest resolution
+  (`zoom_gas_slice.bin`), restricted to the refined region (the bounding
+  box of level 1 in the plane, so its size follows the region and not the
+  box) and by default through the middle of the finest level.
+* **FoF**: two particles are friends within b times the spacing of the
+  finer of their classes (`fof_partition_classes`); centre, velocity, mass
+  and the SO profile are mass-weighted; a halo needs `fof_min_npart`
+  members and a mass of `fof_min_mass` (M☉), which defaults in a zoom to
+  `fof_min_npart` base particle masses. `find_halos --zoom ICSDIR
+  [--min-mass M]` does the same on a snapshot.
+* **Sources: checked, no change needed.** The source model acts on the
+  catalogue's masses (`tvir_min`, `m_min`, the abundance-matching range)
+  and never on particle counts, and with the default floor above the
+  zoom's catalogue holds no halo lighter than the base run's lightest, so
+  the zoom adds no source below the base run's floor. Whether the sources
+  in the region are the same objects as the base run's is for the ladder
+  (not tested here: T2 has no sources).
+
+Tests: `amrex_zoom_levels`, `amrex_zoom_levels_ranks` (1, 2, 3 ranks byte
+for byte), `amrex_zoom_levels_restart` (bit-identical) in the fast suite
+on the committed MUSIC zoom; T2 as the nightly `amrex_zoom_t2`
+(`tests/zoom_t2_check.py`), numbers in `docs/STATUS.md`. Two findings for
+the runs: (i) the levels are the bounding box of the *displaced*
+particles, so the finest level always holds particles of the next class
+in its outer cells (the box is larger than the Lagrangian region, and the
+blocking factor rounds it up), and the box grows as stray fine particles
+leave: in T2 (10 Mpc/h, z = 100 to 5) level 2 grew from
+80³ to 96 × 88 × 88 cells for a 64³ region, and level 1 from 48³ to
+64 × 56 × 64, the whole box along two axes, because a few particles of
+class 1 travelled 3 to 4 base cells; a box that ignores the strays (the
+cells with fewer than a few such particles, or a percentile box) would
+keep the levels at their initial size and is not implemented; the pad of §4.1 has to cover that, and "coarse
+particles inside the finest level" is not zero even for clean initial
+conditions (the count inside the region of interest is the one to
+watch). (ii) A region across the periodic boundary gives two rectangles
+per level, since the domain is not shifted. The design choices that were
+not the user's are listed in `docs/PLAN.md` ("Static zoom levels, WP2").
+
 ### 4.3 WP3: gravity on the hierarchy (Stage G)
 
 The uniform `pm_refine` mesh stops at 2048³ (20 kpc/h in 40 Mpc/h); the

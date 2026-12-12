@@ -21,6 +21,8 @@ void amrex_pm_power_spectrum(pm::PMState&, double, std::vector<double>&, std::ve
 void amrex_pm_force_at(pm::PMState&, const std::vector<float>&, std::vector<double>&, std::vector<int>*) { no_amrex(); }
 std::string amrex_pm_timers(const pm::PMState&) { return ""; }
 void amrex_pm_load_particles(pm::PMState&) { no_amrex(); }
+void amrex_pm_zoom_boxes(pm::PMState&, int, std::vector<std::int64_t>&, double) { no_amrex(); }
+void amrex_pm_zoom_contamination(pm::PMState&, const std::vector<std::int64_t>&, ZoomContamination&) { no_amrex(); }
 std::int64_t amrex_pm_add_stars(pm::PMState&, const std::vector<SinkEvent>&, double) { no_amrex(); }
 std::int64_t amrex_pm_gather_stars(pm::PMState&) { no_amrex(); }
 void amrex_pm_load_stars(pm::PMState&) { no_amrex(); }

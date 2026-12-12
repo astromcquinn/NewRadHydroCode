@@ -526,6 +526,40 @@ struct Config {
   // covers it (nested regions); the last box serves the deeper levels.
   int amrex_refine_box[24] = {0, 0, 0, -1, -1, -1};
   int amrex_refine_nbox = 0;
+  // WP2 of docs/zoom_turbulence.md section 4.2 (static zoom levels; needs
+  // amrex_state = 1, pm_backend = amrex, pm_refine = 1 and Ndm = N; the
+  // serial PM stays single-mass). set_pm_backend_param reads the keys.
+  //   zoom_levels: 1 = the initial conditions are a zoom set written by
+  //                tools/ics/music_convert.py (<ics>/ics_levels.txt): the
+  //                dark matter is the base particles outside level 1 plus one
+  //                stream per mass class (xv_dm.L<l>), each particle carrying
+  //                its class mass; the contamination diagnostic is written
+  //                every step (zoom.txt); the FoF is mass-weighted. 0
+  //                (default): the single-mass run, byte-identical.
+  //   zoom_tag:    with zoom_levels = 1 and amrex_max_level > 0: a level-l
+  //                cell is tagged when it holds a particle of class > l, and
+  //                every level is the bounding box of its tags (one rectangle
+  //                per level, user decision 2026-10-31); 1 by default. 0: the
+  //                tagging of amrex_refine_mass / amrex_refine_box only.
+  //   zoom_density_tag: with zoom_tag acting, 1 keeps the gas-overdensity
+  //                tagging (amrex_refine_mass) in addition; 0 (default) turns
+  //                it off (the finest level must be uniform for the
+  //                turbulence measurement). amrex_refine_box always acts.
+  //   zoom_gas_ics: 1 (default with zoom_levels = 1): a refined level made
+  //                at the first regrid of a run from initial conditions is
+  //                filled from u_gas.init.L<l> where the file covers it (the
+  //                parent's interpolation elsewhere), then averaged down; 0:
+  //                always from the parent.
+  int zoom_levels = 0;
+  int zoom_tag = 1;
+  //   zoom_tag_trim: the fraction of a level's tagging particles that its
+  //                box may leave out along each axis, half at each end
+  //                (default 0.01, user decision 2026-12-10: the box holds
+  //                99 % of them per axis), so that a few stray particles do
+  //                not stretch the level; 0: the box of every particle.
+  double zoom_tag_trim = 0.01;
+  int zoom_density_tag = 0;
+  int zoom_gas_ics = 1;
   // The star-formation sink (docs/stage_f.md section 2; hydro_backend =
   // amrex): a cell above the gas overdensity sf_overdensity loses
   // min(1, sf_efficiency dt/t_ff) of its mass per hydro call, at constant

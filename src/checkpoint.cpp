@@ -47,7 +47,13 @@ constexpr char kMagic[8] = {'R', 'A', 'D', 'R', 'A', 'Y', 'C', 'K'};
 // Version 10 (otvet_background = ga01, docs/otvet_background.md): the
 // background field of the moment RT (n, fx, fy, fz, e) and its cumulative
 // transfer after the star particles (empty when off).
-constexpr std::int32_t kVersion = 10;
+// Version 11 (zoom_levels = 1, docs/zoom_turbulence.md section 4.2): the mass
+// classes of the dark matter (ParticleClasses: first, weight) before the
+// particles, whose count is then the classes' total instead of Ndm^3. Only
+// a run with mass classes writes it; every other run still writes version
+// 10, byte for byte as before.
+constexpr std::int32_t kVersion = 11;
+constexpr std::int32_t kVersionNoClasses = 10;
 
 // The ray layout of versions <= 4
 struct RayV4 {
@@ -195,7 +201,8 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     o.f.open(tmp, std::ios::binary);
     if (!o.f) throw std::runtime_error("cannot write " + tmp);
     o.f.write(kMagic, 8);
-    o.pod(kVersion);
+    const std::int32_t wver = pm.classes.weight.empty() ? kVersionNoClasses : kVersion;
+    o.pod(wver);
     o.pod(s.cfg.Ngas);
     o.pod(s.cfg.Ndm);
     o.pod(s.cfg.Nray_max);
@@ -248,7 +255,11 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     o.pod(s.rt_stat);
     o.pod(s.rt_save);
     o.pod(s.Nsource);
-    // particles
+    // particles (version 11: their mass classes first)
+    if (wver >= 11) {
+      o.vec(pm.classes.first);
+      o.vec(pm.classes.weight);
+    }
     o.vec(pm.xv);
     o.pod(pm.dm_cpu);
     // driver
@@ -464,6 +475,16 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
   in.pod(s.rt_stat);
   in.pod(s.rt_save);
   in.pod(s.Nsource);
+  if (ver >= 11) {  // the mass classes (every rank: the level's particles take their weights from them)
+    ParticleClasses pcl;
+    in.vec(pcl.first);
+    in.vec(pcl.weight);
+    if (!s.cfg.zoom_levels)
+      throw std::runtime_error("checkpoint of a zoom_levels = 1 run (mass classes), this run has zoom_levels = 0: " + path);
+    pm::set_particle_classes(pm, pcl);
+  } else if (s.cfg.zoom_levels) {
+    throw std::runtime_error("zoom_levels = 1, but the checkpoint has no mass classes: " + path);
+  }
   if (skip_parts)
     in.skip_vec<float>();  // the particles are rank 0's
   else
