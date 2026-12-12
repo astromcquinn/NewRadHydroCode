@@ -574,3 +574,104 @@ numbers from `results/*_full_unsplit.json`, legacy from `results/*_full.json`.
 | Energy conservation | −10⁻⁴ to −5 % (H9) | round-off, except the U4 leak in cold Mach ≫ 1 gas ahead of strong shocks (≤ 0.6 %) | better |
 | Orientation / symmetry (H2) | 10⁻³ tubes, 2–8 % Sedov axes/diag, 0.3–2 % pancake | exact for 1-D problems; Sedov 10 % (N = 32) to 1.1 % (128); pancake 10⁻⁴ | better except Sedov at N = 32 (U6) |
 | Cost | 6 sweeps per step, 0.6–0.9 µs/cell/sweep | 2–4 substeps per step, see the doc §9 | |
+
+## 13. Numerical dissipation: decaying turbulence and advected shear waves
+
+*2026-12-12, branch `hydro-ppm`. Step 1 of the PPM plan (`docs/PLAN.md`):
+the dissipation scale of the existing schemes, measured before the PPM
+reconstruction was run on it. The PPM numbers are in
+`docs/hydro_unsplit.md` §11.*
+
+`tests/hydro_suite/turbulence.py` (`turb`, `shear`, `report`, `figures`,
+`check`); problems `generate.gen_turb`, `gen_shear`; results
+`tests/hydro_suite/results/turbulence/*.json`.
+
+**Problems.** Uniform gas, sound speed 2 cells per code time, hydro only,
+periodic, `z_init = 10⁶` (see the note at the end).
+
+* *Decaying turbulence:* a solenoidal Gaussian random velocity field, equal
+  variance in every mode with 1 ≤ |k| ≤ 3 box modes, 3-D rms Mach 0.3, no
+  mean flow, the same field at every N (fixed seed). No forcing. Time unit
+  T = N/(2 v_rms(0)); outputs at 0.5, 1, 1.5, 2 T.
+* *Advected shear wave:* v_y = 0.01 c₀ sin(2πmx/N) carried by a uniform
+  Mach-0.3 flow along (1, ½, ¼) for one box crossing in x. The exact
+  solution is the advected wave, so its decay is the numerical viscosity at
+  N/m cells per wavelength. (A wave at rest on the grid does not decay at
+  all with HLLC, hence the oblique flow.)
+
+**Definitions** (lengths in cells; k in box modes, k_p = 2πk/N):
+
+| symbol | definition |
+|---|---|
+| E(k), E_s(k) | specific kinetic energy spectrum of the velocity in shells k ± ½, Σ E = ⟨v²⟩/2; its solenoidal part |
+| Ω | enstrophy ⟨\|∇×v\|²⟩/2 = Σ k_p² E_s(k) |
+| ε | −d/dt of the kinetic energy per unit mass: a straight-line fit to the driver's per-step log over t ± 0.1 T |
+| ν_eff | ε/(2Ω): the viscosity of an incompressible Navier–Stokes flow with the same decay rate and enstrophy |
+| Re_eff | v_rms L/ν_eff, L = N the box |
+| η_eff | (ν_eff³/ε)^{1/4}, the Kolmogorov scale of that flow |
+| λ_Ω | N/k at the maximum of the dissipation spectrum k²E_s(k) |
+| λ_½ | N/k where k^{5/3}E(k) falls to half its plateau (mean over 4 ≤ k ≤ max(6, N/32)) |
+| λ_ref | N/k where E(k)/E_ref(k) falls to ½, E_ref from the 128³ plm run at the same time |
+| shear wave | γ = −d ln a/dt of the mode's amplitude; ν_num = γ/k_p²; "left per wavelength" = exp(−γλ/u_x) |
+
+**Baseline, turbulence** (`plm` = `hydro_scheme = unsplit`, `legacy` = the
+original; pre-branch binary, klone job 44090490; the 256³ runs, jobs
+44091920/21, are added to `hydro_unsplit.md` §11 when they finish):
+
+| scheme | N | t/T | Mach | Re_eff | ν_eff/(v_rms Δx) | η_eff | λ_Ω | λ_½ | λ_ref |
+|---|---|---|---|---|---|---|---|---|---|
+| plm | 64 | 1.0 | 0.245 | 1125 | 0.057 | 0.339 | 12.9 | 6.5 | 6.8 |
+| plm | 128 | 1.0 | 0.270 | 3177 | 0.040 | 0.339 | 14.3 | 8.6 | – |
+| plm | 64 | 1.5 | 0.201 | 986 | 0.065 | 0.350 | 12.0 | 6.2 | 7.3 |
+| plm | 128 | 1.5 | 0.220 | 2395 | 0.054 | 0.351 | 14.0 | 5.8 | – |
+| plm | 64 | 2.0 | 0.165 | 867 | 0.074 | 0.370 | 9.6 | 5.9 | 6.9 |
+| plm | 128 | 2.0 | 0.170 | 2008 | 0.064 | 0.372 | 10.6 | 5.1 | – |
+| legacy | 64 | 1.0 | 0.202 | 318 | 0.201 | 0.796 | 15.4 | 10.3 | 14.2 |
+| legacy | 128 | 1.0 | 0.244 | 1002 | 0.128 | 0.735 | 25.8 | 13.4 | – |
+| legacy | 64 | 1.5 | 0.165 | 290 | 0.221 | 0.859 | 15.0 | 10.6 | 13.2 |
+| legacy | 128 | 1.5 | 0.199 | 830 | 0.154 | 0.795 | 24.9 | 13.3 | – |
+| legacy | 64 | 2.0 | 0.141 | 262 | 0.244 | 0.937 | 16.8 | 10.7 | 13.2 |
+| legacy | 128 | 2.0 | 0.164 | 703 | 0.182 | 0.869 | 21.4 | 13.0 | – |
+
+* **η_eff is the scale to quote: it is set by the grid.** For the unsplit
+  scheme it is 0.34, 0.35, 0.37 cells at t = 1, 1.5, 2 T at both 64³ and
+  128³ (agreement to 1 %); for the legacy scheme 0.74–0.94 cells (64³ and
+  128³ within 8 %). Re_eff = v_rms L/ν_eff then scales as N^{4/3} at fixed
+  η_eff/Δx: 2008 at 128³ against 867 at 64³ (×2.3; 2^{4/3} = 2.5).
+* The spectral measures agree in order of magnitude but are noisier at
+  these sizes: the dissipation spectrum of the unsplit scheme peaks at
+  10–14 cells, the compensated spectrum is at half its plateau at 5–9
+  cells, and the 64³ spectrum falls to half the 128³ one at 7 cells. The
+  legacy scheme: 15–26, 10–13 and 13–14 cells. At 64³–128³ there is no
+  inertial range to speak of, so the "plateau" is only a few modes wide.
+* The legacy scheme is 2.3–2.5 times more dissipative in η_eff (3–4 times
+  in ν_eff) than the unsplit one.
+
+**Baseline, shear wave** (ν_num/(uΔx); amplitude left after the wave has
+moved one wavelength):
+
+| cells per wavelength | plm | legacy |
+|---|---|---|
+| 64 | 0.0013; 0.999 | 0.0034; 0.998 |
+| 32 | 0.0056; 0.992 | 0.040; 0.945 |
+| 21.3 | 0.015; 0.970 | 0.12; 0.77 |
+| 16 | 0.025; 0.933 | 0.20; 0.56 |
+| 10.7 | 0.054; 0.80 | 0.37; 0.21 |
+| 8 | 0.090; 0.60 | 0.55; 0.05 |
+| 5.3 | 0.155; 0.27 | (gone) |
+| 4 | 0.225; 0.08 | (gone) |
+
+The unsplit scheme halves a shear wave per wavelength travelled at about 7
+cells per wavelength, the legacy scheme at about 15. ν_num ∝ λ^{−2} for
+the unsplit scheme between 64 and 16 cells (the fourth-derivative error of
+a second-order scheme).
+
+**Cost** of these runs is in `turbulence.py report`.
+
+**Note on `z_init`.** With the suite's usual `z_init = 10⁴` the 128³
+unsplit run stopped after about 9 minutes with "non-finite or zero signal
+speed". The driver's clock runs during a hydro-mode run (a 32³ run of the
+same code time went from z = 10⁴ to 17 without failing), and the floors
+and `c_limit` depend on it; the failure was not diagnosed further. With
+`z_init = 10⁶` the redshift stays above 7×10⁴, the 64³ numbers are
+unchanged to every printed digit, and 128³ runs through.
