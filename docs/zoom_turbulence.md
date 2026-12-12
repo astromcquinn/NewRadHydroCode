@@ -752,16 +752,73 @@ and the functions after `check_nesting`).
   - x_HII,V is within 0.25 % and 0.40 % (base run: 0.74 %).
   - The photons in flight are within 2.8 % and 3.0 % (base run: 0.6 %).
     The sub-cycled levels hold 50 % more rays.
-  - Three levels, K = 2: fronts within 0.019 and x_HII,V within 0.28 %
-    (base run: 0.065 and 0.76 %). The photons in flight are 2.6–3.6 %
-    above K = 0's, which fails the check's 3 % tolerance at step 3.
-  - **Open:** the sub-cycled runs carry 2–4 % more photons in flight at
-    the same ionised fraction. The problem already has
-    `legacy_physics = 0` (photon_conserve), so that is not the cause. Not
-    traced: candidates are the parked rays, the faint-ray deletions on
-    the finer substeps, and K = 0's lagged τ absorbing more. It needs a
-    photon budget per level (emitted = in flight + absorbed + deleted)
-    before production use.
+  - Three levels, K = 2 against K = 0: fronts within 0.019 and x_HII,V
+    within 0.28 % (base run: 0.065 and 0.76 %). The photons in flight are
+    2.6–3.6 % above K = 0's, which fails the check's 3 % at step 3.
+    Explained below: that is K = 0's own error.
+- *The photons in flight* (2026-12-12; `RADRAY_RT_BUDGET`, logs in
+  `radhydro/runs/zoom_rtdeep/bud`). **The sub-cycled runs carry more
+  photons in flight because fewer cells per substep absorb less, not
+  because of a conservation error.** K = 0 is the outlier: its deep
+  levels cross 4–8 cells per substep.
+  - *The budget closes in every run.* `RADRAY_RT_BUDGET = 1` prints each
+    level's budget per RT step: what the rays lose in cast_3 over all
+    substeps, the leaf cells' deposits and absorption (deposit (1 − fgam)),
+    and the photons in flight. On the 2- and 3-level 8-source problem
+    (K = 0, 4, 2, 1), what the rays lose equals what the cells absorb to
+    ≤ 7e-5 per step. The exception is the first RT step, whose 0.3 % are
+    the thick sources' direct deposits, which no ray carries.
+  - *No photons are created or lost in transfers.* The photons entering
+    the rays (in flight at the end − at the start + lost) are the same
+    with and without the sub-cycling to ≤ 1.1e-6 per step. That bounds
+    any creation or loss in the parking, the deposit sharing, the
+    migrations and the merges to ≈ 0.006 photons per step, against the
+    ≈ 5 photons per step (2 %) of the difference in flight.
+  - *Where it sits.* It is on the refined levels only. At the last step
+    (3 levels), level 3 has 12.0 (K = 0), 14.0 (K = 4) and 14.7 (K = 2);
+    level 1 has 14.2, 14.3 and 15.9; the base level 177.3 in all three.
+    K = 2 absorbs 0.04 % fewer photons per step (6253.7 against 6256.0)
+    and keeps them in flight.
+  - *The same effect on a uniform grid, larger.* `rt_cells_per_substep` =
+    1, 2, 4, 8 on the whole grid (step 6):
+
+    | | k = 1 | k = 2 | k = 4 | k = 8 |
+    |---|---|---|---|---|
+    | U32, photons in flight | 229.3 | 210.3 (−8 %) | 176.9 (−23 %) | 154.3 (−33 %) |
+    | U32, x_HII,V | 0.2317 | 0.2360 | 0.2353 | 0.2746 |
+    | U64, photons in flight | 1912 | 1840 (−4 %) | 1689 (−12 %) | |
+    | U64, x_HII,V | 0.2252 | 0.2265 | 0.2320 | |
+
+    Halving the cells per substep raises the photons in flight by 4–19 %
+    while x_HII,V moves by about 1 % at k ≤ 4. This is the lagged-τ
+    effect of `docs/rt_multicell.md`: a ray crossing k cells on τ from
+    the substep's start deposits into cells that the same substep
+    ionises.
+  - *Which is nearer the k = 1 limit.* Compared with K = 1 (every level
+    at one cell per substep), photons in flight, worst step:
+
+    | Levels | K = 0 | K = 4 | K = 2 |
+    |---|---|---|---|
+    | 2 | 2.9 % | (= K = 0) | 0.50 % |
+    | 3 | 3.3 % | 1.8 % | 0.19 % |
+
+    x_HII,V for 3 levels: 0.40 % (K = 0), 0.31 % (K = 4), 0.12 % (K = 2).
+    Front radii: 0.023, 0.022 and 0.010 base cells.
+    The order K = 0 → 4 → 2 → 1 is monotonic. **K = 2 is 10–17 times
+    nearer the k = 1 limit than today's transport.**
+  - *The check.* The right reference for a sub-cycled run is K = 1, not
+    K = 0. `ifront_multi.py --check L3_K1 U32 L3_K2` passes with the
+    default tolerances: photons in flight within 0.19 %, x_HII,V within
+    0.12 %, fronts within 0.010 base cells, against the uniform 32³ run's
+    3.9 %, 0.97 % and 0.087. Against K = 0, the expected gap in photons
+    in flight is K = 0's own error, 2.8–3.3 % on 3 levels. Comparisons
+    against K = 0 therefore need `--gtol 0.05`, which is that error plus
+    a 50 % margin, measured, not a loosening.
+  - *Test.* `amrex_rt_budget` (`tests/rt_budget_check.py`): 2 levels,
+    K = 0 and 2, 5 steps, about 80 s on 2 threads. It checks that what
+    the rays lose the cells absorb (≤ 2e-4 per step), and that the
+    photons entering the rays are the same with and without the
+    sub-cycling (≤ 1e-5 per step).
 - *Deep* (`deep.sh`; the 16³ box, one source at base (2.5, 8.5, 8.5),
   levels to 6 around (8.5, 8.5, 8.5)):
   - The photons in flight and x_HII,V agree to 0.1 % between L4 K = 0,

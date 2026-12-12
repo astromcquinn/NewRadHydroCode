@@ -1371,6 +1371,15 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                    --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
   set_tests_properties(amrex_rt_deep_levels PROPERTIES TIMEOUT 1800 LABELS "amrex;amr;zoom;restart" PROCESSORS 8
                        ENVIRONMENT OMP_NUM_THREADS=1)
+  # the photon budget with and without the sub-cycling (RADRAY_RT_BUDGET):
+  # what the rays lose the cells absorb, and the photons entering the rays
+  # are the same (docs/zoom_turbulence.md 4.4, "the photons in flight")
+  add_test(NAME amrex_rt_budget
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rt_budget_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/rt_budget --steps 5)
+  set_tests_properties(amrex_rt_budget PROPERTIES TIMEOUT 1800 LABELS "amrex;amr;zoom" PROCESSORS 4
+                       ENVIRONMENT OMP_NUM_THREADS=2)
   add_test(NAME amrex_rt_deep_levels6
            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rt_deep_levels_check.py
                    $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py

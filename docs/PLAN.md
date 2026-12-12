@@ -2397,3 +2397,10 @@ time sub-cycling reverses the Stage F decision (no RT sub-cycling,
 * **Cost.** The flag does not change the ray crossings. Z2/Z3 at 10 rays
   per fine cell extrapolate to 1e5–1e6 core-h for z = 12 → 5. Before Z2,
   the user needs to decide the deep levels' RT window or the ray budget.
+* **The reference of a sub-cycled run's accuracy check is K = 1, not
+  K = 0** (2026-12-12). Every level at one cell per substep is the limit
+  that K = 0 and K > 0 converge to. Against K = 0, the photons in flight
+  differ by K = 0's own lagged-τ error: measured 2.8–3.3 % on 3 levels,
+  so `--gtol 0.05` there. `RADRAY_RT_BUDGET` is kept as a diagnostic (an
+  environment variable, like `RADRAY_RT_DEBUG`, not a parameter), and
+  `amrex_rt_budget` as a fast test.
