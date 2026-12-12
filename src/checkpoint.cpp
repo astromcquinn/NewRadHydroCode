@@ -52,8 +52,20 @@ constexpr char kMagic[8] = {'R', 'A', 'D', 'R', 'A', 'Y', 'C', 'K'};
 // particles, whose count is then the classes' total instead of Ndm^3. Only
 // a run with mass classes writes it; every other run still writes version
 // 10, byte for byte as before.
-constexpr std::int32_t kVersion = 11;
-constexpr std::int32_t kVersionNoClasses = 10;
+// Version 12 (ray_lside_max > 13, docs/zoom_turbulence.md section 4.4):
+// ray_lside_max before the trailer; the rays (host and backend) may hold
+// nside > 8192 with the 64-bit pixel index packed into the two int32 words
+// of the same layout (rrk::RayP). The mass classes' block is always there
+// (two empty vectors in a run without classes). Written only by a run with
+// ray_lside_max > 13: a run with the original cap writes version 10 or 11
+// as before. A version-12 checkpoint needs ray_lside_max >= the stored value.
+constexpr std::int32_t kVersion = 12;
+constexpr std::int32_t kVersionClasses = 11;    // mass classes, the original cap
+constexpr std::int32_t kVersionNoClasses = 10;  // neither
+inline std::int32_t version_to_write(const Config& c, bool classes) {
+  if (c.ray_lside_max > rayp::lside_max) return kVersion;
+  return classes ? kVersionClasses : kVersionNoClasses;
+}
 
 // The ray layout of versions <= 4
 struct RayV4 {
@@ -201,7 +213,7 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     o.f.open(tmp, std::ios::binary);
     if (!o.f) throw std::runtime_error("cannot write " + tmp);
     o.f.write(kMagic, 8);
-    const std::int32_t wver = pm.classes.weight.empty() ? kVersionNoClasses : kVersion;
+    const std::int32_t wver = version_to_write(s.cfg, !pm.classes.weight.empty());
     o.pod(wver);
     o.pod(s.cfg.Ngas);
     o.pod(s.cfg.Ndm);
@@ -352,6 +364,11 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
       const double moved = M ? M->bg_moved : 0;
       o.pod(moved);
     }
+    // ray_lside_max (version 12)
+    if (wver >= 12) {
+      const std::int32_t lmax = s.cfg.ray_lside_max;
+      o.pod(lmax);
+    }
     o.f.write(kMagic, 8);
     if (!o.f) throw std::runtime_error("error writing " + tmp);
   }
@@ -445,8 +462,7 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
         RayV4 o;
         std::memcpy(&o, &R.ray[ir], sizeof o);
         Ray& r = R.ray[ir];
-        r.nside = o.nside;
-        r.ipix = o.ipix;
+        r.set_pix(o.nside, o.ipix);
         r.next = o.next;
         r.prev = o.prev;
         r.r = o.r;
@@ -479,9 +495,14 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
     ParticleClasses pcl;
     in.vec(pcl.first);
     in.vec(pcl.weight);
-    if (!s.cfg.zoom_levels)
-      throw std::runtime_error("checkpoint of a zoom_levels = 1 run (mass classes), this run has zoom_levels = 0: " + path);
-    pm::set_particle_classes(pm, pcl);
+    // (version 12 holds the block without classes too: two empty vectors)
+    if (pcl.weight.empty()) {
+      if (s.cfg.zoom_levels) throw std::runtime_error("zoom_levels = 1, but the checkpoint has no mass classes: " + path);
+    } else {
+      if (!s.cfg.zoom_levels)
+        throw std::runtime_error("checkpoint of a zoom_levels = 1 run (mass classes), this run has zoom_levels = 0: " + path);
+      pm::set_particle_classes(pm, pcl);
+    }
   } else if (s.cfg.zoom_levels) {
     throw std::runtime_error("zoom_levels = 1, but the checkpoint has no mass classes: " + path);
   }
@@ -717,6 +738,14 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
       }
       M.bg_moved = moved;
     }
+  }
+  if (ver >= 12) {
+    std::int32_t lmax = 0;
+    in.pod(lmax);
+    if (lmax > s.cfg.ray_lside_max)
+      throw std::runtime_error("checkpoint was written with ray_lside_max = " + std::to_string(lmax) +
+                               " (its rays may have nside up to 2^" + std::to_string(lmax) +
+                               "); this run has ray_lside_max = " + std::to_string(s.cfg.ray_lside_max) + ": " + path);
   }
   in.f.read(m, 8);
   if (!in.f || std::memcmp(m, kMagic, 8) != 0)

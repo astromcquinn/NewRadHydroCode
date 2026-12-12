@@ -40,6 +40,19 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
       throw std::runtime_error("ray_encoding must be float or rstruct");
     return true;
   }
+  // the deepest HEALPix level of a ray (config.hpp; 13 = the original);
+  // both backends
+  if (key == "ray_lside_max") {
+    c.ray_lside_max = std::stoi(val);
+    if (c.ray_lside_max < 13 || c.ray_lside_max > 17)
+      throw std::runtime_error("ray_lside_max must be 13 (the original) .. 17");
+    return true;
+  }
+  if (key == "ray_cap_keep") {
+    c.ray_cap_keep = std::stoi(val);
+    if (c.ray_cap_keep != 0 && c.ray_cap_keep != 1) throw std::runtime_error("ray_cap_keep must be 0 or 1");
+    return true;
+  }
   if (key == "amrex_max_grid_size") {
     c.amrex_max_grid_size = std::stoi(val);
     if (c.amrex_max_grid_size < 4) throw std::runtime_error("amrex_max_grid_size must be >= 4");
@@ -120,6 +133,8 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
 void copy_rt_backend_param(const Config& from, Config& to) {
   to.rt_backend = from.rt_backend;
   to.ray_encoding = from.ray_encoding;
+  to.ray_lside_max = from.ray_lside_max;
+  to.ray_cap_keep = from.ray_cap_keep;
   to.amrex_max_grid_size = from.amrex_max_grid_size;
   to.amrex_ghosts = from.amrex_ghosts;
   to.amrex_redist_local = from.amrex_redist_local;
@@ -155,6 +170,10 @@ std::string rt_backend_summary(const Config& c) {
 // after all parameters are set. The serial backend only needs the float
 // ray layout (rstruct is the level's compact encoding, docs/stage_d.md).
 void check_rt_backend_param(const Config& c) {
+  // the R-struct holds the HEALPix id in 30 bits and r in 16 (1/8 cell)
+  if (c.ray_lside_max > rayp::lside_max && c.ray_encoding != RayEncoding::Float)
+    throw std::runtime_error("ray_lside_max > 13 needs ray_encoding = float (rstruct holds the pixel id in "
+                             "30 bits and the radius in 16)");
   if (!use_amrex(c)) {
     if (c.ray_encoding != RayEncoding::Float)
       throw std::runtime_error("ray_encoding = rstruct needs rt_backend = amrex");

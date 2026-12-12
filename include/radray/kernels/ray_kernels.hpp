@@ -54,13 +54,37 @@ constexpr int kNdep = 13;           // ngam(5), ngam*nu(5), dx*sum(ngam)(3)
 // Ray payload: radhydro_global.f90 ray_type without the chain links.
 // 2 ints + 18 floats = 80 bytes, no padding. The serial port's radray::Ray
 // derives from it (adding the links), so a Ray is a RayP.
+//
+// The HEALPix level and pixel (ray_lside_max, docs/zoom_turbulence.md
+// section 4.4): the original's two int32, nside and ipix, hold them up to
+// nside = 8192 (12 nside^2 < 2^31). Beyond that the pixel index needs up to
+// 38 bits (nside = 2^17), and it is stored in the same 8 bytes: nside is a
+// power of two <= 2^19, so the first word keeps it in its low 20 bits and
+// the bits 32..42 of the pixel index above them, and the second word the
+// low 32 bits of the index. For nside <= 8192 the two words are the
+// original's nside and ipix, bit for bit, so the payload, its hash, the
+// checkpoints and the ray files are unchanged there. Read and write them
+// through nside(), ipix() and set_pix() only.
 struct RayP {
-  std::int32_t nside = 0, ipix = 0;
+  std::int32_t nside_pk = 0;  // nside | (ipix >> 32) << 20
+  std::int32_t ipix_lo = 0;   // the low 32 bits of ipix
   float r = 0, dr = 0;
   float x[3] = {0, 0, 0};
   float dx[3] = {0, 0, 0};
   float nu[NF] = {0, 0, 0, 0, 0};
   float ngam[NF] = {0, 0, 0, 0, 0};
+
+  static constexpr int kNsideBits = 20;
+  static constexpr std::int32_t kNsideMask = (1 << kNsideBits) - 1;
+  RR_HD std::int32_t nside() const { return nside_pk & kNsideMask; }
+  RR_HD std::int64_t ipix() const {
+    return (static_cast<std::int64_t>(nside_pk >> kNsideBits) << 32) |
+           static_cast<std::int64_t>(static_cast<std::uint32_t>(ipix_lo));
+  }
+  RR_HD void set_pix(std::int32_t nside, std::int64_t ipix) {
+    nside_pk = nside | (static_cast<std::int32_t>(ipix >> 32) << kNsideBits);
+    ipix_lo = static_cast<std::int32_t>(static_cast<std::uint32_t>(ipix & 0xffffffffLL));
+  }
 };
 static_assert(sizeof(RayP) == 80, "RayP must be 80 bytes without padding");
 
@@ -97,6 +121,14 @@ struct RTP {
   // photons passed on are reduced by the absorption estimate fabs only)
   int deposit = 0;
   int nside_merge = 2;  // HEALPix nside of the merge cones (12 nside^2 cones)
+  // ray_lside_max (config.hpp): the deepest HEALPix level of a ray, nside =
+  // 2^lside_max. 13 is the original (rayp::lside_max); a ray that reaches it
+  // is deleted (classify).
+  int lside_max = radray::rayp::lside_max;
+  // ray_cap_keep (config.hpp): 1 keeps a ray that has reached the cap (it is
+  // cast and merged as any ray and never split again); 0 deletes it (the
+  // original)
+  int cap_keep = 0;
   double ngam_ray16 = 0, ngam_ray32 = 0;  // ngam_ray(16), ngam_ray(32)
   // B16 fix ray_rotate (config.hpp): the mode, the seed, the bits of the
   // scale factor and the substep that key the per-emission frame rotation
@@ -123,14 +155,18 @@ constexpr int kNconeMax = 192;  // 12 * 4^2: nside_merge <= 4
 RR_HD int cell_of(double x, int N) { return rrf::mod(rrf::int4(x), N); }
 
 // ray_tracing_tools.f90: lside_from_radius. log(4.) is real(4).
-RR_HD int lside_from_radius(double r) {
+// lside_max: the deepest level (RTP::lside_max; 13 in the original)
+RR_HD int lside_from_radius(double r, int lside_max = radray::rayp::lside_max) {
   using namespace radray;
   if (r < 1) return rayp::lside_min;
   const int lside = rrf::ceiling4(
       std::log(pc::pi * rayp::ray_per_cell / 3.0 * rrf::pow2(r)) / folded::log4_r4);
-  return rrf::min(rrf::max(lside, rayp::lside_min), rayp::lside_max);
+  return rrf::min(rrf::max(lside, rayp::lside_min), lside_max);
 }
-RR_HD int nside_from_radius(double r) { return 1 << lside_from_radius(r); }
+RR_HD int nside_from_radius(double r, int lside_max = radray::rayp::lside_max) {
+  return 1 << lside_from_radius(r, lside_max);
+}
+// The rays of an emission (int: an emission's nside is small, emit_nside)
 RR_HD int nray_from_nside(int nside) {
   using namespace radray;
   if (nside < rayp::nside_min) return rayp::nray_init;
@@ -393,7 +429,8 @@ RR_HD bool cast_3(RayP& ry, const RTP& P, const TFF& tf) {
 RR_HD void split(const RayP& p, const RTP& P, RayP child[4], bool* clamped = nullptr) {
   using namespace radray;
   const double nrtr = P.nrtr;
-  int nside = p.nside, ipix;
+  int nside = p.nside();
+  std::int64_t ipix;
   double r = p.r, dr, x[3], dx[3], nu[NF], ngam[NF];
   for (int d = 0; d < 3; ++d) {
     x[d] = p.x[d];
@@ -404,12 +441,12 @@ RR_HD void split(const RayP& p, const RTP& P, RayP child[4], bool* clamped = nul
     ngam[n] = p.ngam[n];
   }
   // Current indices: deviation of the ray direction from its pixel centre
-  const int ipixc = p.ipix;
+  const std::int64_t ipixc = p.ipix();
   double dc[3];
-  rrhp::pix2vec_nest(nside, ipixc, dc);
+  rrhp::pix2vec_nest_any(nside, ipixc, dc);
   for (int d = 0; d < 3; ++d) dc[d] = dx[d] - dc[d];
   // Daughter rays
-  nside = rrf::min(2 * nside, rayp::nside_max);
+  nside = rrf::min(2 * nside, 1 << P.lside_max);
   const double rmin = rmin_from_nside(nside);
   const double rmax = rmax_from_nside(nside);
   const double r_parent = r;
@@ -426,17 +463,16 @@ RR_HD void split(const RayP& p, const RTP& P, RayP child[4], bool* clamped = nul
   for (int n = 1; n <= 4; ++n) {
     ipix = 4 * ipixc + (n - 1);
     // New direction: default direction of new pixel + parent deviation
-    rrhp::pix2vec_nest(nside, ipix, dx);
+    rrhp::pix2vec_nest_any(nside, ipix, dx);
     for (int d = 0; d < 3; ++d) dx[d] = dx[d] + dc[d];
     const double sq[3] = {dx[0] * dx[0], dx[1] * dx[1], dx[2] * dx[2]};
     const double nrm = std::sqrt(rrf::sum8<3>(sq));
     for (int d = 0; d < 3; ++d) dx[d] = dx[d] / nrm;
-    ipix = rrhp::vec2pix_nest(nside, dx);
+    ipix = rrhp::vec2pix_nest_any(nside, dx);
     // New position
     for (int d = 0; d < 3; ++d) x[d] = rrf::mod(x0[d] + rrf::mod(r * dx[d], nrtr) + nrtr, nrtr);
     RayP& c = child[n - 1];
-    c.nside = nside;
-    c.ipix = ipix;
+    c.set_pix(nside, ipix);
     c.r = static_cast<float>(r);
     c.dr = static_cast<float>(dr);
     for (int d = 0; d < 3; ++d) {
@@ -517,14 +553,13 @@ RR_HD RayP merge_finish(const MergeAcc& a, const float cc[3], const RTP& P) {
     }
   }
   // nside from mean radius, then distance from splitting, final radius
-  const int nside = nside_from_radius(r);
+  const int nside = nside_from_radius(r, P.lside_max);
   const double rmin = rmin_from_nside(nside);
   const double rmax = rmax_from_nside(nside);
   r = rrf::max(rmax - dr, rmin);
   const double drn = rmax - r;
   RayP o;
-  o.nside = nside;
-  o.ipix = rrhp::vec2pix_nest(nside, dx);
+  o.set_pix(nside, rrhp::vec2pix_nest_any(nside, dx));
   o.r = static_cast<float>(r);
   o.dr = static_cast<float>(drn);
   for (int d = 0; d < 3; ++d) {
@@ -691,8 +726,7 @@ RR_HD SourceSpec source_spec_spectrum(int i, int j, int k, int nside, const doub
 // Ray ipix (0 .. 12 nside^2 - 1) of an emission
 RR_HD RayP source_ray(const SourceSpec& s, int ipix) {
   RayP ry;
-  ry.nside = s.nside;
-  ry.ipix = ipix;
+  ry.set_pix(s.nside, ipix);
   ry.r = 0;
   ry.dr = s.dr;
   double dx[3];
@@ -702,7 +736,7 @@ RR_HD RayP source_ray(const SourceSpec& s, int ipix) {
     // so that split keeps the deviation dx - centre(ipix), as for a merged ray
     const double v[3] = {dx[0], dx[1], dx[2]};
     for (int d = 0; d < 3; ++d) dx[d] = s.rot[d][0] * v[0] + s.rot[d][1] * v[1] + s.rot[d][2] * v[2];
-    ry.ipix = rrhp::vec2pix_nest(s.nside, dx);
+    ry.set_pix(s.nside, rrhp::vec2pix_nest(s.nside, dx));
   }
   for (int d = 0; d < 3; ++d) {
     ry.x[d] = s.x[d];
@@ -731,9 +765,10 @@ RR_HD int classify(const RayP& ry, const RTP& P) {
   int c = kMerge;
   if (ntot > P.ngam_ray16) c = kCast;
   if (ry.r == 0) c = kCast;
-  if (ry.dr < 0 && ntot > P.ngam_ray32) c = kSplit;
+  const bool at_cap = ry.nside() == (1 << P.lside_max);
+  if (ry.dr < 0 && ntot > P.ngam_ray32 && !(at_cap && P.cap_keep)) c = kSplit;
   if (ntot < P.ngam_min) c = kRemove;
-  if (ry.nside == radray::rayp::nside_max) c = kRemove;
+  if (at_cap && !P.cap_keep) c = kRemove;
   return c;
 }
 // ---------------------------------------------------------------------------
@@ -755,8 +790,7 @@ RR_HD int plane_rays(int i, int j, int k, const RTP& P, RayP* out) {
     const int d = f / 2;
     if (idx[d] % P.plane.L != 0) continue;
     RayP& r = out[n++];
-    r.nside = 1;
-    r.ipix = f;
+    r.set_pix(1, f);
     r.r = 0;
     r.dr = static_cast<float>(P.plane.L);
     for (int e = 0; e < 3; ++e) {
@@ -791,8 +825,7 @@ RR_HD int plane_packet_m(int e, int L, int sign) {
 RR_HD RayP plane_packet_ray(const int idx[3], int f, int m, const RTP& P, const float* ngam) {
   RayP r;
   const int d = f / 2, sgn = plane_face_sign(f);
-  r.nside = 1;
-  r.ipix = f;
+  r.set_pix(1, f);
   r.r = static_cast<float>(m);
   r.dr = static_cast<float>(P.plane.L - m);
   for (int e = 0; e < 3; ++e) {

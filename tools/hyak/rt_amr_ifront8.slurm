@@ -15,6 +15,11 @@
 # and 6 near its faces; their fronts overlap inside it and leave it, the
 # fronts of 3, 8 and 2 (through the periodic face) enter it and overlap 6's
 # and 1's at its faces. Level 2 over 2..13 x 6..17 x 6..17 holds 1 and 6.
+# LEVELS=3 (T3 of docs/zoom_turbulence.md section 5): level 3 over BOX3,
+# 4..11 x 8..15 x 8..15, around source 1, against uniform 8N. SETS: --set
+# arguments for every run (e.g. "--set fields=fHI" for the disk), AMR_SETS:
+# for the refined runs only (e.g. "--set ray_lside_max=14", which prints the
+# rays per cell of every level).
 #SBATCH --job-name=rt-amr-ifront8
 #SBATCH --account=astro
 #SBATCH --partition=cpu-g2
@@ -29,9 +34,10 @@ if [ -n "${SLURM_SUBMIT_DIR:-}" ] && [ -f "$SLURM_SUBMIT_DIR/tools/hyak/env.sh" 
 else
   src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fi
+build_arg="${BUILD:-}"  # env.sh clears BUILD (a conda toolchain variable)
 source "$src/tools/hyak/env.sh"
 radray_module_load ompi/4.1.6-2
-BUILD="${BUILD:-$src/build-f3}"
+BUILD="${build_arg:-$src/build-f3}"
 OUT="${OUT:-$RUNS/rt_amr_ifront8}"
 N="${N:-32}"
 STEPS="${STEPS:-40}"
@@ -39,19 +45,26 @@ RANKS="${RANKS:-8}"
 LEVELS="${LEVELS:-1 2}"
 BOX1="${BOX1:-0,4,4,15,19,19}"
 BOX2="${BOX2:-2,6,6,13,17,17}"
-export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-4}"
+BOX3="${BOX3:-4,8,8,11,15,15}"
+read -r -a sets <<< "${SETS:-}"
+read -r -a amr_sets <<< "${AMR_SETS:-}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-${SLURM_CPUS_PER_TASK:-4}}"
+launch=(srun --mpi=pmix --ntasks="$RANKS" --cpus-per-task="$OMP_NUM_THREADS" --cpu-bind=cores)
+# LAUNCH: another launcher with its arguments, e.g. "mpirun --bind-to none
+# -np 8" inside a step of an interactive allocation (set OMP_NUM_THREADS)
+if [ -n "${LAUNCH:-}" ]; then read -r -a launch <<< "$LAUNCH"; fi
 mkdir -p "$OUT"
 run() {  # run <name> <problem> [--set ...]
   local name="$1" prob="$2"; shift 2
   rm -rf "$OUT/$name"
-  srun --mpi=pmix --ntasks="$RANKS" --cpus-per-task="$OMP_NUM_THREADS" --cpu-bind=cores \
-    "$BUILD/radhydro" "$prob" "$OUT/$name" --quiet --set run_steps="$STEPS" "$@" > "$OUT/$name.out" 2>&1
+  "${launch[@]}" \
+    "$BUILD/radhydro" "$prob" "$OUT/$name" --quiet --set run_steps="$STEPS" "${sets[@]}" "$@" > "$OUT/$name.out" 2>&1
   echo "$name: $(grep -o 'total [0-9.]* s' "$OUT/$name.out" | tail -1)"
 }
 prob() {  # the problem at n^3
   [ -d "$OUT/prob$1" ] || python3 "$src/tests/problems_full/make_ifront.py" "$OUT/prob$1" --N "$1" --sources 8src > /dev/null
 }
-amr=(--set amrex_refine_mass=1e9 --set amrex_n_error_buf=0)
+amr=(--set amrex_refine_mass=1e9 --set amrex_n_error_buf=0 "${amr_sets[@]}")
 prob "$N"
 run "uniform$N" "$OUT/prob$N"
 status=0
@@ -59,6 +72,7 @@ for L in $LEVELS; do
   n=$((N << L))
   box="$BOX1"
   [ "$L" -ge 2 ] && box="$BOX1,$BOX2"
+  [ "$L" -ge 3 ] && box="$BOX1,$BOX2,$BOX3"
   prob "$n"
   run "amr${N}_L$L" "$OUT/prob$N" "${amr[@]}" --set amrex_max_level="$L" --set amrex_refine_box="$box"
   [ -d "$OUT/uniform$n/step_0001" ] || run "uniform$n" "$OUT/prob$n"

@@ -574,8 +574,10 @@ void write_ray_files(const std::string& odir, const std::string& tag, const Simu
       const std::int64_t ir = newidx.empty() ? n : order[n - 1];
       const Ray& r = s.rays.at(ir);
       FRay f{};
-      f.nside = r.nside;
-      f.ipix = r.ipix;
+      // the two words as stored: nside and ipix up to nside = 8192 (the
+      // original's file); packed above (ray_lside_max > 13, rrk::RayP)
+      f.nside = r.nside_pk;
+      f.ipix = r.ipix_lo;
       f.next = remap(r.next);
       f.prev = remap(r.prev);
       f.r = r.r;
