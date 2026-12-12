@@ -938,6 +938,9 @@ user's target geometry is several separate deep sub-regions inside one
     0.719 alone. This is the coarser transport across the unrefined
     upstream region, not the disjoint machinery. A region downstream of
     nothing (A) is unchanged.
+  - (The physics runs used the binary from before the restart fix below.
+    With K = 2 and margins of 4 parent cells, no ray should cross a margin
+    in one substep, so the fix should not change them. Not rerun.)
   - **The photon budget closes as in the single-box case**
     (`RADRAY_RT_BUDGET`): |loss − absray|/loss per step after the first is
     1.8e-4 to 4.3e-4 for ABC, AB, A and C, and 4.9e-4 to 7.2e-4 for B

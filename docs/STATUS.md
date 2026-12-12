@@ -52,6 +52,12 @@ level". Runs and logs are in `radhydro/runs/zoom_rtdisj`.
   - the static zoom tagging (`zoom_boxes`) makes one rectangle per level
     and cannot produce disjoint deep boxes without 3-D components and
     multi-region ICs.
+- AMReX subset (`ray_cap|ifront|amr|zoom|restart|deep|budget`, without
+  long/nightly/platform_ref) at the final head on klone: 393 of 396 passed
+  and none failed. The node was heavily loaded and the allocation was
+  ending, so 3 were stopped unfinished: `amrex_moment_amr_ranks_smoke_cone`
+  (stopped after ~35 min), `amrex_pm_full_ranks_smoke` and
+  `amrex_pm_thread_smoke`.
 - `docs/PLAN.md`: the deep-RT design choices were confirmed by the user
   on 2026-12-12. The K = 1 reference bullet stays unconfirmed.
 
