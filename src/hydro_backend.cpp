@@ -86,7 +86,10 @@ bool set_hydro_backend_param(Config& c, const std::string& key, const std::strin
   }
   // a fixed region refined to amrex_max_level in addition to the density
   // criterion (the zoom and test hierarchies of docs/stage_f.md)
-  if (key == "amrex_refine_box") {
+  if (key == "amrex_refine_box" || key == "amrex_refine_box_fine") {
+    // amrex_refine_box_fine: box l in level-l cells, up to 8 boxes
+    const bool fine = key == "amrex_refine_box_fine";
+    const std::size_t nmax = fine ? 48 : 24;
     // i0,j0,k0,i1,j1,k1[,i0,...] (level-0 cells, inclusive): one box per level;
     // a malformed number empties the list so that the message below is thrown
     std::vector<int> v;
@@ -101,9 +104,11 @@ bool set_hydro_backend_param(Config& c, const std::string& key, const std::strin
     } catch (const std::exception&) {
       v.clear();
     }
-    if (v.empty() || v.size() % 6 != 0 || v.size() > 24)
+    if (v.empty() || v.size() % 6 != 0 || v.size() > nmax)
       throw std::runtime_error(
-          "amrex_refine_box must be i0,j0,k0,i1,j1,k1 (level-0 cells, inclusive), up to 4 boxes (one per level)");
+          fine ? "amrex_refine_box_fine must be i0,j0,k0,i1,j1,k1 (level-l cells of box l, inclusive), up to 8 boxes"
+               : "amrex_refine_box must be i0,j0,k0,i1,j1,k1 (level-0 cells, inclusive), up to 4 boxes (one per level)");
+    c.amrex_refine_box_fine = fine ? 1 : 0;
     for (std::size_t m = 0; m < v.size(); ++m) c.amrex_refine_box[m] = v[m];
     c.amrex_refine_nbox = static_cast<int>(v.size() / 6);
     return true;
@@ -141,7 +146,8 @@ void copy_hydro_backend_param(const Config& from, Config& to) {
   to.amrex_blocking_factor = from.amrex_blocking_factor;
   to.amrex_n_error_buf = from.amrex_n_error_buf;
   to.amrex_grid_eff = from.amrex_grid_eff;
-  for (int m = 0; m < 24; ++m) to.amrex_refine_box[m] = from.amrex_refine_box[m];
+  for (int m = 0; m < 48; ++m) to.amrex_refine_box[m] = from.amrex_refine_box[m];
+  to.amrex_refine_box_fine = from.amrex_refine_box_fine;
   to.amrex_refine_nbox = from.amrex_refine_nbox;
   to.sf_overdensity = from.sf_overdensity;
   to.sf_efficiency = from.sf_efficiency;
