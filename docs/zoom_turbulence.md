@@ -571,7 +571,17 @@ What exists:
   unchanged and are marked in the level file.
 * **Fields:** `rho` (gas density over the mean baryon density), `temp`
   [K], `xHI` = n_HI/n_H, `gammaHI` [s⁻¹] (the last RT substep; zero before
-  the first RT step), `vx vy vz` (proper peculiar km/s). Density,
+  the first RT step), `vx vy vz` (proper peculiar km/s); and, in neither
+  default list, `vort`: |∇×v| in km/s per proper kpc, from the
+  velocities of the neighbouring fine cells (centred differences,
+  one-sided at the faces of the cube; a frame takes its plane's two
+  neighbouring planes for the differences along its normal, and is
+  one-sided in the plane at the window's edges, so on its plane it equals
+  the cube's `vort`). Fine cells filled from one coarser cell have equal
+  velocities: `vort` is then zero inside the coarse cell with steps at
+  its faces; the level component tells which cells those are. Rank 0
+  computes it from the gathered velocities (the box grown by one cell;
+  two slabs held), so it does not depend on the rank count. Density,
   temperature and x_HI come from the gas state of the levels through the
   RT's own gas → RT-cell kernel, so after an RT step they equal the RT
   cells' bit for bit; Γ_HI comes from the RT levels' cells.
@@ -587,25 +597,64 @@ What exists:
   only; `--selftest`): the clumping factors of all gas and of the ionized
   gas ⟨n_HII²⟩/⟨n_HII⟩² (also with a density cut), the volume- and
   mass-weighted temperature, the T–Δ histogram in the bins of `diag_dz`,
-  E(k) per velocity component and in total, the eddy turnover time and
-  N_τ, and the mean free path at 912 Å. The definitions are in the tool's
+  E(k) per velocity component and in total (C26's B2) with its
+  solenoidal and compressive parts, the eddy turnover time τ_eddy(k) and
+  N_τ(k) (C26's B1), the vorticity, and the mean free path at 912 Å. The definitions are in the tool's
   module text; in short:
-  - *E(k) of a non-periodic region:* the bulk velocity (the
-    window-weighted mean) is subtracted, the field multiplied by a Hann
-    window (apodized, not zero-padded), and the shell sums divided by the
-    window's mean square, so that ΣE Δk is the window-weighted
-    ⟨|v − v_bulk|²⟩/2; k comoving in h/kpc, as
-    `velocity_power.py`. Trusted from 4 fundamentals of the shortest side
-    (the window mixes neighbouring modes, the mean subtraction removes the
-    box-scale power) to the Nyquist wavenumber of the coarsest level that
-    fills more than 1 % of the cube; `--finest-only` crops to the cells of
-    the finest level first. The scheme's dissipation range is not judged.
-  - *Eddy turnover:* u' = (⟨|v − v_bulk|²⟩/3)^½, L_int = (3π/4) Σ(E/k)Δk
-    / ΣEΔk, τ_eddy = L_int/u', and N_τ = (t(z) − t(z_re))/τ_eddy with
-    `--z-re`; per wavenumber τ(k) = ℓ/v_ℓ with ℓ = 2π/k, v_ℓ = (2kE)^½.
-    **These are the tool's definitions; C26's equations B1 and B2 were not
-    at hand (the paper is not reachable from klone) and must be compared
-    before a number is quoted against C26.**
+  - *E(k), C26's equation B2* (as supplied by the user, 2026-12-11):
+    E(k) ≡ Σ_i Δ²_{v_i}(k) / (2k), the sum over the three velocity
+    components, Δ² the dimensionless power spectrum of a component. The
+    supplied text breaks off at the definition of Δ²; the tool takes
+    Δ²(k) = k³P(k)/(2π²), the variance per ln k. **That normalisation is
+    inferred, not read from the paper.** With it 2kE(k) = Σ_i Δ²_{v_i} =
+    σ_v²(k) (`Delta2` in the output) and ∫E dk = ⟨|v − v_bulk|²⟩/2, the
+    kinetic energy per unit mass of the volume-weighted velocity field:
+    the same normalisation as the first version of the tool, which summed
+    |v_k|²/2 over the modes of a bin and divided by the bin's width
+    (kept as `E_shell`, for the sum rule only). The estimator now is
+    P(k) = V⟨|v_k|²⟩ over the modes of a bin and E = ⟨k²P⟩/(4π²); the two
+    agree to a few per cent in the trusted range and differ in the first
+    bins, where the count of modes is not 4πk²Δk V/(2π)³. k is comoving in
+    h/kpc and E in (km/s)² kpc/h, as `velocity_power.py`; velocities are
+    proper peculiar.
+  - *A non-periodic region:* the bulk velocity (the window-weighted mean)
+    is subtracted, the field multiplied by a Hann window (apodized, not
+    zero-padded), and the power divided by the window's mean square.
+    Trusted from 4 fundamentals of the shortest side (the window mixes
+    neighbouring modes, the mean subtraction removes the box-scale power)
+    to the Nyquist wavenumber of the coarsest level that fills more than
+    1 % of the cube; `--finest-only` crops to the cells of the finest
+    level first. The scheme's dissipation range is not judged. On a
+    Gaussian field of known Δ² cut out of a periodic box (the selftest)
+    the estimate is right to 2 % in the mean for P ∝ k⁻²; for P ∝ k⁻¹¹ᐟ³
+    (E ∝ k⁻⁵ᐟ³) it is a few per cent high, up to 7 % at 15 fundamentals,
+    from the leakage of the larger scales; a bin of N modes scatters by
+    about (5/N)^½.
+  - *Eddy turnover, C26's equation B1* (as supplied by the user): at
+    k = 2π/L, τ_eddy(k) ≈ L/σ_v(k) = (2π/k) / [2kE(k)]^½, with L the
+    proper length (k_proper = k(1+z)h for the output's comoving k in
+    h/kpc) and σ_v in proper km/s: `tau_eddy_k_myr`, in Myr, per bin of k.
+    With `--z-re`: N_τ(k) = (t(z) − t(z_re))/τ_eddy(k), per bin
+    (`N_tau_k`; flat matter + Λ from the header's Ω_m and h). The tool
+    prints the table over the trusted k. Secondary and **not C26's
+    definition** (key `integral_scale_not_C26`): u' = (⟨|v − v_bulk|²⟩/3)^½,
+    L_int = (3π/4) Σ(E/k)Δk / ΣEΔk, τ_int = L_int/u' and N_τ,int.
+  - *Helmholtz split:* E_comp from the part of v_k along k, E_sol = E −
+    E_comp (of the windowed field: the window moves about (k_f/k)² of one
+    into the other; the selftest finds 1–3 % over the trusted range).
+    `enstrophy_spectrum` = k_p² E_sol with k_p the proper wavenumber in
+    kpc⁻¹: the vorticity's spectrum, whose sum over Δk is the enstrophy.
+  - *Vorticity:* ω = ∇×v from the cube's velocities, centred differences
+    over the two neighbouring fine cells, one-sided at the cube's faces,
+    in km/s per proper kpc (proper peculiar velocities) and in units of
+    H(z). Reported over the cells whose stencil (the cell and its six
+    neighbours) is on the finest level, because cells injected from a
+    coarser level have zero differences inside a coarse cell and steps at
+    its faces (`mask_fraction`; the unmasked numbers under `all_cells`
+    for reference): the mean and rms of |ω|, the enstrophy ⟨|ω|²⟩/2, the
+    rms of ∇·v, and the volume-weighted PDF of log₁₀(|ω|/H) in 0.1 dex
+    bins. `--vort-out FILE` writes |ω| of every cell (float32, not
+    masked).
   - *Mean free path:* τ = σ₉₁₂ ∫n_HI dl (σ₉₁₂ = 6.30 × 10⁻¹⁸ cm², as
     `igm_stats.py`) along skewers parallel to the three axes, both
     directions, from every start cell in the first half of a skewer;
@@ -615,6 +664,43 @@ What exists:
     A zoom region is far smaller than the mean free path of the ionized
     IGM, so in practice this measures the region's opacity, not a λ_mfp to
     compare with observations.
+
+**The whole-box movie beside the zoom frames (`movie_slab_centre`).**
+The whole-box frames are the ones of `movie_dz` (`docs/movies.md`); with
+`movie_slab = t` they are slabs normal to each axis, by default through
+the box centre, which a zoom region need not contain.
+`movie_slab_centre = i j k` puts the slab normal to each axis through that
+base cell; `movie_slab_centre = zoom` takes the base cell at the middle of
+the finest level's bounding box when the first frame is written and keeps
+it for the run (`movie/slab.txt` records it; a restart reads it there, so
+the full-box movie does not jump). With `zoom`, the zoom frames' plane is
+pinned too: the middle fine plane of that base cell along
+`fields_levels_axis`, instead of the middle of the finest level's box at
+each frame, which moves with the levels. The whole-box slab (one base
+cell thick with `movie_slab = 1`) then contains the zoom frame's plane at
+every frame. `fields_levels_index`, when set, is the centre along that
+axis for both. With `movie_slab_centre = i j k` the zoom frames are not
+moved (set `fields_levels_index` as well for one plane). Unset: nothing
+changes, `slab.txt` included.
+
+Two things to know about the whole-box frames of a zoom run (found in
+the tests, both older than this work): (1) with `amrex_state = 1` they
+are the base level's RT cells, which the first RT step fills: a frame
+written before the RT starts is all zeros (the production movie starts
+with the RT, at the first zdata1 redshift); (2) under the refined region
+the base level's cells are the mean of the fine cells at the end of a
+step (to 10⁻⁷ in the test), but **not inside an RT step**, where the
+production frames are written: in the one-source test the frame after the
+last RT substep has base cells under the refined region that differ from
+the mean of the fine cells by up to a factor 60 in x_HI and 90 % in T
+(mostly at the ionization front), and they are not the previous end of
+step's either (4 % and 27 % from it). The base level's covered cells
+evidently evolve on their own during the substeps and are replaced by the
+fine cells' mean when the step ends; what exactly they hold in between
+was not looked into. So inside the refined region the whole-box movie is
+the base level's own coarse solution, not the zoom frame degraded; the
+zoom frames are the fine cells and are current. A renderer that wants
+the two to agree should paint the zoom frame over the slab.
 
 What does not exist: spectra, T–Δ or clumping computed on the fly on the
 levels (`diag_dz` still refuses `amrex_state = 1`; the cube and the tool
@@ -629,12 +715,19 @@ with sources (WP4).
 Tests: `zoom_region_stats_selftest` (synthetic cubes: uniform gas gives
 C = 1 and the analytic mean free path; a k⁻⁵ᐟ³ Gaussian velocity field
 cut out of a periodic box gives the slope back; a single mode; coarse
-cells); `amrex_zoom_region` (the RT on two nested refined levels: the
+cells; Gaussian fields of known Δ²(k) give E(k) of B2 and τ_eddy(k) of B1
+back; solid-body rotation gives |ω| = 2Ω in every cell; a linear
+potential flow zero vorticity; a potential and a solenoidal Gaussian
+field are all compressive and all solenoidal; the mask); `amrex_zoom_region` (the RT on two nested refined levels: the
 cube's plane against `levels_slice.bin`, the level map, the injection, the
 frames from the RT substeps, 1, 2 and 3 ranks); in `amrex_zoom_levels` the
 frames and the cube against `zoom_gas_slice.bin` and the run without them
-byte for byte; `amrex_zoom_region_ranks` (the zoom problem on 1, 2 and 3
-ranks, every file). Numbers and costs: `docs/STATUS.md`.
+byte for byte; `vort` of the cube against the tool's |∇×v| of the cube's
+velocities (both tests) and of the frame against the cube's plane;
+`movie_slab_centre` given and `zoom`: the slabs against the full-cube
+frames of the same run, `slab.txt`, the zoom frames' plane, a restart;
+`amrex_zoom_region_ranks` (the zoom problem on 1, 2 and 3 ranks, every
+file, with `vort` and `movie_slab_centre = zoom`). Numbers and costs: `docs/STATUS.md`.
 
 ### 4.7 WP7: production, cost and the proposal
 

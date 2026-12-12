@@ -178,6 +178,7 @@ just the slabs, frequently, even when its full snapshots are rare.
 |---|---|---|
 | `movie_slab` | 0 | 0: each frame field is the full cube, `frame_NNNNN_<field>.bin`, exactly as before. t > 0: only slabs of t cells, `frame_NNNNN_<field>.slab`. |
 | `movie_slab_axes` | `xyz` | The slab normals: distinct letters of `xyz`, in the order stored. |
+| `movie_slab_centre` | unset | Unset: the slabs pass through the box centre, as before. `i j k`: the slab normal to each axis passes through that base cell (first cell c − t/2, kept inside the box). `zoom` (needs `amrex_state = 1` and refined levels): the base cell at the middle of the finest level's bounding box when the first frame is written, kept for the whole run, restarts included; the `zoom_movie` frames are then on the middle plane of that cell (`docs/zoom_turbulence.md` §4.6). |
 
 `make_production.py` writes `movie_slab = 1` by default (user,
 2026-10-12): the three central planes, 3 MB per field and frame at 512³.
@@ -205,6 +206,14 @@ movies used 1 plane in 24.
   so that the frames of one run share one geometry.
 - `frames.txt` is unchanged, apart from its header comment: x_HII,V and
   x_HII,M are still sums over the whole box at every frame.
+- With `movie_slab_centre` set, `slab.txt` also holds `centre` (the base
+  cell, x y z), `centre_from` (`given` or `zoom`) and `starts` (the first
+  cell of the slab for each axis of `axes` in turn); `start` is then the
+  first of them. With `zoom` the file is written with the first frame, and
+  a restart takes the centre from it. `movie_frames.py` reads the per-axis
+  starts (`start_of`), and `make_movie.py` and `stills.py` then slice
+  through the slab's own centre by default; `taueff_slabs.py` stops if the
+  starts differ between the axes.
 - A run that changes `movie_slab` from 0 at a restart holds both kinds of
   frame. The tools read each file by its extension.
 

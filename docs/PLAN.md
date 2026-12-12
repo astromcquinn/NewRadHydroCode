@@ -2373,9 +2373,37 @@ Thread prompt of 2026-11-23:
       axis-parallel skewers (not random directions as `igm_stats.py`, since
       the cube is not periodic), measured to half the cube; the clumping
       factor also with a density cut (default ρ < 100).
-  12. **The eddy turnover count is this tool's definition, not checked
-      against C26's equations B1–B2** (the paper is not reachable from
-      klone): u' = (⟨|v − v_bulk|²⟩/3)^½, L_int = (3π/4) Σ(E/k)Δk / ΣEΔk,
-      τ = L_int/u', N_τ = (t(z) − t(z_re))/τ with `--z-re`. **The user
-      should supply C26's definition before a number is quoted against
-      that paper.**
+  12. **Resolved by the user (2026-12-11): the eddy turnover is C26's
+      equations B1–B2**, supplied as a screenshot: τ_eddy(k) ≈ L/σ_v(k) =
+      (2π/k)/[2kE(k)]^½ at k = 2π/L (B1), E(k) ≡ Σ_i Δ²_{v_i}(k)/(2k)
+      (B2). The tool now reports E(k) by B2, τ_eddy(k) in Myr and
+      N_τ(k) = Δt(z_re → z)/τ_eddy(k) per bin of k; the integral-scale
+      number of the first version stays as a secondary output labelled
+      not C26's. **Still open: the normalisation of Δ².** The screenshot
+      breaks off at its definition; the tool takes Δ²(k) = k³P(k)/(2π²)
+      (variance per ln k), which makes ∫E dk the kinetic energy per unit
+      mass. A different convention in C26 would rescale E by a constant
+      and τ_eddy by its square root. Also the tool's choices: which z_re
+      (an argument, `--z-re`), and that Δt is cosmic time in a flat
+      matter + Λ universe.
+  13. **Vorticity (user, 2026-12-11: "output vorticity too if you can").**
+      In the tool: |∇×v| by centred differences at the finest resolution
+      (one-sided at the cube's faces), statistics over the cells whose
+      stencil is on the finest level, the Helmholtz split of E(k) and the
+      vorticity spectrum. In the code: the field `vort` for
+      `zoom_movie_fields` and `zoom_cube_fields`, in neither default.
+      The agent's choices: |ω| only (not the three components); km/s per
+      proper kpc; the same stencil in code and tool so the two can be
+      compared to rounding; no masking in the code's output (the level
+      component is there).
+  14. **Whole-box slabs through the refined region (user, 2026-12-11).**
+      `movie_slab_centre = i j k | zoom` (default unset: the box centre,
+      nothing changes). The agent's choices: `zoom` fixes the centre at
+      the first frame from the finest level's bounding box and records it
+      in `slab.txt`, from which a restart reads it; `zoom` also pins the
+      zoom frames' plane to the middle of that base cell (otherwise the
+      plane follows the level and can leave the slab), while a given
+      `i j k` does not move the zoom frames; `fields_levels_index`, when
+      set, wins along its axis; `slab.txt` gains `centre`, `centre_from`
+      and `starts` only when the parameter is set, and `start` is then the
+      first axis's.
