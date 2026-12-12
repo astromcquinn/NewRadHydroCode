@@ -559,13 +559,19 @@ struct Config {
   // tagging (tests: a refined region around a source). Empty = none.
   // Up to 4 boxes (6 values each): box l is tagged on level l, so level l+1
   // covers it (nested regions); the last box serves the deeper levels.
-  int amrex_refine_box[48] = {0, 0, 0, -1, -1, -1};
+  int amrex_refine_box[144] = {0, 0, 0, -1, -1, -1};  // kRefineBoxInts
   int amrex_refine_nbox = 0;
   // amrex_refine_box_fine = the same list (up to 8 boxes), box l in the
   // cells of level l (tests of deep hierarchies whose regions are smaller
   // than a base cell; docs/zoom_turbulence.md section 4.4); the deeper
   // levels take the last box refined. Sets amrex_refine_box_fine = 1.
+  // Several disjoint chains of nested boxes (tests of separate deep
+  // sub-regions): chains separated by ';', each the same number of boxes,
+  // up to 4 chains and 24 boxes in all; box l of every chain is tagged on
+  // level l (chain c's box l at amrex_refine_box[6 (c nbox + l)]).
   int amrex_refine_box_fine = 0;
+  int amrex_refine_nchain = 1;
+  static constexpr int kRefineBoxInts = 144;
   // WP2 of docs/zoom_turbulence.md section 4.2 (static zoom levels; needs
   // amrex_state = 1, pm_backend = amrex, pm_refine = 1 and Ndm = N; the
   // serial PM stays single-mass). set_pm_backend_param reads the keys.

@@ -2352,6 +2352,7 @@ struct Hierarchy : LevelBase {
     for (int l = 0; l <= finest; ++l)
       levels[static_cast<std::size_t>(l)]->set_covered(l < finest ? &levels[static_cast<std::size_t>(l) + 1]->ba : nullptr);
     if (cfg.rt_level_cells_max > 0) check_nesting();
+    print_grids();
     migrate(keep_dr);
   }
 
@@ -2536,30 +2537,85 @@ struct Hierarchy : LevelBase {
   // margin must be at least (cells + 2) / 2 parent cells. Warns (I/O rank)
   // with the parent cells missing, once per change of the hierarchy.
   std::vector<Long> nest_warned;
+  // RADRAY_RT_GRIDS: the refined levels' grids and their ranks on stderr
+  // after each rebuild (a diagnostic: which rank holds which sub-region)
+  void print_grids() const {
+    if (!std::getenv("RADRAY_RT_GRIDS") || !ax::ParallelDescriptor::IOProcessor()) return;
+    for (int l = 1; l <= finest; ++l) {
+      const L& F = *levels[static_cast<std::size_t>(l)];
+      std::string s;
+      for (int b = 0; b < static_cast<int>(F.ba.size()); ++b) {
+        const ax::Box& x = F.ba[b];
+        s += " " + std::to_string(x.smallEnd(0)) + "," + std::to_string(x.smallEnd(1)) + "," +
+             std::to_string(x.smallEnd(2)) + ".." + std::to_string(x.bigEnd(0)) + "," + std::to_string(x.bigEnd(1)) +
+             "," + std::to_string(x.bigEnd(2)) + "@" + std::to_string(F.dm[b]);
+      }
+      std::fprintf(stderr, "RTGRIDS level %d:%s\n", l, s.c_str());
+    }
+  }
   void check_nesting() {
+    // per connected region of the level (its grids that touch or overlap,
+    // e.g. separate deep sub-regions): only a region whose margin is short
+    // is named
     nest_warned.resize(static_cast<std::size_t>(finest) + 1, -1);
     for (int l = 2; l <= finest; ++l) {
       const L& F = *levels[static_cast<std::size_t>(l)];
       const L& P = *levels[static_cast<std::size_t>(l) - 1];
+      const int nb = static_cast<int>(F.ba.size());
       ax::BoxArray g = F.ba;
       g.grow(F.ng);
       g.coarsen(2);
+      std::vector<Long> mb(static_cast<std::size_t>(nb), 0);
       Long miss = 0;
-      for (int b = 0; b < static_cast<int>(g.size()); ++b) {
+      for (int b = 0; b < nb; ++b) {
         const ax::Box bx = g[b] & P.domain;
         if (bx.ok())
-          for (const ax::Box& c : P.ba.complementIn(bx)) miss += c.numPts();
+          for (const ax::Box& c : P.ba.complementIn(bx)) mb[static_cast<std::size_t>(b)] += c.numPts();
+        miss += mb[static_cast<std::size_t>(b)];
       }
       // (overlapping grown boxes count twice: an upper bound)
-      if (miss > 0 && miss != nest_warned[static_cast<std::size_t>(l)] && ax::ParallelDescriptor::IOProcessor())
-        std::fprintf(stderr,
-                     " rt_level_cells_max: level %d's ghost region (%d cells: rays moving %d cells per substep) reaches "
-                     "up to %lld cells of level %d outside its grids; the nesting margin should be at least %d cells "
-                     "of level %d (photons deposited there are lost)\n",
-                     l, F.ng, F.cells, static_cast<long long>(miss), l - 1, (F.ng + 1) / 2, l - 1);
+      if (miss > 0 && miss != nest_warned[static_cast<std::size_t>(l)] && ax::ParallelDescriptor::IOProcessor()) {
+        // the regions: grids joined when one, grown by a cell, meets the other
+        std::vector<int> reg(static_cast<std::size_t>(nb));
+        for (int b = 0; b < nb; ++b) reg[static_cast<std::size_t>(b)] = b;
+        auto root = [&](int b) {
+          while (reg[static_cast<std::size_t>(b)] != b) b = reg[static_cast<std::size_t>(b)];
+          return b;
+        };
+        for (int a = 0; a < nb; ++a)
+          for (int b = a + 1; b < nb; ++b)
+            if (ax::grow(F.ba[a], 1).intersects(F.ba[b])) {
+              const int ra = root(a), rb = root(b);
+              if (ra != rb) reg[static_cast<std::size_t>(std::max(ra, rb))] = std::min(ra, rb);
+            }
+        std::vector<int> roots;
+        for (int b = 0; b < nb; ++b)
+          if (root(b) == b) roots.push_back(b);
+        for (std::size_t q = 0; q < roots.size(); ++q) {
+          Long m = 0;
+          ax::Box hull;
+          for (int b = 0; b < nb; ++b)
+            if (root(b) == roots[q]) {
+              m += mb[static_cast<std::size_t>(b)];
+              hull = hull.ok() ? ax::minBox(hull, F.ba[b]) : F.ba[b];
+            }
+          if (m == 0) continue;
+          char where[160] = "";
+          if (roots.size() > 1)
+            std::snprintf(where, sizeof where, " (region %zu of %zu, cells %d,%d,%d..%d,%d,%d)", q + 1, roots.size(),
+                          hull.smallEnd(0), hull.smallEnd(1), hull.smallEnd(2), hull.bigEnd(0), hull.bigEnd(1),
+                          hull.bigEnd(2));
+          std::fprintf(stderr,
+                       " rt_level_cells_max: level %d's ghost region%s (%d cells: rays moving %d cells per substep) "
+                       "reaches up to %lld cells of level %d outside its grids; the nesting margin should be at least "
+                       "%d cells of level %d (photons deposited there are lost)\n",
+                       l, where, F.ng, F.cells, static_cast<long long>(m), l - 1, (F.ng + 1) / 2, l - 1);
+        }
+      }
       nest_warned[static_cast<std::size_t>(l)] = miss;
     }
   }
+
   int group_hi(int lo) const {
     int hi = lo;
     while (hi < finest && levels[static_cast<std::size_t>(hi) + 1]->nsub == levels[static_cast<std::size_t>(lo)]->nsub) ++hi;

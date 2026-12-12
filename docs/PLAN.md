@@ -2370,7 +2370,11 @@ approval of 2026-12-10. **The choices below are the implementing agent's
 
 WP4's transport for six to eight levels (`docs/zoom_turbulence.md` §4.4,
 "Deep levels"). **The choices below are the implementing agent's
-(Claude), not the user's: open for the user to confirm or change.** The
+(Claude); the user confirmed them on 2026-12-12** (design (c), K = 2–4
+for production, parking without a catch-up cast, rates averaged over
+substeps, a warning for a short nesting margin, the test-only
+`amrex_refine_box_fine`), except the last bullet, which is still the
+agent's and unconfirmed. The
 time sub-cycling reverses the Stage F decision (no RT sub-cycling,
 2026-10-14), and only when the flag is on.
 
@@ -2397,8 +2401,8 @@ time sub-cycling reverses the Stage F decision (no RT sub-cycling,
 * **Cost.** The flag does not change the ray crossings. Z2/Z3 at 10 rays
   per fine cell extrapolate to 1e5–1e6 core-h for z = 12 → 5. Before Z2,
   the user needs to decide the deep levels' RT window or the ray budget.
-* **The reference of a sub-cycled run's accuracy check is K = 1, not
-  K = 0** (2026-12-12). Every level at one cell per substep is the limit
+* **Unconfirmed (the agent's, not put to the user): the reference of a
+  sub-cycled run's accuracy check is K = 1, not K = 0** (2026-12-12). Every level at one cell per substep is the limit
   that K = 0 and K > 0 converge to. Against K = 0, the photons in flight
   differ by K = 0's own lagged-τ error: measured 2.8–3.3 % on 3 levels,
   so `--gtol 0.05` there. `RADRAY_RT_BUDGET` is kept as a diagnostic (an

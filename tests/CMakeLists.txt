@@ -1371,6 +1371,17 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                    --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
   set_tests_properties(amrex_rt_deep_levels PROPERTIES TIMEOUT 1800 LABELS "amrex;amr;zoom;restart" PROCESSORS 8
                        ENVIRONMENT OMP_NUM_THREADS=1)
+  # three disjoint chains of deep levels under one level-1 region (separate
+  # sub-regions), sources inside one and outside all: one region per chain,
+  # byte-identical on 1, 2 and 3 ranks, 1 and 2 threads and through a
+  # restart, and the nesting check naming only the short chain
+  add_test(NAME amrex_rt_disjoint_levels
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rt_disjoint_levels_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/rt_disjoint_levels --levels 5 --steps 4
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
+  set_tests_properties(amrex_rt_disjoint_levels PROPERTIES TIMEOUT 1800 LABELS "amrex;amr;zoom;restart"
+                       PROCESSORS 10 ENVIRONMENT OMP_NUM_THREADS=1)
   # the photon budget with and without the sub-cycling (RADRAY_RT_BUDGET):
   # what the rays lose the cells absorb, and the photons entering the rays
   # are the same (docs/zoom_turbulence.md 4.4, "the photons in flight")

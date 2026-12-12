@@ -215,8 +215,9 @@ class HydroLevel {
   HydroLevel(const Config& cfg, int N_, int max_grid_size, gs::GasState* state_)
       : N(N_), domain(ax::IntVect(0), ax::IntVect(N_ - 1)), state(state_), max_level(cfg.amrex_max_level),
         refine_mass(cfg.amrex_refine_mass), regrid_every(cfg.amrex_regrid_every) {
-    for (int m = 0; m < 48; ++m) refine_box[m] = cfg.amrex_refine_box[m];
+    for (int m = 0; m < Config::kRefineBoxInts; ++m) refine_box[m] = cfg.amrex_refine_box[m];
     refine_nbox = cfg.amrex_refine_nbox;
+    refine_nchain = std::max(1, cfg.amrex_refine_nchain);
     refine_box_fine = cfg.amrex_refine_box_fine;
     const ax::RealBox rb({0., 0., 0.}, {double(N_), double(N_), double(N_)});  // dx = 1 (cell units)
     const ax::Array<int, 3> per{1, 1, 1};
@@ -299,8 +300,9 @@ class HydroLevel {
   int finest_ever = 0;  // the deepest level used so far (the timers line)
   double refine_mass = 8;
   int regrid_every = 1;
-  int refine_box[48] = {0, 0, 0, -1, -1, -1};
+  int refine_box[Config::kRefineBoxInts] = {0, 0, 0, -1, -1, -1};
   int refine_nbox = 0;
+  int refine_nchain = 1;  // amrex_refine_box_fine's disjoint chains
   int refine_box_fine = 0;  // amrex_refine_box_fine: box l in level-l cells
   std::unique_ptr<Mesh> mesh;
   ax::MultiFab prev0;  // level 0 as last written out (the push-down reference)
@@ -561,18 +563,27 @@ class HydroLevel {
     const int zn0 = static_cast<int>(zb[3]), zn1 = static_cast<int>(zb[4]), zn2 = static_cast<int>(zb[5]);
     const ax::MultiFab& Ul = U(lev);
     // amrex_refine_box (level-0 cells, inclusive) at this level's resolution:
-    // box lev, or the last one for the deeper levels
-    const int* rb = refine_box + 6 * std::min(lev, std::max(refine_nbox - 1, 0));
-    const bool have_box = refine_nbox > 0 && rb[3] >= rb[0] && rb[4] >= rb[1] && rb[5] >= rb[2];
+    // box lev, or the last one for the deeper levels; one per chain
+    // (amrex_refine_box_fine's disjoint chains; one chain otherwise)
+    const int lb = std::min(lev, std::max(refine_nbox - 1, 0));
     // (amrex_refine_box_fine: rb in the cells of level min(lev, nbox - 1))
-    const int sh = refine_box_fine ? lev - std::min(lev, std::max(refine_nbox - 1, 0)) : lev;
-    const ax::Box fixed(ax::IntVect(rb[0] << sh, rb[1] << sh, rb[2] << sh),
-                        ax::IntVect(((rb[3] + 1) << sh) - 1, ((rb[4] + 1) << sh) - 1, ((rb[5] + 1) << sh) - 1));
+    const int sh = refine_box_fine ? lev - lb : lev;
+    const int nch = refine_nchain;
+    ax::Array<ax::Box, 4> fixed;
+    ax::Array<int, 4> have_box{0, 0, 0, 0};
+    for (int q = 0; q < nch; ++q) {
+      const int* rb = refine_box + 6 * (q * refine_nbox + lb);
+      have_box[q] = refine_nbox > 0 && rb[3] >= rb[0] && rb[4] >= rb[1] && rb[5] >= rb[2];
+      fixed[q] = ax::Box(ax::IntVect(rb[0] << sh, rb[1] << sh, rb[2] << sh),
+                         ax::IntVect(((rb[3] + 1) << sh) - 1, ((rb[4] + 1) << sh) - 1, ((rb[5] + 1) << sh) - 1));
+    }
     for (ax::MFIter mfi(Ul); mfi.isValid(); ++mfi) {
       auto u = Ul.const_array(mfi);
       auto t = tags.array(mfi);
       ax::ParallelForOMP(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-        if (u(i, j, k, 0) > thr || (have_box && fixed.contains(ax::IntVect(i, j, k)))) t(i, j, k) = ax::TagBox::SET;
+        bool in = false;
+        for (int q = 0; q < nch; ++q) in = in || (have_box[q] && fixed[q].contains(ax::IntVect(i, j, k)));
+        if (u(i, j, k, 0) > thr || in) t(i, j, k) = ax::TagBox::SET;
         if (have_zoom && ((i - z0) % NL + NL) % NL < zn0 && ((j - z1) % NL + NL) % NL < zn1 &&
             ((k - z2) % NL + NL) % NL < zn2)
           t(i, j, k) = ax::TagBox::SET;
