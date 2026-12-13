@@ -1341,6 +1341,29 @@ and fails six pancake limits.
   cheaper way to that factor; a full level (2× in cell size, 16×) is not
   replaced.
 
+### An extremum-preserving limiter: tried, not kept
+
+The Colella & Sekora (2008) extremum-preserving limiter, written from
+memory, was tried as `hydro_recon = ppm_ep` on the serial unsplit driver.
+By the user's decision of 2026-12-13 it is not in this branch. The code is
+kept at the tag `archive/hydro-ppm-ep`.
+
+* **Turbulence:** η_eff 0.23–0.27 cells at 64³, 128³ and 256³, 1.45–1.49×
+  shorter than plm (ppm 1.38–1.41×). At 256³ and t = T, Re_eff is 14952,
+  against 13637 for ppm and 8383 for plm. The 256³ hydro wall time was
+  6831 s (ppm 7132 s, plm 4001 s).
+* **Shear wave:** 4–8× less viscous than ppm at 8–16 cells per
+  wavelength. In turbulence the gain is only ~5 % in η_eff, so the
+  dissipation at the grid scale is mostly not set by the clipping of
+  extrema.
+* **Hydro suite, full tier (job 44097315):** tubes, Galilean, Sedov and KH
+  pass. Failures:
+  * the order of the k = 1 sound-wave error falls to 1.74;
+  * the N = 64 cosmological box stops at `max_steps`, cause not
+    diagnosed;
+  * the N = 64, T = 1000 K pancake fails the plane-symmetry check at
+    z = 7, 5.5 and 5 (3×10⁻³ to 1.9×10⁻²), where plain ppm passes.
+
 ### Tests
 
 `hydro_suite_ppm_tubes`, `hydro_suite_ppm_sound` (the damping per period

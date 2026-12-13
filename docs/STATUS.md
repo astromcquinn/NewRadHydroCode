@@ -14,7 +14,16 @@ The sections are in the order they were written. By topic:
 - **Production runs, movies, diagnostics:** the 256³ production run (2026-10-10, `production-256`); `movie_slab` (2026-10-11); `redshift_per_distance` (2026-10-10); IGM diagnostics (2026-10-10); `fesc-z` (2026-10-11); measured production costs (PR #10); the nightly workflow (2026-10-12).
 - **Repository:** the Fortran split for a public repository (2026-10-26, `fortran-split`); branches and PRs merged on 2026-10-09; "Threads to launch"; Next; Open questions for the user; Known limits.
 
-## 2026-12-12: PPM reconstruction in the unsplit hydro, `hydro_recon = ppm` (branch `hydro-ppm`, on klone, not pushed)
+## 2026-12-12: PPM reconstruction in the unsplit hydro, `hydro_recon = ppm` (branch `hydro-ppm`, PR #60)
+
+- **2026-12-13, user decision:** `ppm` is merged as a documented,
+  flag-only option on the uniform grid. It is not ported to the refined
+  levels; C26-class turbulence plans on level 7 instead. The
+  extremum-preserving limiter (`ppm_ep`) was tried and is left out:
+  1.45–1.49× in η_eff against plm (ppm 1.38–1.41×) at the same cost as
+  ppm, with new failures (sound order, the N = 64 box at `max_steps`,
+  pancake symmetry). The code is at the tag `archive/hydro-ppm-ep`;
+  `docs/hydro_unsplit.md` §11 has the numbers.
 
 Asked by the user (plan approved 2026-12-12, `docs/PLAN.md`): measure the
 unsplit scheme's dissipation scale on turbulence, add PPM behind a flag,
@@ -32,8 +41,8 @@ judge it by the same measure.
 - **Default unchanged**, byte for byte (872 files compared against the
   pre-branch binary); fast suite 184/184.
 - **Not done:** the AMReX backend (refused; needs 3 ghost layers), the
-  refined levels, an extremum-preserving limiter, the C1 ladder
-  comparison. The PPM formulas were written from memory and are validated
+  refined levels, the C1 ladder comparison. (The extremum-preserving
+  limiter was tried on 2026-12-13 and not kept, as above.) The PPM formulas were written from memory and are validated
   numerically only.
 - Docs: `docs/hydro_unsplit.md` §11, `docs/hydro_tests.md` §13. Runs:
   `/gscratch/astro/mcquinn/radhydro/runs/hydro_ppm/`.

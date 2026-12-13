@@ -2321,8 +2321,15 @@ Thread prompt of 2026-11-23:
   regression on the shock and pancake tests.
 * **Outcome:** not met as stated (η_eff 1.40× shorter, ν_eff 1.5–1.6×
   lower; small regressions on the 123 problem at N = 64 and the pancake;
-  cost 2×). `docs/hydro_unsplit.md` §11. The user decides whether to use
-  it, and whether to go on to an extremum-preserving limiter.
+  cost 2×). `docs/hydro_unsplit.md` §11.
+* **Decision (user, 2026-12-13):**
+  * Try an extremum-preserving limiter; it was tried, with the results in
+    §11.
+  * Leave the limiter out of the merge. The code is kept at the tag
+    `archive/hydro-ppm-ep`.
+  * Merge `ppm` as a documented, flag-only option.
+  * Following the recommendation, do not port it to the refined levels,
+    and plan on level 7 for the C26-class turbulence.
 * **Design choices made by the implementing agent, not confirmed by the
   user:**
   1. The key is `hydro_recon = plm | ppm`.
