@@ -515,6 +515,16 @@ struct Config {
   //                potential interpolated in time), level 0 keeps its one
   //                kick per base step. 0 (default): every level is kicked
   //                once per base step. Needs pm_refine = 1.
+  //   pm_level_regions: a refined level made of several separate regions
+  //                (several zoom regions, docs/zoom_turbulence.md 4.2) is
+  //                solved one connected region at a time (each has the
+  //                parent's Dirichlet data on its whole boundary, so the
+  //                problems are independent; each region that fills its
+  //                bounding box coarsens fully, where the whole level would
+  //                coarsen only log2(blocking factor) - 1 times). -1
+  //                (default): on in a zoom run whose initial conditions have
+  //                several patches on a level, off otherwise; 0 off; 1 on.
+  //                A level with one region is solved as before.
   PMBackend pm_backend = PMBackend::Serial;
   int amrex_pm_max_grid_size = 0;
   int amrex_pm_fft = 0;
@@ -532,6 +542,7 @@ struct Config {
   double pm_mlmg_bottom_scale = 1.0;
   int pm_mlmg_verbose = 0;
   int pm_level_subcycle = 0;
+  int pm_level_regions = -1;
   // params.txt hydro_backend = serial (default) | amrex (the unsplit step on
   // AMReX MultiFabs, MPI + OpenMP, bitwise identical to the serial unsplit
   // step; hydro_scheme = unsplit only; set_hydro_backend_param in

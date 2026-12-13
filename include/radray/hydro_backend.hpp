@@ -95,11 +95,23 @@ void amrex_hydro_read_levels(const Config& cfg, int N, const std::string& dir);
 // < 0 the middle of the finest level's bounding box. nf: the fine cells
 // across the whole box. Collective; every rank gets the result.
 constexpr int kGasSliceComps = 7;
+// region >= 0 (several zoom regions): the plane through the middle of the
+// finest level's connected region `region` (numbered by its smallest box),
+// the window that of the level-1 region holding it.
 void amrex_hydro_gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& finest, int& plane,
-                           int win[4]);
+                           int win[4], int region = -1);
+// The connected regions of refined level lev (0 without the level).
+int amrex_hydro_level_regions(int lev);
 void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag);
+// Several zoom regions: the tag boxes of every level, 7 numbers each (level,
+// first cell and count per axis; zoom::RegionBox), tagged in addition to
+// (and in place of an empty) amrex_hydro_set_zoom_tags box list.
+void amrex_hydro_set_zoom_region_tags(const std::vector<std::int64_t>& rboxes);
 using LevelIcsCell = std::function<void(float* u, float* w, float& e)>;
 void amrex_hydro_set_level_ics(const std::string& ics_dir, LevelIcsCell cell);
 std::vector<std::int64_t> amrex_hydro_level_boxes();
+// Per refined level and connected region, 9 numbers: level, region, the
+// bounding box (lo, hi: level cells, inclusive), the cells
+std::vector<std::int64_t> amrex_hydro_level_region_boxes();
 
 }  // namespace radray

@@ -77,6 +77,7 @@
 
 #include "exact_sum.hpp"
 #include "gas_state.hpp"
+#include "box_components.hpp"
 #include "pm_subcycle.hpp"
 #include "radray/constants.hpp"
 #include "radray/fortran.hpp"
@@ -401,6 +402,17 @@ struct FineMesh {
   int iters = 0;         // the last solve: V-cycles, final / initial residual
   double resid = 0;
   Long capped = 0;       // solves that ended at the V-cycle cap above kCapResid
+  // pm_level_regions (several zoom regions, docs/zoom_turbulence.md 4.2):
+  // the level's connected components, each solved on its own (empty: one
+  // solve over the level); built for the flag value comps_mode (-1: not yet)
+  struct Comp {
+    ax::BoxArray ba;
+    ax::DistributionMapping dm;
+    bool aggable = false;
+    int depth = 0, bottom = 0;
+  };
+  std::vector<Comp> comps;
+  int comps_mode = -1;
 };
 
 // A level solve that ends at pm_mlmg_iters with a relative residual above
@@ -579,6 +591,9 @@ struct PMLevel {
   int bf = 8;  // the hierarchy's blocking factor (the multigrid depth)
   int mlmg_iters = 20, mlmg_bottom_sweeps = 8, mlmg_verbose = 0;
   double mlmg_tol = 1e-10, mlmg_bottom_scale = 1.0;
+  // pm_level_regions: one level solve per connected component of a level
+  // (set by level_of from the flag and the mass classes' patch table)
+  bool regions_solve = false;
   std::vector<FineMesh> fm;
   LFab own0, tot0;
   double rho_mean = 0;
@@ -799,6 +814,8 @@ struct PMLevel {
       M.cov.FillBoundary(M.period);
       M.locator.build(M.ba, M.geom);
       M.aggable = M.ba.minimalBox().numPts() == M.ba.numPts();
+      M.comps.clear();
+      M.comps_mode = -1;
       // the boxes are multiples of the blocking factor (bf gas cells = bf r
       // mesh cells) however the rank count chops them, so log2(bf r) - 1
       // coarsenings (to a width of 2) are possible on any layout; a level
@@ -1210,6 +1227,153 @@ struct PMLevel {
       zc.total[static_cast<std::size_t>(c)] = cnt[static_cast<std::size_t>(nc + c)];
       zc.in_box[static_cast<std::size_t>(c)] = cnt[static_cast<std::size_t>(2 * nc + c)];
     }
+    T.prep += now() - t0;
+  }
+
+  // ---- several zoom regions (docs/zoom_turbulence.md 4.2, "Several disjoint
+  // regions per level"; the mass classes' patch table) ------------------------
+
+  // The tag boxes per region (amrex_pm_zoom_regions): per patch q of level
+  // >= 1 the occupancy lines, on level plevel[q] - 1, of its particles and
+  // its descendants' (each particle walks up its patch's ancestors), summed
+  // over the ranks (exact integers: rank-independent), then
+  // zoom::region_tag_boxes. Collective.
+  void zoom_regions(const pm::PMState& s, int nlev, double trim, int grow, int bfac, double eff,
+                    std::vector<zoom::RegionBox>& boxes, std::vector<zoom::RegionBox>* pb) {
+    boxes.clear();
+    if (pb) pb->clear();
+    const ParticleClasses& pcl = s.classes;
+    if (nlev <= 0 || !pcl.regions()) return;
+    if (!loaded) throw std::runtime_error("zoom_levels: the particles are not on the level");
+    const double t0 = now();
+    const int np = pcl.npatch();
+    std::vector<std::size_t> off(static_cast<std::size_t>(np) + 1, 0);
+    for (int q = 0; q < np; ++q) {
+      const int l = pcl.plevel[static_cast<std::size_t>(q)] - 1;
+      off[static_cast<std::size_t>(q) + 1] =
+          off[static_cast<std::size_t>(q)] + (l >= 0 && l < nlev ? 3 * (static_cast<std::size_t>(Nm) << l) : 0);
+    }
+    std::vector<Long> flat(off.back(), 0);
+    for_tiles([&](int lev, const ax::MFIter& mfi) {
+      auto& pt = tile(lev, mfi);
+      const int n_ = static_cast<int>(pt.numParticles());
+      const PTD pd = pt.getParticleTileData();
+      for (int n = 0; n < n_; ++n) {
+        if (pd.m_idata[kType][n] != 0) continue;
+        int q = pcl.patch_of(static_cast<Long>(ax::ParticleIDWrapper(pd.m_idcpu[n])) - 1);
+        while (q > 0) {
+          const int l = pcl.plevel[static_cast<std::size_t>(q)] - 1;
+          if (l < nlev) {
+            const std::size_t NL = static_cast<std::size_t>(Nm) << l;
+            for (int c = 0; c < 3; ++c)
+              flat[off[static_cast<std::size_t>(q)] + c * NL + static_cast<std::size_t>(cell_l(pd.m_rdata[kX + c][n], l))] += 1;
+          }
+          q = pcl.pparent[static_cast<std::size_t>(q)];
+        }
+      }
+    });
+    // (in chunks: ReduceLongSum takes an int count)
+    for (std::size_t a = 0; a < flat.size(); a += (std::size_t(1) << 30))
+      ax::ParallelDescriptor::ReduceLongSum(flat.data() + a, static_cast<int>(std::min(flat.size() - a, std::size_t(1) << 30)));
+    std::vector<std::vector<std::int64_t>> occ(static_cast<std::size_t>(np));
+    for (int q = 0; q < np; ++q)
+      occ[static_cast<std::size_t>(q)].assign(flat.begin() + static_cast<std::ptrdiff_t>(off[static_cast<std::size_t>(q)]),
+                                              flat.begin() + static_cast<std::ptrdiff_t>(off[static_cast<std::size_t>(q) + 1]));
+    boxes = zoom::region_tag_boxes(pcl, nlev, Nm, occ, trim, grow, bfac, eff, pb);
+    T.prep += now() - t0;
+  }
+
+  // The contamination per finest region (amrex_pm_zoom_region_contamination):
+  // per leaf patch, the particles of each class inside its own tag box and
+  // inside the connected region (box_components.hpp) of the hydro level
+  // min(its level, finest) that holds the box's centre. Collective.
+  void zoom_region_contamination(const pm::PMState& s, const std::vector<zoom::RegionBox>& pb,
+                                 std::vector<ZoomRegionContamination>& out) {
+    out.clear();
+    const ParticleClasses& pcl = s.classes;
+    if (!pcl.regions()) return;
+    if (!loaded) throw std::runtime_error("zoom_levels: the particles are not on the level");
+    const double t0 = now();
+    const int nc = pcl.nclass(), np = pcl.npatch();
+    std::vector<char> parent_of_some(static_cast<std::size_t>(np), 0);
+    for (int q = 1; q < np; ++q) parent_of_some[static_cast<std::size_t>(pcl.pparent[static_cast<std::size_t>(q)])] = 1;
+    const int fin = state ? state->finest : 0;
+    std::vector<ax::BoxArray> rba;  // per region: its connected region of the level examined (empty: none)
+    std::vector<zoom::RegionBox> rbox;
+    for (int q = 1; q < np; ++q) {
+      if (parent_of_some[static_cast<std::size_t>(q)]) continue;
+      ZoomRegionContamination z;
+      z.patch = q;
+      z.level = std::min(static_cast<int>(pcl.plevel[static_cast<std::size_t>(q)]), fin);
+      z.inside.assign(static_cast<std::size_t>(nc), 0);
+      z.in_box.assign(static_cast<std::size_t>(nc), 0);
+      zoom::RegionBox b;
+      b.level = -1;
+      if (static_cast<int>(pb.size()) > q) b = pb[static_cast<std::size_t>(q)];
+      ax::BoxArray ba;
+      if (z.level == 0) {
+        z.cells = static_cast<std::int64_t>(Nm) * Nm * Nm;
+        for (int c = 0; c < 3; ++c) z.hi[c] = Nm - 1;
+      } else if (b.level >= 0) {
+        const ax::BoxArray& lba = state->fine[static_cast<std::size_t>(z.level) - 1].ba;
+        const int NLb = Nm << b.level;
+        int cc[3];
+        for (int c = 0; c < 3; ++c) {
+          const std::int64_t m = (b.lo[c] + b.cnt[c] / 2) % NLb;
+          cc[c] = static_cast<int>(z.level >= b.level ? m << (z.level - b.level) : m >> (b.level - z.level));
+        }
+        const ax::Periodicity per(ax::IntVect(Nm << z.level));
+        for (const std::vector<int>& idx : boxcomp::component_boxes(lba, per)) {
+          bool has = false;
+          for (int i : idx) has = has || lba[i].contains(ax::IntVect(cc[0], cc[1], cc[2]));
+          if (!has) continue;
+          ba = boxcomp::subset(lba, idx);
+          z.cells = static_cast<std::int64_t>(ba.numPts());
+          const ax::Box mb = ba.minimalBox();
+          for (int c = 0; c < 3; ++c) {
+            z.lo[c] = mb.smallEnd(c);
+            z.hi[c] = mb.bigEnd(c);
+          }
+        }
+      }
+      out.push_back(z);
+      rba.push_back(ba);
+      rbox.push_back(b);
+    }
+    const std::size_t nr = out.size();
+    if (nr == 0) return;
+    std::vector<Long> cnt(2 * nr * static_cast<std::size_t>(nc), 0);
+    for_tiles([&](int lev, const ax::MFIter& mfi) {
+      auto& pt = tile(lev, mfi);
+      const int n_ = static_cast<int>(pt.numParticles());
+      const PTD pd = pt.getParticleTileData();
+      for (int n = 0; n < n_; ++n) {
+        if (pd.m_idata[kType][n] != 0) continue;
+        const int cls = pcl.class_of(static_cast<Long>(ax::ParticleIDWrapper(pd.m_idcpu[n])) - 1);
+        for (std::size_t r = 0; r < nr; ++r) {
+          const ZoomRegionContamination& z = out[r];
+          const zoom::RegionBox& b = rbox[r];
+          if (z.level == 0 ? true
+                           : !rba[r].empty() && rba[r].contains(ax::IntVect(cell_l(pd.m_rdata[kX][n], z.level),
+                                                                            cell_l(pd.m_rdata[kX + 1][n], z.level),
+                                                                            cell_l(pd.m_rdata[kX + 2][n], z.level))))
+            cnt[(2 * r) * static_cast<std::size_t>(nc) + static_cast<std::size_t>(cls)] += 1;
+          if (b.level >= 0) {
+            const int NLb = Nm << b.level;
+            bool in = true;
+            for (int c = 0; c < 3 && in; ++c)
+              in = f::mod(cell_l(pd.m_rdata[kX + c][n], b.level) - static_cast<int>(b.lo[c]) + NLb, NLb) < b.cnt[c];
+            if (in) cnt[(2 * r + 1) * static_cast<std::size_t>(nc) + static_cast<std::size_t>(cls)] += 1;
+          }
+        }
+      }
+    });
+    ax::ParallelDescriptor::ReduceLongSum(cnt.data(), static_cast<int>(cnt.size()));
+    for (std::size_t r = 0; r < nr; ++r)
+      for (int c = 0; c < nc; ++c) {
+        out[r].inside[static_cast<std::size_t>(c)] = cnt[(2 * r) * static_cast<std::size_t>(nc) + static_cast<std::size_t>(c)];
+        out[r].in_box[static_cast<std::size_t>(c)] = cnt[(2 * r + 1) * static_cast<std::size_t>(nc) + static_cast<std::size_t>(c)];
+      }
     T.prep += now() - t0;
   }
 
@@ -2173,9 +2337,61 @@ struct PMLevel {
         ax::ParallelForOMP(mfi.validbox(), [=](int i, int j, int k) { d(i, j, k) = p(i, j, k); });
       }
     }
+    if (M.comps_mode != static_cast<int>(regions_solve)) build_comps(M);
+    if (M.comps.size() <= 1) {
+      mlmg_solve(l, M, M.ba, M.dm, M.mg_depth, M.bottom, sol, rhs, phic, M.sweeps, M.iters, M.resid);
+    } else {
+      // several connected regions (pm_level_regions): each has Dirichlet
+      // data from the parent on its whole boundary, so they are independent
+      // problems, each solved on its own boxes (a component that fills its
+      // bounding box agglomerates and coarsens to a width of 2); the level's
+      // numbers are the maxima over them
+      int sw = 0, it = 0;
+      double rs = 0;
+      for (const FineMesh::Comp& C : M.comps) {
+        ax::MultiFab solc(C.ba, C.dm, 1, 1), rhsc(C.ba, C.dm, 1, 0);
+        solc.setVal(0.0);
+        solc.ParallelCopy(sol, 0, 0, 1);
+        rhsc.ParallelCopy(rhs, 0, 0, 1);
+        int s1 = 0, i1 = 0;
+        double r1 = 0;
+        mlmg_solve(l, M, C.ba, C.dm, C.depth, C.bottom, solc, rhsc, phic, s1, i1, r1);
+        sol.ParallelCopy(solc, 0, 0, 1);
+        sw = std::max(sw, s1);
+        it = std::max(it, i1);
+        rs = std::max(rs, r1);
+      }
+      M.sweeps = sw;
+      M.iters = it;
+      M.resid = rs;
+    }
+    for (ax::MFIter mfi(M.pot); mfi.isValid(); ++mfi) {
+      auto p = M.pot.array(mfi);
+      auto sa = sol.const_array(mfi);
+      ax::ParallelForOMP(mfi.validbox(), [=](int i, int j, int k) { p(i, j, k) = static_cast<float>(sa(i, j, k)); });
+    }
+    M.pot.FillBoundary(M.period);
+    for (ax::MFIter mfi(M.pot); mfi.isValid(); ++mfi) {
+      auto p = M.pot.array(mfi);
+      auto q = pc2.const_array(mfi);
+      auto cv = M.cov.const_array(mfi);
+      ax::ParallelForOMP(ax::grow(mfi.validbox(), M.pot.nGrow()), [=](int i, int j, int k) {
+        if (cv(i, j, k) == 0) p(i, j, k) = static_cast<float>(interp_parent_quad(q, i, j, k));
+      });
+    }
+    T.solve += now() - t0;
+  }
+
+  // One MLMG solve of level l on the boxes ba (the level's, or one of its
+  // connected components): sol (the initial guess in, the solution out) and
+  // rhs on ba, the parent's potential phic as the coarse-fine boundary
+  // values, depth the multigrid coarsenings, bottom the bottom grid's width
+  // (0 = unknown). Reports a solve that ran out of V-cycles.
+  void mlmg_solve(int l, FineMesh& M, const ax::BoxArray& ba, const ax::DistributionMapping& dm, int depth, int bottom,
+                  ax::MultiFab& sol, ax::MultiFab& rhs, ax::MultiFab& phic, int& sweeps, int& iters, double& resid) {
     ax::LPInfo info;
-    info.setMaxCoarseningLevel(M.mg_depth);
-    ax::MLPoisson mlp({M.geom}, {M.ba}, {M.dm}, info);
+    info.setMaxCoarseningLevel(depth);
+    ax::MLPoisson mlp({M.geom}, {ba}, {dm}, info);
     const auto P = ax::LinOpBCType::Periodic;
     mlp.setDomainBC({P, P, P}, {P, P, P});
     mlp.setCoarseFineBC(&phic, 2);
@@ -2193,41 +2409,57 @@ struct PMLevel {
     // pm_mlmg_bottom_sweeps (8, AMReX's default: a bottom grid of width 2
     // needs no more, and every extra sweep is a boundary exchange; the 64 of
     // before cost more than it saved on 24 ranks), docs/stage_g.md 5.1
-    M.sweeps = std::max(mlmg_bottom_sweeps,
-                        static_cast<int>(std::ceil(mlmg_bottom_scale * M.bottom * M.bottom)));
-    mlmg.setFinalSmooth(M.sweeps);
+    sweeps = std::max(mlmg_bottom_sweeps, static_cast<int>(std::ceil(mlmg_bottom_scale * bottom * bottom)));
+    mlmg.setFinalSmooth(sweeps);
     mlmg.solve({&sol}, {&rhs}, mlmg_tol, 0.0);
-    M.iters = mlmg.getNumIters();
+    iters = mlmg.getNumIters();
     const double r0 = mlmg.getInitResidual();
-    M.resid = r0 > 0 ? mlmg.getFinalResidual() / r0 : 0.0;
+    resid = r0 > 0 ? mlmg.getFinalResidual() / r0 : 0.0;
     // a level that ran out of V-cycles far from the target: say so (the
     // first time per level, then every 100th), the force is then only as
     // good as that residual
-    if (M.iters >= mlmg_iters && M.resid > kCapResid) {
+    if (iters >= mlmg_iters && resid > kCapResid) {
       M.capped += 1;
       if (ax::ParallelDescriptor::IOProcessor() && (M.capped == 1 || M.capped % 100 == 0))
         std::fprintf(stderr,
                      "pm_level_solve WARNING: level %d (%lld cells, multigrid bottom width %d) reached pm_mlmg_iters = %d "
                      "at relative residual %.2e > %.0e (%lld such solves); raise pm_mlmg_iters or "
                      "pm_mlmg_bottom_sweeps, or check the level's shape (docs/stage_g.md section 5.1)\n",
-                     l, static_cast<long long>(M.ba.numPts()), M.bottom, mlmg_iters, M.resid, kCapResid,
+                     l, static_cast<long long>(ba.numPts()), bottom, mlmg_iters, resid, kCapResid,
                      static_cast<long long>(M.capped));
     }
-    for (ax::MFIter mfi(M.pot); mfi.isValid(); ++mfi) {
-      auto p = M.pot.array(mfi);
-      auto sa = sol.const_array(mfi);
-      ax::ParallelForOMP(mfi.validbox(), [=](int i, int j, int k) { p(i, j, k) = static_cast<float>(sa(i, j, k)); });
+  }
+
+  // pm_level_regions: the level's connected components (box_components.hpp)
+  // when the flag is on and there is more than one; each with the multigrid
+  // depth and bottom width of sync_levels' rule applied to its own boxes
+  void build_comps(FineMesh& M) {
+    M.comps.clear();
+    M.comps_mode = static_cast<int>(regions_solve);
+    if (!regions_solve) return;
+    const std::vector<std::vector<int>> cb = boxcomp::component_boxes(M.ba, M.period);
+    if (cb.size() <= 1) return;
+    int depth = -1;
+    for (int w = bf * r; w > 1; w >>= 1) ++depth;
+    for (const std::vector<int>& idx : cb) {
+      FineMesh::Comp C;
+      C.ba = boxcomp::subset(M.ba, idx);
+      ax::Vector<int> pmap;
+      for (int i : idx) pmap.push_back(M.dm[i]);
+      C.dm = ax::DistributionMapping(std::move(pmap));
+      C.aggable = C.ba.minimalBox().numPts() == C.ba.numPts();
+      C.depth = C.aggable ? 30 : std::max(0, depth);
+      C.bottom = 0;
+      if (C.aggable) {
+        const ax::Box mb = C.ba.minimalBox();
+        for (int d = 0; d < 3; ++d) {
+          int w = mb.length(d);
+          while (w % 2 == 0 && w / 2 >= 2) w /= 2;
+          C.bottom = std::max(C.bottom, w);
+        }
+      }
+      M.comps.push_back(std::move(C));
     }
-    M.pot.FillBoundary(M.period);
-    for (ax::MFIter mfi(M.pot); mfi.isValid(); ++mfi) {
-      auto p = M.pot.array(mfi);
-      auto q = pc2.const_array(mfi);
-      auto cv = M.cov.const_array(mfi);
-      ax::ParallelForOMP(ax::grow(mfi.validbox(), M.pot.nGrow()), [=](int i, int j, int k) {
-        if (cv(i, j, k) == 0) p(i, j, k) = static_cast<float>(interp_parent_quad(q, i, j, k));
-      });
-    }
-    T.solve += now() - t0;
   }
 
   // ---- the mesh force on the box and its ghost layer ------------------------
@@ -3584,6 +3816,16 @@ struct PMLevel {
         std::snprintf(b3, sizeof b3,  " [%d: %lld cells, mg depth %d, bottom %d, sweeps %d, %d iters, resid %.2e%s]", M.lev,
                       static_cast<long long>(M.ba.numPts()), M.mg_depth, M.bottom, M.sweeps, M.iters, M.resid,
                       M.capped ? (", capped " + std::to_string(M.capped) + "x").c_str() : "");
+        if (M.comps.size() > 1) {  // pm_level_regions: per region its depth and bottom; the numbers above are maxima
+          std::string cs = " (" + std::to_string(M.comps.size()) + " regions:";
+          for (const FineMesh::Comp& C : M.comps)
+            cs += " " + std::to_string(C.ba.numPts()) + " cells depth " + std::to_string(C.depth) + " bottom " +
+                  std::to_string(C.bottom);
+          std::string b3s(b3);
+          b3s.insert(b3s.size() - 1, cs + ")");
+          out += b3s;
+          continue;
+        }
         out += b3;
       }
       return out;
@@ -3607,6 +3849,8 @@ PMLevel& level_of(pm::PMState& s) {
     s.amrex->level = std::make_unique<PMLevel>(s.pc);
   }
   PMLevel& L = *s.amrex->level;
+  // pm_level_regions: -1 (default) = on for a zoom with several regions
+  L.regions_solve = s.pc.level_regions == 1 || (s.pc.level_regions < 0 && s.classes.regions());
   if (L.Nm != s.pc.Nm || L.Npart != s.pc.Npart)
     throw std::runtime_error("pm_backend = amrex: the PM configuration changed after the level was built");
   return L;
@@ -3638,6 +3882,14 @@ void amrex_pm_zoom_boxes(pm::PMState& s, int nlev, std::vector<std::int64_t>& bo
 }
 void amrex_pm_zoom_contamination(pm::PMState& s, const std::vector<std::int64_t>& boxes, ZoomContamination& zc) {
   level_of(s).zoom_contamination(s, boxes, zc);
+}
+void amrex_pm_zoom_regions(pm::PMState& s, int nlev, double trim, int grow, int bf, double eff,
+                           std::vector<zoom::RegionBox>& boxes, std::vector<zoom::RegionBox>* patch_boxes) {
+  level_of(s).zoom_regions(s, nlev, trim, grow, bf, eff, boxes, patch_boxes);
+}
+void amrex_pm_zoom_region_contamination(pm::PMState& s, const std::vector<zoom::RegionBox>& patch_boxes,
+                                        std::vector<ZoomRegionContamination>& out) {
+  level_of(s).zoom_region_contamination(s, patch_boxes, out);
 }
 void amrex_pm_power_spectrum(pm::PMState& s, double box, std::vector<double>& pk_dm, std::vector<double>& pk_gas) {
   level_of(s).power_spectrum(s, box, pk_dm, pk_gas);

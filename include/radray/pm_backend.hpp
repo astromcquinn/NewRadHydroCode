@@ -17,6 +17,7 @@
 #include "radray/config.hpp"
 #include "radray/cosmology.hpp"
 #include "radray/hydro_backend.hpp"
+#include "radray/zoom_levels.hpp"
 
 namespace radray {
 
@@ -27,7 +28,7 @@ struct PMState;
 // Parameters: pm_backend, amrex_pm_max_grid_size, amrex_pm_fft, amrex_pk,
 // pm_gas_levels; the level Poisson solve (docs/stage_g.md): pm_level_solve,
 // pm_mlmg_iters, pm_mlmg_tol, pm_mlmg_bottom_sweeps, pm_mlmg_bottom_scale,
-// pm_mlmg_verbose, pm_level_subcycle; the static zoom levels: zoom_levels,
+// pm_mlmg_verbose, pm_level_subcycle, pm_level_regions; the static zoom levels: zoom_levels,
 // zoom_tag, zoom_density_tag, zoom_gas_ics; false for any other key.
 bool set_pm_backend_param(Config& c, const std::string& key, const std::string& val);
 void copy_pm_backend_param(const Config& from, Config& to);
@@ -101,6 +102,30 @@ struct ZoomContamination {
 // may leave out per axis, half at each end of the arc (0: none).
 void amrex_pm_zoom_boxes(pm::PMState& s, int nlev, std::vector<std::int64_t>& boxes, double trim = 0.0);
 void amrex_pm_zoom_contamination(pm::PMState& s, const std::vector<std::int64_t>& boxes, ZoomContamination& zc);
+// Several zoom regions (the mass classes have a patch table,
+// ParticleClasses::regions(); docs/zoom_turbulence.md 4.2, "Several
+// disjoint regions per level"). zoom_regions: the tag boxes of levels
+// 0 .. nlev - 1, one per patch of the level below each merged by the rule
+// of zoom::merge_region_boxes (grow = amrex_n_error_buf, bf =
+// amrex_blocking_factor / 2, eff = amrex_grid_eff); patch_boxes (optional)
+// every patch's own box before the merging (zoom::region_tag_boxes).
+// region_contamination: per finest region (a patch without children, its
+// box from patch_boxes), the particles of each class inside its box and
+// inside the connected region of the hierarchy's level min(its level, the
+// finest in use) that holds its box's centre. Both collective, the result on
+// every rank.
+struct ZoomRegionContamination {
+  int patch = 0;                      // the leaf patch (ParticleClasses index)
+  int level = 0;                      // the hydro level examined
+  std::int64_t cells = 0;             // the cells of its region there (0: none holds the centre)
+  std::int64_t lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};  // that region's bounding box (level cells, inclusive)
+  std::vector<std::int64_t> inside;   // per class: inside that region
+  std::vector<std::int64_t> in_box;   // per class: inside the patch's tag box
+};
+void amrex_pm_zoom_regions(pm::PMState& s, int nlev, double trim, int grow, int bf, double eff,
+                           std::vector<zoom::RegionBox>& boxes, std::vector<zoom::RegionBox>* patch_boxes = nullptr);
+void amrex_pm_zoom_region_contamination(pm::PMState& s, const std::vector<zoom::RegionBox>& patch_boxes,
+                                        std::vector<ZoomRegionContamination>& out);
 void amrex_pm_gather_particles(pm::PMState& s);
 void amrex_pm_drift(pm::PMState& s, double dt_sim);
 // The star-formation sink's particles (docs/stage_f.md section 2; needs

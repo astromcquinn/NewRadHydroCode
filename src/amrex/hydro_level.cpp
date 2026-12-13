@@ -88,6 +88,7 @@
 #include <omp.h>
 #endif
 
+#include "box_components.hpp"
 #include "gas_state.hpp"
 #include "pm_subcycle.hpp"
 #include "radray/hydro_backend.hpp"
@@ -190,9 +191,13 @@ struct LevelData {
 //   ics:  the refined levels made by the next regrid are filled from
 //         u_gas.init.L<l> where the file covers them (one shot: a run from
 //         initial conditions arms it before its first hydro call).
+//   rboxes: several zoom regions (docs/zoom_turbulence.md 4.2): the tag
+//         boxes of every level, 7 numbers each (level, first cell, count per
+//         axis), from amrex_pm_zoom_regions; used instead of boxes when set.
 struct ZoomHooks {
   bool tag = false, density = true;
   std::vector<std::int64_t> boxes;
+  std::vector<std::int64_t> rboxes;
   bool ics = false;
   zoom::LevelsFile levels;
   LevelIcsCell cell;
@@ -588,6 +593,27 @@ class HydroLevel {
             ((k - z2) % NL + NL) % NL < zn2)
           t(i, j, k) = ax::TagBox::SET;
       });
+      // several zoom regions: every box of this level (and its periodic
+      // images), cell by cell on the host
+      if (g_zoom.tag)
+        for (std::size_t b = 0; b + 6 < g_zoom.rboxes.size(); b += 7) {
+          const std::int64_t* r = &g_zoom.rboxes[b];
+          if (r[0] != lev || r[4] <= 0 || r[5] <= 0 || r[6] <= 0) continue;
+          for (int ox = -1; ox <= 0; ++ox)
+            for (int oy = -1; oy <= 0; ++oy)
+              for (int oz = -1; oz <= 0; ++oz) {
+                const ax::IntVect lo(static_cast<int>(r[1]) + ox * NL, static_cast<int>(r[2]) + oy * NL,
+                                     static_cast<int>(r[3]) + oz * NL);
+                const ax::Box rb(lo, lo + ax::IntVect(static_cast<int>(r[4]) - 1, static_cast<int>(r[5]) - 1,
+                                                      static_cast<int>(r[6]) - 1));
+                const ax::Box bx = rb & mfi.validbox();
+                if (!bx.ok()) continue;
+                const auto lo3 = ax::lbound(bx), hi3 = ax::ubound(bx);
+                for (int k = lo3.z; k <= hi3.z; ++k)
+                  for (int j = lo3.y; j <= hi3.y; ++j)
+                    for (int i = lo3.x; i <= hi3.x; ++i) t(i, j, k) = ax::TagBox::SET;
+              }
+        }
     }
   }
 
@@ -601,13 +627,41 @@ class HydroLevel {
                            geom_of(lev), cbc, 0, fbc, 0, ax::IntVect(kRef), interpolater(), bcs, 0);
   }
 
+  // The connected regions of a refined level (box_components.hpp): their
+  // bounding boxes, the regions numbered by their smallest box
+  std::vector<ax::Box> region_boxes(int lev) const {
+    std::vector<ax::Box> out;
+    if (!state || lev < 1 || lev > state->finest) return out;
+    const ax::BoxArray& ba = state->fine[static_cast<std::size_t>(lev) - 1].G.boxArray();
+    for (const std::vector<int>& idx : boxcomp::component_boxes(ba, ax::Periodicity(ax::IntVect(N << lev))))
+      out.push_back(boxcomp::subset(ba, idx).minimalBox());
+    return out;
+  }
+  ax::Box region_box(int lev, int r) const {
+    const std::vector<ax::Box> rb = region_boxes(lev);
+    if (r < 0 || r >= static_cast<int>(rb.size()))
+      throw std::runtime_error("gas slice: level " + std::to_string(lev) + " has no region " + std::to_string(r));
+    return rb[static_cast<std::size_t>(r)];
+  }
+  // the bounding box of the region of level lev holding the cell iv (the
+  // whole level's when none does)
+  ax::Box region_box_at(int lev, const ax::IntVect& iv) const {
+    const ax::BoxArray& ba = state->fine[static_cast<std::size_t>(lev) - 1].G.boxArray();
+    for (const std::vector<int>& idx : boxcomp::component_boxes(ba, ax::Periodicity(ax::IntVect(N << lev)))) {
+      const ax::BoxArray sub = boxcomp::subset(ba, idx);
+      if (sub.contains(iv)) return sub.minimalBox();
+    }
+    return ba.minimalBox();
+  }
+
   // One plane of the gas at the finest resolution from the state's levels
   // (amrex_hydro_gas_slice): the finest level covering each fine cell of
   // the plane, inside the window of the refined region (the bounding box of
   // level 1's grids in the plane; the whole plane without refined levels).
   // base_index < 0: the plane through the middle of the finest level's
   // bounding box. Collective; every rank gets the result.
-  void gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& fin, int& plane, int win[4]) {
+  void gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& fin, int& plane, int win[4],
+                 int region = -1) {
     if (!state) throw std::runtime_error("the gas slice of the levels needs amrex_state = 1");
     if (axis < 0 || axis > 2 || base_index >= N)
       throw std::runtime_error("gas slice: the axis must be x, y or z and the index within 0..N-1");
@@ -618,7 +672,7 @@ class HydroLevel {
     if (base_index >= 0) {
       plane = base_index * F + F / 2;
     } else if (fin > 0) {
-      const ax::Box fb = state->fine[static_cast<std::size_t>(fin) - 1].G.boxArray().minimalBox();
+      const ax::Box fb = region >= 0 ? region_box(fin, region) : state->fine[static_cast<std::size_t>(fin) - 1].G.boxArray().minimalBox();
       plane = (fb.smallEnd(axis) + fb.bigEnd(axis) + 1) / 2;
     } else {
       plane = N / 2;
@@ -627,7 +681,15 @@ class HydroLevel {
     win[0] = win[1] = 0;
     win[2] = win[3] = nf;
     if (fin > 0) {
-      const ax::Box b1 = state->fine[0].G.boxArray().minimalBox();
+      // (region r: the bounding box of the level-1 region that holds the
+      // finest region r)
+      ax::Box b1 = state->fine[0].G.boxArray().minimalBox();
+      if (region >= 0) {
+        const ax::Box fb = region_box(fin, region);
+        const ax::IntVect c((fb.smallEnd() + fb.bigEnd()) / 2);
+        const ax::Box c1 = ax::coarsen(ax::Box(c, c), 1 << (fin - 1));
+        b1 = region_box_at(1, c1.smallEnd());
+      }
       win[0] = b1.smallEnd(ia) << (fin - 1);
       win[1] = b1.smallEnd(ib) << (fin - 1);
       win[2] = b1.length(ia) << (fin - 1);
@@ -700,7 +762,14 @@ class HydroLevel {
   // conditions have no such level.
   bool fill_from_ics(int lev, ax::MultiFab& nU) {
     if (lev >= g_zoom.levels.nlev()) return false;
-    zoom::GasLevelFile gf(g_zoom.levels, lev);
+    // (several zoom regions: each of the level's patches where it covers
+    // the cells; the patches of a level do not overlap)
+    const int npt = static_cast<int>(g_zoom.levels.patches[static_cast<std::size_t>(lev)].size());
+    for (int pt = 0; pt < npt; ++pt) fill_from_ics_patch(lev, pt, nU);
+    return true;
+  }
+  void fill_from_ics_patch(int lev, int patch, ax::MultiFab& nU) {
+    zoom::GasLevelFile gf(g_zoom.levels, lev, patch);
     std::vector<float> row;
     std::vector<char> have;
     for (ax::MFIter mfi(nU); mfi.isValid(); ++mfi) {
@@ -725,7 +794,6 @@ class HydroLevel {
           }
         }
     }
-    return true;
   }
 
   // Regrid levels 1..max_level from the tags (the data where a level
@@ -1626,9 +1694,36 @@ void amrex_hydro_set_level_ics(const std::string& ics_dir, LevelIcsCell cell) {
   g_zoom.ics = true;
 }
 void amrex_hydro_gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& finest, int& plane,
-                           int win[4]) {
+                           int win[4], int region) {
   if (!g_level) throw std::runtime_error("the gas slice of the levels: no hydro level yet");
-  g_level->gas_slice(axis, base_index, out, nf, finest, plane, win);
+  g_level->gas_slice(axis, base_index, out, nf, finest, plane, win, region);
+}
+int amrex_hydro_level_regions(int lev) {
+  if (!g_level) return 0;
+  return static_cast<int>(g_level->region_boxes(lev).size());
+}
+void amrex_hydro_set_zoom_region_tags(const std::vector<std::int64_t>& rboxes) {
+  g_zoom.tag = true;
+  g_zoom.rboxes = rboxes;
+}
+std::vector<std::int64_t> amrex_hydro_level_region_boxes() {
+  // per refined level and connected region: level, region, lo, hi, cells
+  std::vector<std::int64_t> out;
+  if (!g_level || !g_level->state) return out;
+  for (int lev = 1; lev <= g_level->finest; ++lev) {
+    const amrex::BoxArray& ba = g_level->levels[static_cast<std::size_t>(lev)].ba;
+    const auto cb = boxcomp::component_boxes(ba, amrex::Periodicity(amrex::IntVect(g_level->N << lev)));
+    for (std::size_t r = 0; r < cb.size(); ++r) {
+      const amrex::BoxArray sub = boxcomp::subset(ba, cb[r]);
+      const amrex::Box mb = sub.minimalBox();
+      out.push_back(lev);
+      out.push_back(static_cast<std::int64_t>(r));
+      for (int c = 0; c < 3; ++c) out.push_back(mb.smallEnd(c));
+      for (int c = 0; c < 3; ++c) out.push_back(mb.bigEnd(c));
+      out.push_back(static_cast<std::int64_t>(sub.numPts()));
+    }
+  }
+  return out;
 }
 std::vector<std::int64_t> amrex_hydro_level_boxes() {
   std::vector<std::int64_t> out;

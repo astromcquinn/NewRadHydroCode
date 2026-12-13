@@ -1030,8 +1030,39 @@ int main(int argc, char** argv) {
     // hydro call that follows (collective; docs/zoom_turbulence.md section 4.2)
     const bool zoom_tagging = cfg.zoom_levels && cfg.zoom_tag && cfg.amrex_max_level > 0;
     std::vector<std::int64_t> zoom_tag_boxes;
+    // several zoom regions (the classes have a patch table; docs/
+    // zoom_turbulence.md 4.2, "Several disjoint regions per level"): the tags
+    // per region, merged by the rule of zoom::merge_region_boxes; the boxes
+    // of all classes above l (zoom_tag_boxes) stay for the diagnostics only
+    std::vector<zoom::RegionBox> zoom_region_boxes, zoom_patch_boxes;
+    // (AMReX coarsens the tags of level l by blocking_factor / ref_ratio
+    // before clustering them)
+    const int zoom_bf = std::max(1, cfg.amrex_blocking_factor / 2);
+    auto zoom_region_tags = [&]() {
+      amrex_pm_zoom_regions(pm, cfg.amrex_max_level, cfg.zoom_tag_trim, cfg.amrex_n_error_buf, zoom_bf,
+                            cfg.amrex_grid_eff, zoom_region_boxes, &zoom_patch_boxes);
+      std::vector<std::int64_t> flat;
+      for (const zoom::RegionBox& b : zoom_region_boxes) {
+        const std::int64_t NL = static_cast<std::int64_t>(cfg.Ngas) << b.level;
+        if (b.wraps(NL))
+          throw std::runtime_error("zoom_levels = 1: the tag box of level " + std::to_string(b.level) + " of patch " +
+                                   std::to_string(b.patches.front()) +
+                                   " crosses the periodic boundary; a zoom region across the boundary is not "
+                                   "supported: shift the box in the initial conditions");
+        flat.push_back(b.level);
+        for (int c = 0; c < 3; ++c) flat.push_back(b.lo[c]);
+        for (int c = 0; c < 3; ++c) flat.push_back(b.cnt[c]);
+      }
+      amrex_hydro_set_zoom_tags({}, cfg.zoom_density_tag != 0);
+      amrex_hydro_set_zoom_region_tags(flat);
+    };
     auto zoom_tags = [&]() {
       if (!zoom_tagging) return;
+      if (pm.classes.regions()) {
+        amrex_pm_zoom_boxes(pm, cfg.amrex_max_level, zoom_tag_boxes, cfg.zoom_tag_trim);
+        zoom_region_tags();
+        return;
+      }
       amrex_pm_zoom_boxes(pm, cfg.amrex_max_level, zoom_tag_boxes, cfg.zoom_tag_trim);
       // A zoom region across the periodic boundary is refused (user decision
       // 2026-12-10): a level cannot wrap, so the region would be two
@@ -1914,17 +1945,37 @@ int main(int argc, char** argv) {
       if (!zoom_tagging) amrex_pm_zoom_boxes(pm, pm.classes.nclass() - 1, zoom_tag_boxes, cfg.zoom_tag_trim);
       ZoomContamination zc;
       amrex_pm_zoom_contamination(pm, zoom_tag_boxes, zc);
+      // several regions: the contamination per finest region (its patch's
+      // own tag box; without tagging the boxes are made here)
+      std::vector<ZoomRegionContamination> zrc;
+      if (pm.classes.regions()) {
+        if (!zoom_tagging)
+          amrex_pm_zoom_regions(pm, pm.classes.nclass() - 1, cfg.zoom_tag_trim, cfg.amrex_n_error_buf, zoom_bf,
+                                cfg.amrex_grid_eff, zoom_region_boxes, &zoom_patch_boxes);
+        amrex_pm_zoom_region_contamination(pm, zoom_patch_boxes, zrc);
+      }
       // with every field output: the gas of the levels on one plane at the
       // finest resolution, inside the refined region (zoom_gas_slice.bin; the
       // plane of fields_levels_axis through base cell fields_levels_index,
       // by default through the middle of the finest level)
-      if (with_fields && cfg.amrex_max_level > 0) {
+      // (several regions with fields_levels_index < 0: one slice per region
+      // of the finest level, zoom_gas_slice.r<k>.bin, each through the
+      // middle of its region, its window the level-1 region holding it)
+      int nslice = 0;  // (0: the one slice of before)
+      if (with_fields && cfg.amrex_max_level > 0 && pm.classes.regions() && P.fields_levels_index < 0) {
+        int fin_now = 0;
+        for (int l = 1; l <= cfg.amrex_max_level; ++l)
+          if (amrex_hydro_level_regions(l) > 0) fin_now = l;
+        if (fin_now > 0 && amrex_hydro_level_regions(fin_now) > 1) nslice = amrex_hydro_level_regions(fin_now);
+      }
+      for (int rs = nslice > 0 ? 0 : -1; with_fields && cfg.amrex_max_level > 0 && rs < nslice; ++rs) {
         std::vector<float> sl;
         int nf = 0, fin = 0, plane = 0, win[4] = {0, 0, 0, 0};
-        amrex_hydro_gas_slice(P.fields_levels_axis, P.fields_levels_index, sl, nf, fin, plane, win);
+        amrex_hydro_gas_slice(P.fields_levels_axis, P.fields_levels_index, sl, nf, fin, plane, win, rs);
+        const std::string sfx = rs < 0 ? "" : ".r" + std::to_string(rs);
         if (io) {
-          write_f32(d + "/zoom_gas_slice.bin", sl.data(), sl.size());
-          std::ofstream t(d + "/zoom_gas_slice.txt");
+          write_f32(d + "/zoom_gas_slice" + sfx + ".bin", sl.data(), sl.size());
+          std::ofstream t(d + "/zoom_gas_slice" + sfx + ".txt");
           const char* names = "xyz";
           const int axis = P.fields_levels_axis, ia = axis == 0 ? 1 : 0, ib = axis == 2 ? 1 : 2;
           t << "# zoom_levels: one plane of the gas levels at the finest resolution, inside the refined region\n"
@@ -1935,8 +1986,10 @@ int main(int argc, char** argv) {
             << "\nfinest = " << fin << "\ncells_per_base_cell = " << (1 << fin) << "\naxis = " << names[axis]
             << "\nin_plane = " << names[ia] << " " << names[ib] << "\nbase_index = " << (plane >> fin)
             << "\nplane = " << plane << "\n";
+          if (rs >= 0) t << "region = " << rs << "\n";
         }
       }
+      const std::vector<std::int64_t> rlb = pm.classes.regions() ? amrex_hydro_level_region_boxes() : std::vector<std::int64_t>();
       if (!io) return;
       const std::vector<std::int64_t> lb = amrex_hydro_level_boxes();
       std::int64_t coarse = 0, fine_in = 0, fine_tot = 0, coarse_box = 0;
@@ -1980,6 +2033,44 @@ int main(int argc, char** argv) {
                      static_cast<long long>(lb[7 * l + 1]), static_cast<long long>(lb[7 * l + 2]),
                      static_cast<long long>(lb[7 * l + 3]), static_cast<long long>(lb[7 * l + 4]),
                      static_cast<long long>(lb[7 * l + 5]), static_cast<long long>(lb[7 * l + 6]));
+      if (pm.classes.regions()) {
+        std::fprintf(fp, "# several regions: the patches (index, level, parent, first particle)\n");
+        for (int q = 0; q < pm.classes.npatch(); ++q)
+          std::fprintf(fp, "patch %d = %d %d %lld\n", q, pm.classes.plevel[static_cast<std::size_t>(q)],
+                       pm.classes.pparent[static_cast<std::size_t>(q)],
+                       static_cast<long long>(pm.classes.pfirst[static_cast<std::size_t>(q)]));
+        std::fprintf(fp, "# per level l and merged region k: the tag box (first cell, count; level-l cells) and its "
+                         "patches (of level l + 1)\n");
+        int lprev = -1, k = 0;
+        for (const zoom::RegionBox& b : zoom_region_boxes) {
+          k = b.level == lprev ? k + 1 : 0;
+          lprev = b.level;
+          std::fprintf(fp, "rtags %d %d = %lld %lld %lld  %lld %lld %lld  patches", b.level, k,
+                       static_cast<long long>(b.lo[0]), static_cast<long long>(b.lo[1]), static_cast<long long>(b.lo[2]),
+                       static_cast<long long>(b.cnt[0]), static_cast<long long>(b.cnt[1]), static_cast<long long>(b.cnt[2]));
+          for (int q : b.patches) std::fprintf(fp, " %d", q);
+          std::fprintf(fp, "\n");
+        }
+        std::fprintf(fp, "# per refined level and connected region: the bounding box (lo, hi) and its cells\n");
+        for (std::size_t i = 0; i + 9 <= rlb.size(); i += 9)
+          std::fprintf(fp, "region %lld %lld = %lld %lld %lld  %lld %lld %lld  %lld\n", static_cast<long long>(rlb[i]),
+                       static_cast<long long>(rlb[i + 1]), static_cast<long long>(rlb[i + 2]),
+                       static_cast<long long>(rlb[i + 3]), static_cast<long long>(rlb[i + 4]),
+                       static_cast<long long>(rlb[i + 5]), static_cast<long long>(rlb[i + 6]),
+                       static_cast<long long>(rlb[i + 7]), static_cast<long long>(rlb[i + 8]));
+        std::fprintf(fp, "# per finest region (a patch without children): the level examined, its region's cells and "
+                         "bounding box; per class the particles inside that region and inside the patch's tag box\n");
+        for (const ZoomRegionContamination& z : zrc) {
+          std::fprintf(fp, "leaf %d = %d %lld  %lld %lld %lld  %lld %lld %lld\n", z.patch, z.level,
+                       static_cast<long long>(z.cells), static_cast<long long>(z.lo[0]), static_cast<long long>(z.lo[1]),
+                       static_cast<long long>(z.lo[2]), static_cast<long long>(z.hi[0]), static_cast<long long>(z.hi[1]),
+                       static_cast<long long>(z.hi[2]));
+          for (int c = 0; c < pm.classes.nclass(); ++c)
+            std::fprintf(fp, "leaf %d class %d = %lld %lld\n", z.patch, c,
+                         static_cast<long long>(z.inside[static_cast<std::size_t>(c)]),
+                         static_cast<long long>(z.in_box[static_cast<std::size_t>(c)]));
+        }
+      }
       std::fclose(fp);
       if (out)
         *out << " zoom: level " << zc.level << " (" << zc.cells << " cells): contamination " << coarse

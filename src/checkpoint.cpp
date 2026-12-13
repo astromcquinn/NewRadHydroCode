@@ -59,11 +59,19 @@ constexpr char kMagic[8] = {'R', 'A', 'D', 'R', 'A', 'Y', 'C', 'K'};
 // (two empty vectors in a run without classes). Written only by a run with
 // ray_lside_max > 13: a run with the original cap writes version 10 or 11
 // as before. A version-12 checkpoint needs ray_lside_max >= the stored value.
-constexpr std::int32_t kVersion = 12;
+// Version 13 (several zoom regions, docs/zoom_turbulence.md section 4.2,
+// "Several disjoint regions per level"): version 12's layout with the patch
+// table of the mass classes (ParticleClasses: pfirst, plevel, pparent) right
+// after the classes. Written only by a run whose initial conditions have
+// several patches on some level; every other run writes 10, 11 or 12 as
+// before.
+constexpr std::int32_t kVersion = 13;
+constexpr std::int32_t kVersionLside = 12;      // the raised HEALPix cap
 constexpr std::int32_t kVersionClasses = 11;    // mass classes, the original cap
 constexpr std::int32_t kVersionNoClasses = 10;  // neither
-inline std::int32_t version_to_write(const Config& c, bool classes) {
-  if (c.ray_lside_max > rayp::lside_max) return kVersion;
+inline std::int32_t version_to_write(const Config& c, bool classes, bool regions) {
+  if (regions) return kVersion;
+  if (c.ray_lside_max > rayp::lside_max) return kVersionLside;
   return classes ? kVersionClasses : kVersionNoClasses;
 }
 
@@ -213,7 +221,7 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     o.f.open(tmp, std::ios::binary);
     if (!o.f) throw std::runtime_error("cannot write " + tmp);
     o.f.write(kMagic, 8);
-    const std::int32_t wver = version_to_write(s.cfg, !pm.classes.weight.empty());
+    const std::int32_t wver = version_to_write(s.cfg, !pm.classes.weight.empty(), pm.classes.regions());
     o.pod(wver);
     o.pod(s.cfg.Ngas);
     o.pod(s.cfg.Ndm);
@@ -271,6 +279,11 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     if (wver >= 11) {
       o.vec(pm.classes.first);
       o.vec(pm.classes.weight);
+    }
+    if (wver >= 13) {  // the patch table (several zoom regions)
+      o.vec(pm.classes.pfirst);
+      o.vec(pm.classes.plevel);
+      o.vec(pm.classes.pparent);
     }
     o.vec(pm.xv);
     o.pod(pm.dm_cpu);
@@ -495,6 +508,11 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
     ParticleClasses pcl;
     in.vec(pcl.first);
     in.vec(pcl.weight);
+    if (ver >= 13) {  // the patch table of several zoom regions
+      in.vec(pcl.pfirst);
+      in.vec(pcl.plevel);
+      in.vec(pcl.pparent);
+    }
     // (version 12 holds the block without classes too: two empty vectors)
     if (pcl.weight.empty()) {
       if (s.cfg.zoom_levels) throw std::runtime_error("zoom_levels = 1, but the checkpoint has no mass classes: " + path);
