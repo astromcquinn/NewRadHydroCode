@@ -220,6 +220,7 @@ class HydroLevel {
     for (int m = 0; m < Config::kRefineBoxInts; ++m) refine_box[m] = cfg.amrex_refine_box[m];
     refine_nbox = cfg.amrex_refine_nbox;
     refine_nchain = std::max(1, cfg.amrex_refine_nchain);
+    density_margin = cfg.amrex_blocking_factor + 2 * cfg.amrex_n_error_buf;
     refine_box_fine = cfg.amrex_refine_box_fine;
     const ax::RealBox rb({0., 0., 0.}, {double(N_), double(N_), double(N_)});  // dx = 1 (cell units)
     const ax::Array<int, 3> per{1, 1, 1};
@@ -302,6 +303,11 @@ class HydroLevel {
   int finest_ever = 0;  // the deepest level used so far (the timers line)
   double refine_mass = 8;
   int regrid_every = 1;
+  // zoom_density_level > 0: the density tags keep this many cells of the
+  // finest zoom level away from the faces of the zoom (blocking factor + 2
+  // error buffers: room for the density levels' buffers, blocking and
+  // proper nesting inside the finest zoom level)
+  int density_margin = 0;
   int refine_box[Config::kRefineBoxInts] = {0, 0, 0, -1, -1, -1};
   int refine_nbox = 0;
   int refine_nchain = 1;  // amrex_refine_box_fine's disjoint chains
@@ -563,9 +569,10 @@ class HydroLevel {
     const int NL = N << lev;
     // zoom_density_level > 0: the density tags only inside the zoom: the tag
     // box of level min(lev, fz) refined to this level, fz the finest level
-    // with a tag box (the box of the finest-class particles). Without the
-    // clip a density tag near the edge of the finest zoom level makes AMReX
-    // grow that level and its parents (proper nesting) at every regrid.
+    // with a tag box (the box of the finest-class particles), less a margin
+    // of density_margin cells of level fz + 1 on every face. Without it a
+    // density tag near the edge of the finest zoom level makes AMReX grow
+    // that level and its parents (proper nesting) at every regrid.
     std::int64_t cb[6] = {0, 0, 0, 0, 0, 0};
     bool clip = false;
     if (g_zoom.tag && zdens && g_zoom.density_level > 0) {
@@ -577,6 +584,11 @@ class HydroLevel {
       if (fz >= 0) {
         const int ref = std::min(lev, fz), shz = lev - ref;
         for (int m = 0; m < 6; ++m) cb[m] = g_zoom.boxes[static_cast<std::size_t>(6 * ref + m)] << shz;
+        const std::int64_t mg = static_cast<std::int64_t>(density_margin) << std::max(0, lev - fz - 1);
+        for (int c = 0; c < 3; ++c) {
+          cb[c] += mg;
+          cb[3 + c] = std::max<std::int64_t>(0, cb[3 + c] - 2 * mg);
+        }
         clip = true;
       }
     }

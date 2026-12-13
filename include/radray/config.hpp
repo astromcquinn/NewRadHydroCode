@@ -602,7 +602,9 @@ struct Config {
   //                With a value > 0 the density tags are also confined to
   //                the zoom: on level l to the tag box of level min(l, fz)
   //                refined to level l, fz the finest level with a tag box
-  //                (the box of the finest-class particles), so that the
+  //                (the box of the finest-class particles) less a margin
+  //                of amrex_blocking_factor + 2 amrex_n_error_buf cells of
+  //                the finest zoom level on every face, so that the
   //                density levels do not grow the zoom levels through
   //                AMReX's proper nesting.
   //   zoom_gas_ics: 1 (default with zoom_levels = 1): a refined level made
