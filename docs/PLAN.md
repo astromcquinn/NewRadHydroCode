@@ -2408,3 +2408,41 @@ time sub-cycling reverses the Stage F decision (no RT sub-cycling,
   so `--gtol 0.05` there. `RADRAY_RT_BUDGET` is kept as a diagnostic (an
   environment variable, like `RADRAY_RT_DEBUG`, not a parameter), and
   `amrex_rt_budget` as a fast test.
+
+## Several zoom regions per level (2026-12-13, branch `zoom-multi`)
+
+The user's target geometry (2026-12-11): a 20 Mpc/h base, one ~5 Mpc/h
+region to about level 4, 2–4 separate deep sub-regions of 0.5–1.25 Mpc/h
+at levels 6–7, uniform at the finest level. Design and status:
+`docs/zoom_turbulence.md` §4.2, "Several disjoint regions per level".
+**The choices below are the implementing agent's (Claude) and are
+unconfirmed.** (`pm_refine = 2` for zooms was considered on 2026-12-13 and
+dropped by the user the same day: zooms keep `pm_refine = 1`.)
+
+* **A patch tree in `ics_levels.txt`.** `[level l patch q]` blocks with
+  `parent = p`; files `.p<q>` when a level has several patches; the mass
+  class stays the level. The patch table enters `ParticleClasses` and the
+  checkpoint (version 13) only when some level has several patches, so
+  every existing set and run is byte-identical.
+* **Tags per IC patch, not per connected component** of the occupancy: one
+  box per patch (its subtree's particles, trimmed arcs), cut to the parent
+  region's box. **Merging rule:** two boxes of a level merge when, grown by
+  `amrex_n_error_buf` and rounded to `amrex_blocking_factor / 2`, they
+  touch or overlap, or their union fills `amrex_grid_eff` of the bounding
+  box; to a fixed point. A region box across the periodic boundary is
+  refused (as for one region).
+* **`pm_level_regions`** (−1 default: on iff the ICs have several patches;
+  0/1 force): one MLMG solve per connected component of a level (boxes
+  grown by one cell, periodic images). Padding a level to its bounding box
+  is rejected.
+* **Contamination per finest region** (`leaf` lines in `zoom.txt`): per
+  class, inside the hierarchy's region and inside the patch's tag box.
+* **Gas slice per finest region** with the default plane
+  (`zoom_gas_slice.r<k>`), the window the level-1 region holding it. PR
+  #58's movie plane has the same default problem; not changed here.
+* **ICs (not built yet):** a `ref_level_grid` patch to our own MUSIC copy,
+  run 0 plus one run per sub-region with the same seeds and shared grids,
+  merged by superposition in the raw fields, the cross term measured.
+  Rejected: one MUSIC run over the bounding box, our own nested generator,
+  MUSIC's `region = multibox`. For tests, `zoom_from_uniform.py` takes
+  several `--region`s.

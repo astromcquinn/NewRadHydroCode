@@ -139,7 +139,10 @@ def main():
         print(f"region {k}: level-2 and base files byte-identical to the region cut alone")
         shutil.rmtree(os.path.join(work, f"single{k}"))
     smoke = open(os.path.join(src, "tests", "problems_full", "smoke", "params.txt")).read()
-    for k, v in (("N", BASE), ("Ndm", BASE), ("box", f"{BOX:g}"), ("legacy_rt", 0), ("legacy_physics", 0)):
+    # (the RT from z = 70, the run's end at z = 66: step 4, also for a
+    # restart, whose run_steps counts its own steps)
+    for k, v in (("N", BASE), ("Ndm", BASE), ("box", f"{BOX:g}"), ("legacy_rt", 0), ("legacy_physics", 0),
+                 ("zdata1", "70 66")):
         smoke = re.sub(rf"(?m)^{k} = .*$", f"{k} = {v}", smoke)
     open(os.path.join(prob, "params.txt"), "w").write(smoke)
 

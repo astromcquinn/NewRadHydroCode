@@ -439,8 +439,9 @@ regions") as unconfirmed.
   attribution exact when regions approach, and a stray particle cannot
   bridge two regions. **Merging rule (explicit):** two boxes of a level are
   replaced by their bounding box when, after growing each by
-  `amrex_n_error_buf` and rounding out to the blocking factor (what AMReX
-  does to tags), they overlap or touch, or the bounding box is at least
+  `amrex_n_error_buf` and rounding out to `amrex_blocking_factor / 2` cells
+  of the tagged level (what AmrMesh does to the tags before clustering them),
+  they overlap or touch, or the bounding box is at least
   `amrex_grid_eff` covered (AMReX's own clustering criterion: so the
   code's regions and AMReX's grids agree); repeated to a fixed point. Every
   region is then a rectangle at every level, which the gravity needs.
@@ -471,6 +472,47 @@ regions") as unconfirmed.
   the MUSIC check (label `music`, with the patched binary); a 64³ two-region
   run with RT on klone: restart and thread-count identity, the level solve's
   convergence with and without `pm_level_regions`.
+
+**Status (2026-12-13, branch `zoom-multi`, not merged).** Built and tested
+except the MUSIC route:
+
+* *Done:* the patch tree in `ics_levels.txt` and `ParticleClasses`
+  (checkpoint version 13 only with patches); the level ICs from every patch's
+  gas file; the tags per IC patch with the merging rule
+  (`zoom::region_tag_boxes`, `merge_region_boxes`, AMReX-free, in
+  `src/zoom_levels.cpp`; the occupancy per patch in `pm_level.cpp`); the
+  periodic-boundary refusal per region box; `pm_level_regions`
+  (`src/amrex/box_components.hpp`: components by union-find over boxes grown
+  by one, periodic images included); `zoom.txt` lines `patch`, `rtags l k`,
+  `region l k` (the hierarchy's connected regions) and `leaf q` (per finest
+  region: the base, coarser and own classes inside its region and its tag
+  box); one gas slice per finest region (`zoom_gas_slice.r<k>.bin|txt`, the
+  window the level-1 region holding it, which is the shared one in the
+  target geometry); the timers line lists each region's cells, multigrid
+  depth and bottom width.
+* *ICs for tests:* `tools/ics/zoom_from_uniform.py --region A --region B
+  [@L]` cuts several regions from a uniform fine field: each region's chain
+  by MUSIC's halve-pad-round rule, grids of a level that overlap or touch
+  merged into one patch (so close regions share their coarser levels). One
+  region writes the files of before byte for byte.
+* *Tests:* `zoom_regions_unit` (C++: arcs and trim, the merging rule
+  including transitivity and the efficiency criterion, the tag boxes of two
+  regions under a shared level 1 and the cut to the parent, the multi-patch
+  reader and its refusals); `amrex_zoom_regions` (base 32³ from a 128³
+  Zel'dovich field, two regions at level 2 under one shared level-1 patch:
+  each level-2 patch and the base files byte-identical to the region cut
+  alone; the classes' mass exactly 32³; two tag boxes on level 1, two
+  separate level-2 regions of 32³ each, no base particle inside either; a
+  slice per region; the level solve per region against one solve over the
+  level: gas density equal to 2.4e-7, level 2 converging in 8 instead of 12
+  V-cycles to a residual of 7.7e-12 instead of 2.4e-11); from its problem 1,
+  2 and 3 ranks, 1, 2 and 4 threads byte-identical and a bit-identical
+  restart (`amrex_zoom_regions_ranks|threads|restart`).
+* *Not done:* the MUSIC route above (the `ref_level_grid` patch, the
+  per-region runs and the superposition merge in `music_convert.py`, the
+  cross-term measurement). Until it exists, a multi-region production set
+  cannot be generated: `zoom_from_uniform.py` needs the uniform field at
+  the finest level. Nor the 64³ RT run beyond the 32³ test.
 
 ### 4.3 WP3: gravity on the hierarchy (Stage G)
 
