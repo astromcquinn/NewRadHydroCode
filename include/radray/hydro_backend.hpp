@@ -97,7 +97,9 @@ void amrex_hydro_read_levels(const Config& cfg, int N, const std::string& dir);
 constexpr int kGasSliceComps = 7;
 void amrex_hydro_gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& finest, int& plane,
                            int win[4]);
-void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag);
+// density_level (zoom_density_level): the density criterion acts only on
+// the levels >= it (0: every level).
+void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag, int density_level = 0);
 using LevelIcsCell = std::function<void(float* u, float* w, float& e)>;
 void amrex_hydro_set_level_ics(const std::string& ics_dir, LevelIcsCell cell);
 std::vector<std::int64_t> amrex_hydro_level_boxes();

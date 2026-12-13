@@ -186,12 +186,14 @@ struct LevelData {
 //   tag:  the tags by particle mass class, one box per level (boxes[6 l ..]:
 //         the first level-l cell and the count per axis, a periodic arc;
 //         count 0 = none), from amrex_pm_zoom_boxes before every call;
-//         density: the gas-overdensity tagging stays on in addition;
+//         density: the gas-overdensity tagging stays on in addition, on
+//         the levels >= density_level (zoom_density_level);
 //   ics:  the refined levels made by the next regrid are filled from
 //         u_gas.init.L<l> where the file covers them (one shot: a run from
 //         initial conditions arms it before its first hydro call).
 struct ZoomHooks {
   bool tag = false, density = true;
+  int density_level = 0;
   std::vector<std::int64_t> boxes;
   bool ics = false;
   zoom::LevelsFile levels;
@@ -552,7 +554,7 @@ class HydroLevel {
   void tag(int lev, ax::TagBoxArray& tags) {
     // zoom_tag: the box of the cells holding a particle of a class > lev (a
     // periodic arc per axis); the density criterion only with zoom_density_tag
-    const bool zdens = !g_zoom.tag || g_zoom.density;
+    const bool zdens = !g_zoom.tag || (g_zoom.density && lev >= g_zoom.density_level);
     const double thr = zdens ? rho_avg * refine_mass * std::ldexp(1.0, 3 * lev) : HUGE_VAL;
     std::int64_t zb[6] = {0, 0, 0, 0, 0, 0};
     if (g_zoom.tag && static_cast<std::size_t>(6 * lev + 5) < g_zoom.boxes.size())
@@ -1615,9 +1617,10 @@ void amrex_hydro_level0_is_current() {
   if (g_level) g_level->level0_is_current();
 }
 int amrex_hydro_finest_level() { return g_level ? g_level->finest : 0; }
-void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag) {
+void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag, int density_level) {
   g_zoom.tag = true;
   g_zoom.density = density_tag;
+  g_zoom.density_level = density_level;
   g_zoom.boxes = boxes;
 }
 void amrex_hydro_set_level_ics(const std::string& ics_dir, LevelIcsCell cell) {

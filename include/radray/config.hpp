@@ -591,6 +591,14 @@ struct Config {
   //                tagging (amrex_refine_mass) in addition; 0 (default) turns
   //                it off (the finest level must be uniform for the
   //                turbulence measurement). amrex_refine_box always acts.
+  //   zoom_density_level: with zoom_density_tag = 1, the density criterion
+  //                acts only on the levels >= this one (default 0: every
+  //                level, the behaviour without the key). Density-only
+  //                levels inside the zoom: amrex_max_level above the finest
+  //                zoom class and zoom_density_level = that class, so that
+  //                the base and the intermediate zoom levels are not
+  //                refined by density outside the region (the threshold
+  //                amrex_refine_mass * 8^l stays relative to the base cell).
   //   zoom_gas_ics: 1 (default with zoom_levels = 1): a refined level made
   //                at the first regrid of a run from initial conditions is
   //                filled from u_gas.init.L<l> where the file covers it (the
@@ -605,6 +613,7 @@ struct Config {
   //                not stretch the level; 0: the box of every particle.
   double zoom_tag_trim = 0.01;
   int zoom_density_tag = 0;
+  int zoom_density_level = 0;
   int zoom_gas_ics = 1;
   // The star-formation sink (docs/stage_f.md section 2; hydro_backend =
   // amrex): a cell above the gas overdensity sf_overdensity loses

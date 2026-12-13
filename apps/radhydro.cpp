@@ -1050,7 +1050,7 @@ int main(int argc, char** argv) {
                                      "); a zoom region across the boundary is not supported: shift the box in the "
                                      "initial conditions so that the region lies in its interior");
         }
-      amrex_hydro_set_zoom_tags(zoom_tag_boxes, cfg.zoom_density_tag != 0);
+      amrex_hydro_set_zoom_tags(zoom_tag_boxes, cfg.zoom_density_tag != 0, cfg.zoom_density_level);
     };
     // amrex_state = 1 (docs/rank0_streaming.md): u_gas.init onto the gas
     // state, rank 0 reading it slab by slab; per cell the thermal energy, w
