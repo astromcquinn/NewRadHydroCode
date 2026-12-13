@@ -279,6 +279,156 @@ RR_HD void predict_cell(const UA& U, int i, int j, int k, double dtdx, double Q[
   predict_cell(U, TotalEnergyField<UA>{U}, i, j, k, dtdx, Q);
 }
 
+// --------------------------------------------------------------------------
+// hydro_recon = ppm (docs/hydro_unsplit.md section 11): the piecewise
+// parabolic reconstruction of Colella & Woodward (1984, JCP 54, 174; CW84)
+// of the primitive variables, with the characteristic tracing of the
+// parabolae in the face-normal direction (CW84 section 3 in the
+// primitive-variable form of unsplit codes) and the transverse terms of the
+// Hancock predictor above. Every formula below was written from memory (no
+// journal access on the build machine) and is checked numerically by the
+// convergence tests of the doc.
+//
+// Per cell and direction: interface values (CW84 eq. 1.6 with the limited
+// slopes of eq. 1.7/1.8, on a uniform grid), the monotonicity limiter of
+// eq. 1.10, then for each of the three characteristic speeds the average
+// of the parabola over the domain of dependence of the face within dt
+// (eq. 1.12), combined through the eigenvectors of the primitive system.
+// Unlike CW84 (eq. 3.6/3.7: a reference state corrected only by the waves
+// that move towards the face, the others being left to a Riemann solver
+// that discards them) every wave is traced, those that move away with the
+// parabola continued beyond the face: HLLC uses every component of both
+// states (the all-wave form of Athena's PPM for its HLL-type solvers,
+// Stone et al. 2008, from memory). With a linear profile this is exactly
+// the Hancock predictor above, so the scheme is the MUSCL-Hancock step with
+// the cell's line replaced by its parabola. No contact steepening, no
+// flattening, no artificial viscosity.
+constexpr int NG_PPM = 3;      // ghost cells needed (the parabola of a cell reads +-2 cells)
+constexpr int NQP = 7 * NV;    // W_half(5), then per direction the lower and the upper face state
+
+// Interface value between a0 and ap (cells am, a0, ap, app): CW84 eq. 1.6
+// on a uniform grid, a0 + (ap - a0)/2 - (da_p - da_0)/6 with the limited
+// slopes da of eq. 1.8 (mc_slope is that limiter); with unlimited slopes it
+// is 7/12 (a0 + ap) - 1/12 (am + app), fourth order
+RR_HD double ppm_edge(double am, double a0, double ap, double app) {
+  return (a0 + 0.5 * (ap - a0)) - (mc_slope(a0, ap, app) - mc_slope(am, a0, ap)) / 6.0;
+}
+// Monotonicity limiter of the parabola of a cell (CW84 eq. 1.10)
+RR_HD void ppm_limit(double a, double& aL, double& aR) {
+  if ((aR - a) * (a - aL) <= 0) {
+    aL = a;
+    aR = a;
+    return;
+  }
+  const double d = aR - aL, a6 = 6 * (a - 0.5 * (aL + aR));
+  if (d * a6 > d * d) aL = 3 * a - 2 * aR;
+  else if (-(d * d) > d * a6) aR = 3 * a - 2 * aL;
+}
+// Average of the parabola (aL, aR, a6 = 6 (a - (aL + aR)/2)) over the part
+// of the cell that a wave of speed lam carries through the upper face
+// (ppm_ip, lam > 0) or the lower face (ppm_im, lam < 0) in dt, which is the
+// average over the step of the value the wave brings to the face (CW84 eq.
+// 1.12 with x = |lam| dt/dx). For a wave that moves away the same
+// polynomial with x < 0, i.e. the parabola of the cell continued beyond
+// the face (see ppm_trace: every wave is traced, as the HLL-type Riemann
+// solvers need). dtdx = dt/dx.
+RR_HD double ppm_ip(double aL, double aR, double a6, double lam, double dtdx) {
+  const double x = dtdx * lam;
+  return aR - 0.5 * x * ((aR - aL) - (1 - (2.0 / 3.0) * x) * a6);
+}
+RR_HD double ppm_im(double aL, double aR, double a6, double lam, double dtdx) {
+  const double x = -dtdx * lam;
+  return aL + 0.5 * x * ((aR - aL) + (1 - (2.0 / 3.0) * x) * a6);
+}
+
+// Per-cell PPM predictor: Q = (W_half(5), then for d = x, y, z the
+// half-step state on the lower face (5) and on the upper face (5)). Wn[d][0..3]
+// are the primitives of the cells at -2, -1, +1, +2 along d.
+RR_HD void ppm_trace(const double Wc[NV], const double Wn[3][4][NV], double dtdx, double Q[NQP]) {
+  const double rho = Wc[0], p = Wc[4];
+  const double c = sound_speed(Wc);
+  double aL[3][NV], aR[3][NV], AdW[3][NV];
+  for (int d = 0; d < 3; ++d) {
+    for (int m = 0; m < NV; ++m) {
+      aL[d][m] = ppm_edge(Wn[d][0][m], Wn[d][1][m], Wc[m], Wn[d][2][m]);
+      aR[d][m] = ppm_edge(Wn[d][1][m], Wc[m], Wn[d][2][m], Wn[d][3][m]);
+      ppm_limit(Wc[m], aL[d][m], aR[d][m]);
+    }
+    // A_d(W) dW with the difference of the parabola across the cell (the
+    // transverse terms of the face states and the cell-centred half step)
+    const double un = Wc[1 + d];
+    double s[NV];
+    for (int m = 0; m < NV; ++m) s[m] = aR[d][m] - aL[d][m];
+    AdW[d][0] = un * s[0] + rho * s[1 + d];
+    AdW[d][1] = un * s[1];
+    AdW[d][2] = un * s[2];
+    AdW[d][3] = un * s[3];
+    AdW[d][1 + d] += s[4] / rho;
+    AdW[d][4] = un * s[4] + kGamma * p * s[1 + d];
+  }
+  for (int m = 0; m < NV; ++m) Q[m] = Wc[m] - 0.5 * dtdx * ((AdW[0][m] + AdW[1][m]) + AdW[2][m]);
+  Q[0] = rrf::max(Q[0], kSmallRho);
+  Q[4] = rrf::max(Q[4], kSmallP);
+  for (int d = 0; d < 3; ++d) {
+    const double un = Wc[1 + d];
+    const double lam[3] = {un - c, un, un + c};
+    double a6[NV];
+    for (int m = 0; m < NV; ++m) a6[m] = 6 * (Wc[m] - 0.5 * (aL[d][m] + aR[d][m]));
+    for (int side = 0; side < 2; ++side) {
+      // I[w][m]: the average of variable m for wave w (0: u - c, 1: u, 2: u + c)
+      double I[3][NV];
+      for (int w = 0; w < 3; ++w)
+        for (int m = 0; m < NV; ++m)
+          I[w][m] = side ? ppm_ip(aL[d][m], aR[d][m], a6[m], lam[w], dtdx)
+                         : ppm_im(aL[d][m], aR[d][m], a6[m], lam[w], dtdx);
+      // Face state = sum over ALL three waves of (l_w . I_w) r_w, with the
+      // eigenvectors of the primitive system (rho, u, p) at the cell centre:
+      // u -+ c: l = (0, -+rho/(2c), 1/(2c^2)), r = (1, -+c/rho, c^2); u:
+      // l = (1, 0, -1/c^2), r = (1, 0, 0); the transverse velocities move
+      // with u. Written so that a uniform state is reproduced exactly.
+      double* Wf = &Q[NV * (1 + 2 * d + side)];
+      const double um = I[0][1 + d], up = I[2][1 + d], pm = I[0][4], pp = I[2][4];
+      Wf[1] = I[1][1];
+      Wf[2] = I[1][2];
+      Wf[3] = I[1][3];
+      Wf[1 + d] = 0.5 * (up + um) + (pp - pm) / (2 * rho * c);
+      Wf[4] = 0.5 * (pp + pm) + 0.5 * rho * c * (up - um);
+      Wf[0] = I[1][0] + (Wf[4] - I[1][4]) / (c * c);
+      // transverse terms: -dt/2 A_d'(W) dW_d' of the other two directions
+      for (int e = 0; e < 3; ++e)
+        if (e != d)
+          for (int m = 0; m < NV; ++m) Wf[m] -= 0.5 * dtdx * AdW[e][m];
+      Wf[0] = rrf::max(Wf[0], kSmallRho);
+      Wf[4] = rrf::max(Wf[4], kSmallP);
+    }
+  }
+}
+template <class UA, class EA>
+RR_HD void ppm_predict_cell(const UA& U, const EA& E, int i, int j, int k, double dtdx, double Q[NQP]) {
+  double Uc[NV], Wc[NV], Wn[3][4][NV];
+  for (int m = 0; m < NV; ++m) Uc[m] = U(i, j, k, m);
+  cons_to_prim(Uc, E(i, j, k), Wc);
+  for (int e = 0; e < 3; ++e) {
+    const int ei = e == 0, ej = e == 1, ek = e == 2;
+    for (int s = 0; s < 4; ++s) {
+      const int o = s < 2 ? s - 2 : s - 1;
+      double Un[NV];
+      for (int m = 0; m < NV; ++m) Un[m] = U(i + o * ei, j + o * ej, k + o * ek, m);
+      cons_to_prim(Un, E(i + o * ei, j + o * ej, k + o * ek), Wn[e][s]);
+    }
+  }
+  ppm_trace(Wc, Wn, dtdx, Q);
+}
+// HLLC flux through the face between cell L and cell R in direction d from
+// their PPM predictor states (the upper face state of L, the lower of R)
+RR_HD void face_flux_ppm(const double QL[NQP], const double QR[NQP], int d, double F[NV], FaceInfo& fi) {
+  const double* WL = &QL[NV * (2 + 2 * d)];
+  const double* WR = &QR[NV * (1 + 2 * d)];
+  hllc(WL, WR, d, F, fi);
+  fi.eL = WL[4] / ((kGamma - 1) * WL[0]);
+  fi.eR = WR[4] / ((kGamma - 1) * WR[0]);
+}
+
 // HLLC flux through the face between cell L (below) and cell R (above) in
 // direction d, from their predictor states.
 RR_HD void face_flux(const double QL[NQ], const double QR[NQ], int d, double F[NV], FaceInfo& fi) {
@@ -329,17 +479,19 @@ struct FaceData {
 // Reads Q of a and b, U and S of a - e_d .. b + e_d. own_a, own_b (e_self
 // and e_own of the cell): the internal energy's face value on that side is
 // its own specific value e/rho reconstructed along d, not that of the
-// face state. The one implementation of the serial driver
+// face state. ppm: Q is the PPM predictor (ppm_predict_cell, NQP values;
+// the scalars keep their MC reconstruction). The one implementation of the serial driver
 // (src/hydro_unsplit.cpp) and the AMReX level (src/amrex/hydro_level.cpp).
 template <class QA, class UA, class SA>
 RR_HD void face_all(const QA& Q, const UA& U, const SA& S, int ia, int ja, int ka, int d,
-                    double dtdx, FaceData& f, bool own_a = false, bool own_b = false) {
+                    double dtdx, FaceData& f, bool own_a = false, bool own_b = false, bool ppm = false) {
   const int ei = d == 0, ej = d == 1, ek = d == 2;
   const int ib = ia + ei, jb = ja + ej, kb = ka + ek;
   const double* Qa = Q(ia, ja, ka);
   const double* Qb = Q(ib, jb, kb);
   FaceInfo fi;
-  face_flux(Qa, Qb, d, f.F, fi);
+  if (ppm) face_flux_ppm(Qa, Qb, d, f.F, fi);  // Q holds NQP values per cell
+  else face_flux(Qa, Qb, d, f.F, fi);
   f.v = fi.v;
   // species (and e with own_*): specific values s/rho reconstructed along d
   auto spec = [&](int i, int j, int k, int s) { return S(i, j, k, s) / rrf::max(U(i, j, k, 0), kSmallRho); };

@@ -257,6 +257,12 @@ struct Config {
   //                4.1.1, eqs. 44-45); docs/hydro_unsplit.md section 2.
   HydroScheme hydro_scheme = HydroScheme::Legacy;
   double unsplit_cfl = 0.8;
+  //   hydro_recon: the reconstruction of the unsplit scheme, plm (default:
+  //                MC-limited linear, MUSCL-Hancock) | ppm (Colella &
+  //                Woodward 1984 parabolae with characteristic tracing,
+  //                docs/hydro_unsplit.md section 11; serial unsplit step
+  //                only, 3 ghost cells)
+  bool hydro_ppm = false;
   bool dual_energy = true;
   double dual_eta1 = 1e-3;
   double dual_eta2 = 0.1;
