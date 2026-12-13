@@ -599,6 +599,12 @@ struct Config {
   //                the base and the intermediate zoom levels are not
   //                refined by density outside the region (the threshold
   //                amrex_refine_mass * 8^l stays relative to the base cell).
+  //                With a value > 0 the density tags are also confined to
+  //                the zoom: on level l to the tag box of level min(l, fz)
+  //                refined to level l, fz the finest level with a tag box
+  //                (the box of the finest-class particles), so that the
+  //                density levels do not grow the zoom levels through
+  //                AMReX's proper nesting.
   //   zoom_gas_ics: 1 (default with zoom_levels = 1): a refined level made
   //                at the first regrid of a run from initial conditions is
   //                filled from u_gas.init.L<l> where the file covers it (the

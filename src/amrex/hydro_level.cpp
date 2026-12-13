@@ -561,6 +561,27 @@ class HydroLevel {
       for (int m = 0; m < 6; ++m) zb[m] = g_zoom.boxes[static_cast<std::size_t>(6 * lev + m)];
     const bool have_zoom = zb[3] > 0 && zb[4] > 0 && zb[5] > 0;
     const int NL = N << lev;
+    // zoom_density_level > 0: the density tags only inside the zoom: the tag
+    // box of level min(lev, fz) refined to this level, fz the finest level
+    // with a tag box (the box of the finest-class particles). Without the
+    // clip a density tag near the edge of the finest zoom level makes AMReX
+    // grow that level and its parents (proper nesting) at every regrid.
+    std::int64_t cb[6] = {0, 0, 0, 0, 0, 0};
+    bool clip = false;
+    if (g_zoom.tag && zdens && g_zoom.density_level > 0) {
+      int fz = -1;
+      for (int l = 0; 6 * l + 5 < static_cast<int>(g_zoom.boxes.size()); ++l)
+        if (g_zoom.boxes[static_cast<std::size_t>(6 * l + 3)] > 0 && g_zoom.boxes[static_cast<std::size_t>(6 * l + 4)] > 0 &&
+            g_zoom.boxes[static_cast<std::size_t>(6 * l + 5)] > 0)
+          fz = l;
+      if (fz >= 0) {
+        const int ref = std::min(lev, fz), shz = lev - ref;
+        for (int m = 0; m < 6; ++m) cb[m] = g_zoom.boxes[static_cast<std::size_t>(6 * ref + m)] << shz;
+        clip = true;
+      }
+    }
+    const int c0 = static_cast<int>(cb[0]), c1 = static_cast<int>(cb[1]), c2 = static_cast<int>(cb[2]);
+    const int cn0 = static_cast<int>(cb[3]), cn1 = static_cast<int>(cb[4]), cn2 = static_cast<int>(cb[5]);
     const int z0 = static_cast<int>(zb[0]), z1 = static_cast<int>(zb[1]), z2 = static_cast<int>(zb[2]);
     const int zn0 = static_cast<int>(zb[3]), zn1 = static_cast<int>(zb[4]), zn2 = static_cast<int>(zb[5]);
     const ax::MultiFab& Ul = U(lev);
@@ -585,7 +606,10 @@ class HydroLevel {
       ax::ParallelForOMP(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) {
         bool in = false;
         for (int q = 0; q < nch; ++q) in = in || (have_box[q] && fixed[q].contains(ax::IntVect(i, j, k)));
-        if (u(i, j, k, 0) > thr || in) t(i, j, k) = ax::TagBox::SET;
+        const bool dens = u(i, j, k, 0) > thr &&
+                          (!clip || (((i - c0) % NL + NL) % NL < cn0 && ((j - c1) % NL + NL) % NL < cn1 &&
+                                     ((k - c2) % NL + NL) % NL < cn2));
+        if (dens || in) t(i, j, k) = ax::TagBox::SET;
         if (have_zoom && ((i - z0) % NL + NL) % NL < zn0 && ((j - z1) % NL + NL) % NL < zn1 &&
             ((k - z2) % NL + NL) % NL < zn2)
           t(i, j, k) = ax::TagBox::SET;
