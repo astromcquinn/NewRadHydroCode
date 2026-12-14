@@ -494,6 +494,12 @@ if(RADRAY_HAVE_PM)
   target_link_libraries(test_pm PRIVATE radray_pm)
   add_test(NAME pm_unit COMMAND test_pm)
   set_tests_properties(pm_unit PROPERTIES LABELS pm)
+  # several zoom regions: the tag boxes' arcs and merging rule, the
+  # multi-patch ics_levels.txt (docs/zoom_turbulence.md 4.2)
+  add_executable(test_zoom_regions test_zoom_regions.cpp)
+  target_link_libraries(test_zoom_regions PRIVATE radray)
+  add_test(NAME zoom_regions_unit COMMAND test_zoom_regions ${CMAKE_CURRENT_BINARY_DIR}/zoom_regions_unit)
+  set_tests_properties(zoom_regions_unit PROPERTIES LABELS "zoom")
   # pm_refine > 1 (docs/pm_refine.md): forces against Ewald, momentum
   add_executable(test_pm_refine test_pm_refine.cpp)
   target_link_libraries(test_pm_refine PRIVATE radray_pm)
@@ -2056,6 +2062,42 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
       set_tests_properties(amrex_zoom_levels_restart PROPERTIES TIMEOUT 1800
                            LABELS "amrex;amrex_pm;amr;level_solve;zoom;restart" ENVIRONMENT OMP_NUM_THREADS=1
                            FIXTURES_REQUIRED zoom_levels_problem)
+      # Several zoom regions per level (docs/zoom_turbulence.md 4.2, "Several
+      # disjoint regions per level"): two regions refined to level 2 under a
+      # shared level 1, cut from a uniform 128^3 Zel'dovich field
+      # (zoom_regions_check.py: the patch files, the tags per region, two
+      # separate finest regions, a gas slice each, the level solve per
+      # region against one solve over the level); from its problem: 1, 2 and
+      # 3 ranks and 1, 2 and 4 threads byte-identical, a bit-identical
+      # restart (checkpoint version 13, the patch table)
+      add_test(NAME amrex_zoom_regions
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/zoom_regions_check.py
+                       ${amrex_runs}/zoom_regions ${PROJECT_SOURCE_DIR} $<TARGET_FILE:radhydro>)
+      set_tests_properties(amrex_zoom_regions PROPERTIES TIMEOUT 1800 LABELS "amrex;amrex_pm;amr;level_solve;zoom"
+                           ENVIRONMENT OMP_NUM_THREADS=2 PROCESSORS 2 FIXTURES_SETUP zoom_regions_problem)
+      add_test(NAME amrex_zoom_regions_ranks
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rank_check.py
+                       ${amrex_runs}/zoom_regions_ranks "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                       ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro>
+                       ${amrex_runs}/zoom_regions/problem --quiet ${zoom_sets}
+                       --set restart_every=1 --set restart_keep_latest=0)
+      set_tests_properties(amrex_zoom_regions_ranks PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom;full" ENVIRONMENT OMP_NUM_THREADS=1
+                           RUN_SERIAL TRUE FIXTURES_REQUIRED zoom_regions_problem)
+      add_test(NAME amrex_zoom_regions_threads
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/thread_check.py
+                       ${amrex_runs}/zoom_regions_threads $<TARGET_FILE:radhydro>
+                       ${amrex_runs}/zoom_regions/problem --quiet ${zoom_sets})
+      set_tests_properties(amrex_zoom_regions_threads PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom" PROCESSORS 4
+                           FIXTURES_REQUIRED zoom_regions_problem)
+      add_test(NAME amrex_zoom_regions_restart
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
+                       $<TARGET_FILE:radhydro> ${amrex_runs}/zoom_regions/problem
+                       ${amrex_runs}/zoom_regions_restart 2 ${zoom_sets})
+      set_tests_properties(amrex_zoom_regions_restart PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom;restart" ENVIRONMENT OMP_NUM_THREADS=1
+                           FIXTURES_REQUIRED zoom_regions_problem)
       # T2 of the zoom ladder (docs/zoom_turbulence.md section 5): 32^3 with
       # two zoom levels over the central eighth, multi-mass dark matter,
       # hydro and the sink, against the uniform 128^3 run (nightly, on klone)

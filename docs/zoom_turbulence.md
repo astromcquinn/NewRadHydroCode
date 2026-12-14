@@ -377,6 +377,165 @@ watch). (ii) A region across the periodic boundary gives two rectangles
 per level, since the domain is not shifted. The design choices that were
 not the user's are listed in `docs/PLAN.md` ("Static zoom levels, WP2").
 
+#### Several disjoint regions per level (design, 2026-12-13, branch `zoom-multi`)
+
+The target geometry (user, 2026-12-11): a 20 Mpc/h base, one ~5 Mpc/h
+region refined to about level 4, and inside it 2–4 separate deep
+sub-regions of 0.5–1.25 Mpc/h at levels 6–7, uniform at the finest level.
+Until now a zoom had one region per level. The design, piece by piece; the
+choices that are not the user's go to `docs/PLAN.md` ("Several zoom
+regions") as unconfirmed.
+
+* **The patch tree.** A zoom set may hold several *patches* per level: each
+  a rectangle of that level with one parent patch on the level above (the
+  base is patch 0). A deep sub-region is a chain of patches; the shared
+  ~5 Mpc/h region is one patch per level. Patches of one level must not
+  overlap (two sub-regions that overlap are one region).
+* **File format, backward compatible.** `ics_levels.txt` keeps its
+  `[level l]` blocks (patch 0 of level l); further patches of the level
+  follow as `[level l patch q]` blocks, with `parent = p` (the parent's
+  patch index on level l − 1; default 0). A level with one patch keeps the
+  file names `xv_dm.L<l>`, `u_gas.init.L<l>`; with several, each patch has
+  `xv_dm.L<l>.p<q>` and `u_gas.init.L<l>.p<q>`. The mass class stays the
+  level: class l is the patches of level l in patch order, so
+  `ParticleClasses` (first index and weight per class), the FoF, the
+  deposits and the kicks do not change. A table of patches (first particle,
+  level, parent) is added to `ParticleClasses` and to the checkpoint
+  (version 13) **only when some level has several patches**; an existing set
+  has none, and every existing run is byte-identical by construction (the
+  old code paths run).
+* **ICs: one MUSIC run per sub-region on shared grids, merged by
+  superposition.** MUSIC builds one nested box per level, each coarser grid
+  derived from the finest (halve, pad, round; `mesh.hh`), and constrains a
+  level's noise to its parent over the level's whole grid, so the noise of a
+  level depends on its grid (§4.1). Per-region runs therefore share their
+  outer levels only if those levels have *the same grids* in every run, which
+  MUSIC cannot be told. Route: a small patch to MUSIC (`ref_level_grid[l]`:
+  the grid of a coarser level given explicitly, refused if it does not
+  contain the grid MUSIC derives from the finer one), kept in
+  `tools/ics/music/` and built into our own copy (the user's install is not
+  touched). The generator writes run 0 (the shared region alone, levels to
+  L_s) and one run per sub-region (its chain from L_s + 1 to its levelmax,
+  the shared levels forced to run 0's grids), all with the same seeds and
+  `no_shift`. The shared levels' noise is then identical in every run; their
+  δ fields differ only under each run's deep region (MUSIC's restriction of
+  the finer level), and their displacements and velocities by the
+  long-range Poisson response to that restriction. The converter merges the
+  raw MUSIC fields (float64, before the code's units): on the shared levels
+  F = F_0 + Σ_R (F_R − F_0), which is the joint hierarchy's field to linear
+  order (exact for δ; MUSIC's fields are linear in the density); the deep
+  patches are copied from their runs unchanged, so each equals the
+  single-region IC of its sub-region bit for bit. The neglected cross term
+  (region B's far-field response on region A's fine patch) is measured and
+  reported. Rejected: one MUSIC run over the bounding box of all sub-regions
+  (a 5 Mpc/h level 7 is 16 384³ cells); writing our own nested generator
+  (§4.1 steps 1–2; weeks); MUSIC's `region = multibox`, which only marks
+  particles inside one bounding hierarchy.
+* **Tagging per region, from the patch tree.** For each level l the tags
+  are one box per patch of level l + 1: the trimmed shortest periodic arcs
+  (as today, `zoom_tag_trim` per region) of the particles of that patch and
+  its descendants (classes > l), cut to the parent region's box. Using the
+  IC patches rather than connected components of a 3-D occupancy keeps the
+  attribution exact when regions approach, and a stray particle cannot
+  bridge two regions. **Merging rule (explicit):** two boxes of a level are
+  replaced by their bounding box when, after growing each by
+  `amrex_n_error_buf` and rounding out to `amrex_blocking_factor / 2` cells
+  of the tagged level (what AmrMesh does to the tags before clustering them),
+  they overlap, or the bounding box is at least `amrex_grid_eff` covered
+  (AMReX's own clustering criterion: so the code's regions and AMReX's
+  grids agree); repeated to a fixed point. Boxes that only touch (a face,
+  an edge or a corner) without passing the efficiency test stay two boxes
+  (user decision 2026-12-13: two regions drifting into contact at a corner
+  would otherwise become one bounding box several times their volume on the
+  finest level); radhydro says so once per pair (`zoom: the regions of
+  patches p and q touch on level l`). Such a pair is one connected,
+  non-rectangular component for the level solve, which then coarsens less
+  but stays correct. The regions are meant to be placed far enough apart
+  that this does not happen (user, 2026-12-13).
+  Contamination is reported per finest region (leaf patch).
+* **Gravity: one level solve per connected region.** The level solve has
+  Dirichlet data from the parent on the level's boundary, so the connected
+  components of a level (boxes grown by one cell, periodic images
+  included) are independent problems: solving them one at a time is the
+  same problem as solving them together, and each component that fills its
+  bounding box agglomerates and coarsens to a width of 2 as a one-region
+  level does (`docs/stage_g.md` §1, §5.1), where the joint level is coarsened
+  only log2(bf) − 1 times and leaves a bottom grid of the regions' size.
+  Behind `pm_level_regions` (−1 by default: on for a zoom set with several
+  patches, off otherwise; 0 or 1 to force). A level with one component takes
+  the old path byte for byte. Padding to the bounding box (16 384³ for two
+  level-7 regions 5 Mpc/h apart) is rejected.
+* **Hydro and RT** work on any BoxArray; the deep RT's per-region nesting
+  check and the restart fix come from PR #59. The zoom gas slice (user
+  design, 2026-12-13): with several regions and the default plane, per
+  leaf region k (a connected region of a level with no finer level inside,
+  so regions of different depths each get one) one plane through its
+  middle, written on every level l from the leaf's own down to the base as
+  `zoom_gas_slice.r<k>.L<l>.bin`: the bounding box of the level-l region
+  holding the leaf, at level l's resolution, the finer regions in it
+  binned to that resolution (the levels' conservative average-down:
+  volume-averaged density, momenta and energies, so velocities and
+  temperatures derived from them are mass-weighted); the base slice is the
+  whole plane. The last component marks the finest level under each cell.
+  For the target geometry (512³ base, a 5 Mpc/h region to level 4, 1 Mpc/h
+  regions to level 7) one leaf's stack is about 0.3 GB at level 7, 0.08 GB
+  at 6, 0.02 GB at 5, 0.12 GB for the shared region at level 4 and less
+  below, against 7.5 GB for the shared region at level 7 resolution (the
+  first build's window, which also overflows 2^31 values above ~5.3 Mpc/h).
+  One region keeps today's single file; `zoom_slice_stack = 1` gives it
+  the stack too. (Open
+  PR #58's movie plane has the same default and the same problem: noted
+  there, not fixed here.)
+* **Tests.** Python unit tests of the merge and of the multi-patch reader
+  data; `zoom_from_uniform.py` with several regions (numpy only) for a fast
+  two-region radhydro test (classes, tags, contamination, restart, ranks);
+  the MUSIC check (label `music`, with the patched binary); a 64³ two-region
+  run with RT on klone: restart and thread-count identity, the level solve's
+  convergence with and without `pm_level_regions`.
+
+**Status (2026-12-13, branch `zoom-multi`, not merged).** Built and tested
+except the MUSIC route:
+
+* *Done:* the patch tree in `ics_levels.txt` and `ParticleClasses`
+  (checkpoint version 13 only with patches); the level ICs from every patch's
+  gas file; the tags per IC patch with the merging rule
+  (`zoom::region_tag_boxes`, `merge_region_boxes`, AMReX-free, in
+  `src/zoom_levels.cpp`; the occupancy per patch in `pm_level.cpp`); the
+  periodic-boundary refusal per region box; `pm_level_regions`
+  (`src/amrex/box_components.hpp`: components by union-find over boxes grown
+  by one, periodic images included); `zoom.txt` lines `patch`, `rtags l k`,
+  `region l k` (the hierarchy's connected regions) and `leaf q` (per finest
+  region: the base, coarser and own classes inside its region and its tag
+  box); per leaf region the nested slices of one plane
+  (`zoom_gas_slice.r<k>.L<l>.bin`, `zoom_gas_slice.r<k>.txt`: each level's
+  region at its own resolution, the finer ones binned; as first built the
+  window was the level-1 region at the finest resolution, replaced on the
+  user's design); the timers line lists each region's cells, multigrid
+  depth and bottom width.
+* *ICs for tests:* `tools/ics/zoom_from_uniform.py --region A --region B
+  [@L]` cuts several regions from a uniform fine field: each region's chain
+  by MUSIC's halve-pad-round rule, grids of a level that overlap or touch
+  merged into one patch (so close regions share their coarser levels). One
+  region writes the files of before byte for byte.
+* *Tests:* `zoom_regions_unit` (C++: arcs and trim, the merging rule
+  including transitivity and the efficiency criterion, the tag boxes of two
+  regions under a shared level 1 and the cut to the parent, the multi-patch
+  reader and its refusals); `amrex_zoom_regions` (base 32³ from a 128³
+  Zel'dovich field, two regions at level 2 under one shared level-1 patch:
+  each level-2 patch and the base files byte-identical to the region cut
+  alone; the classes' mass exactly 32³; two tag boxes on level 1, two
+  separate level-2 regions of 32³ each, no base particle inside either; a
+  slice per region; the level solve per region against one solve over the
+  level: gas density equal to 2.4e-7, level 2 converging in 8 instead of 12
+  V-cycles to a residual of 7.7e-12 instead of 2.4e-11); from its problem 1,
+  2 and 3 ranks, 1, 2 and 4 threads byte-identical and a bit-identical
+  restart (`amrex_zoom_regions_ranks|threads|restart`).
+* *Not done:* the MUSIC route above (the `ref_level_grid` patch, the
+  per-region runs and the superposition merge in `music_convert.py`, the
+  cross-term measurement). Until it exists, a multi-region production set
+  cannot be generated: `zoom_from_uniform.py` needs the uniform field at
+  the finest level. Nor the 64³ RT run beyond the 32³ test.
+
 ### 4.3 WP3: gravity on the hierarchy (Stage G)
 
 The uniform `pm_refine` mesh stops at 2048³ (20 kpc/h in 40 Mpc/h); the

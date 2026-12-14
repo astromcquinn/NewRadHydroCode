@@ -33,8 +33,22 @@ coarser level's grid is the next finer one halved, grown by PAD of its own
 cells per side and rounded outward to even cells (MUSIC's rule). The grids
 must not cross the periodic boundary.
 
+Several regions (--region given more than once; docs/zoom_turbulence.md
+4.2, "Several disjoint regions per level"): each region, refined to the
+level after its "@" (default the finest, log2(NF/N)), gets its chain of
+grids by the rule above; on every level the grids that overlap or touch are
+replaced by their bounding box (repeatedly), so that regions close together
+share their coarser levels. A level with several grids (patches) is written
+as [level l] (patch 0) and [level l patch q] blocks, each with parent = (its
+patch on level l - 1), its files xv_dm.L<l>.p<q> and u_gas.init.L<l>.p<q>;
+the patches of a level are ordered by their offset (lexicographic in x, y,
+z), and the class file of a patch holds the
+cells of its grid not covered by its children. One region: the files of
+before, byte for byte.
+
 Usage:
   zoom_from_uniform.py FINE OUTDIR --base 32 --region 8,8,8,23,23,23 [--pad 4]
+  zoom_from_uniform.py FINE OUTDIR --base 16 --region 2,2,2,5,5,5 --region 10,10,10,13,13,13@1
 """
 import argparse
 import os
@@ -55,12 +69,126 @@ def block_mean(a, f):
     return a.reshape(s[:-3] + (n[0], f, n[1], f, n[2], f)).mean(axis=(-5, -3, -1))
 
 
+def coarser(flo, fhi, pad):
+    """MUSIC's rule: the grid of the next coarser level around [flo, fhi)"""
+    return ((flo // 2 - pad) // 2) * 2, -((-(fhi // 2 + pad)) // 2) * 2
+
+
+def patch_tree(regions, L, pad):
+    """tree[l] = [(lo, hi, children)] per level l = 1..L (level-l cells, hi
+    exclusive; children: indices into tree[l + 1]), the patches of a level
+    in lexicographic order of lo; every patch the bounding box of the grids
+    of its level that overlap or touch"""
+    reg = []
+    for r in regions:
+        box, _, dep = r.partition("@")
+        v = [int(x) for x in box.split(",")]
+        if len(v) != 6:
+            sys.exit(f"--region {r}: six integers")
+        d = L if dep == "" else int(dep)
+        if not 1 <= d <= L:
+            sys.exit(f"--region {r}: the level must be 1..{L}")
+        reg.append((np.array(v[:3]), np.array(v[3:]) + 1, d))
+    tree = {L + 1: []}
+    for lv in range(L, 0, -1):
+        cand = [(lo << lv, hi << lv, []) for lo, hi, d in reg if d == lv]
+        for q, (flo, fhi, _) in enumerate(tree[lv + 1]):
+            glo, ghi = coarser(flo, fhi, pad)
+            cand.append((glo, ghi, [q]))
+        merged = True
+        while merged:
+            merged = False
+            for i in range(len(cand)):
+                for j in range(i + 1, len(cand)):
+                    (alo, ahi, ac), (blo, bhi, bc) = cand[i], cand[j]
+                    if np.all(alo <= bhi) and np.all(blo <= ahi):   # overlap or touch
+                        cand[i] = (np.minimum(alo, blo), np.maximum(ahi, bhi), ac + bc)
+                        del cand[j]
+                        merged = True
+                        break
+                if merged:
+                    break
+        cand.sort(key=lambda t: tuple(int(x) for x in t[0]))
+        tree[lv] = [(lo, hi, sorted(ch)) for lo, hi, ch in cand]
+    del tree[L + 1]
+    return tree
+
+
+def write_patches(a, N, L, nf, ratio, fb, xv, u, tree):
+    """The files of several regions (the module's docstring)"""
+    os.makedirs(a.out, exist_ok=True)
+
+    def wr(name, arr):
+        np.asarray(arr, dtype="<f4").ravel(order="F").tofile(os.path.join(a.out, name))
+
+    blocks = []
+    parent = {(lv + 1, c): q for lv in range(1, L) for q, (_, _, ch) in enumerate(tree[lv]) for c in ch}
+    for lv in range(L + 1):
+        f = 1 << (L - lv)
+        p = block_mean(xv, f) / ratio
+        g = block_mean(u, f)
+        g[1:4] /= ratio
+        g[4] = 0.5 * (g[1] ** 2 + g[2] ** 2 + g[3] ** 2) / g[0]
+        pats = [(np.zeros(3, dtype=int), np.full(3, N), [])] if lv == 0 else tree[lv]
+        for q, (glo, ghi, ch) in enumerate(pats):
+            sl = tuple(slice(glo[c], ghi[c]) for c in range(3))
+            pp, gg = p[(slice(None),) + sl], g[(slice(None),) + sl]
+            size = ghi - glo
+            keep = np.ones(tuple(size), dtype=bool)
+            if lv > 0:
+                for c in ch:
+                    flo, fhi, _ = tree[lv + 1][c]
+                    keep[tuple(slice(flo[d] // 2 - glo[d], fhi[d] // 2 - glo[d]) for d in range(3))] = False
+            out = np.concatenate([np.mod(pp[:3], N), pp[3:]]).reshape(6, -1, order="F")
+            if lv > 0:
+                out = out[:, keep.ravel(order="F")]
+            sfx = "" if len(pats) == 1 else f".p{q}"
+            dm = "xv_dm.init" if lv == 0 else f"xv_dm.L{lv}{sfx}"
+            gas = "u_gas.init" if lv == 0 else f"u_gas.init.L{lv}{sfx}"
+            wr(dm, out)
+            wr(gas, gg)
+            blocks.append(dict(level=lv, patch=q, parent=parent.get((lv, q), 0) if lv > 0 else None, offset=glo,
+                               size=size, npart=out.shape[1], mass=(1 - fb) * 8.0 ** (-lv), dm=dm, gas=gas))
+        del p, g
+    box = None
+    fi = os.path.join(a.fine, "ics_info.txt")
+    if os.path.exists(fi):
+        for line in open(fi):
+            if line.split("=")[0].strip() == "box":
+                box = float(line.split("=")[1])
+    with open(os.path.join(a.out, "ics_levels.txt"), "w") as f:
+        f.write("# written by tools/ics/zoom_from_uniform.py: several regions (docs/zoom_turbulence.md 4.2)\n")
+        f.write(f"levels = {L + 1}\nN = {N}\n")
+        f.write(f"box = {box if box is not None else 0.0!r}\n")
+        for d in blocks:
+            f.write(f"\n[level {d['level']}]\n" if d["patch"] == 0 else f"\n[level {d['level']} patch {d['patch']}]\n")
+            if d["parent"] is not None:
+                f.write(f"parent = {d['parent']}\n")
+            f.write("offset = " + " ".join(map(str, d["offset"])) + "\n")
+            f.write("size = " + " ".join(map(str, d["size"])) + "\n")
+            f.write(f"gas_file = {d['gas']}\ndm_file = {d['dm']}\n")
+            f.write(f"npart = {d['npart']}\nmass = {d['mass']!r}\n")
+    if os.path.exists(fi):
+        with open(os.path.join(a.out, "ics_info.txt"), "w") as f:
+            for line in open(fi):
+                k = line.split("=")[0].strip()
+                f.write(f"{k} = {N}\n" if k in ("N", "Ngas", "Ndm") else line)
+            f.write(f"# coarsened by tools/ics/zoom_from_uniform.py from NF = {nf}: regions {' '.join(a.region)}, "
+                    f"pad {a.pad}\n")
+    print(f"wrote {a.out}: base {N}^3, " + "; ".join(
+        f"level {lv}: " + ", ".join(f"{tuple(int(x) for x in hi - lo)} at {tuple(int(x) for x in lo)}"
+                                    for lo, hi, _ in tree[lv]) for lv in range(1, L + 1))
+          + "; particles " + " ".join(str(d["npart"]) for d in blocks))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("fine")
     ap.add_argument("out")
     ap.add_argument("--base", type=int, required=True, help="the base grid N")
-    ap.add_argument("--region", required=True, help="i0,j0,k0,i1,j1,k1: the finest level's region, base cells, inclusive")
+    ap.add_argument("--region", required=True, action="append",
+                    help="i0,j0,k0,i1,j1,k1[@L]: a region refined to level L (default the finest), base cells, "
+                         "inclusive; several for several regions")
     ap.add_argument("--pad", type=int, default=4, help="cells of each intermediate level around the next finer one")
     ap.add_argument("--fb", type=float, default=None, help="Omega_b/Omega_m (default: the original cosmology's)")
     a = ap.parse_args(argv)
@@ -85,18 +213,14 @@ def main(argv=None):
         xv[c] = q.reshape(sh) + (d - nf * np.round(d / nf))
     u = u.reshape(5, nf, nf, nf, order="F").astype(np.float64)
 
-    r = [int(x) for x in a.region.split(",")]
-    lo = np.array(r[:3]) << L
-    hi = (np.array(r[3:]) + 1) << L                    # exclusive, level-L cells
-    grids = {L: (lo, hi)}
-    for lv in range(L - 1, 0, -1):
-        flo, fhi = grids[lv + 1]
-        glo = ((flo // 2 - a.pad) // 2) * 2
-        ghi = -((-(fhi // 2 + a.pad)) // 2) * 2
-        grids[lv] = (glo, ghi)
-    for lv, (glo, ghi) in grids.items():
-        if np.any(glo < 0) or np.any(ghi > (N << lv)):
-            sys.exit(f"level {lv}'s grid {glo}..{ghi} crosses the box boundary; move the region or reduce --pad")
+    tree = patch_tree(a.region, L, a.pad)
+    for lv in range(1, L + 1):
+        for glo, ghi, _ in tree[lv]:
+            if np.any(glo < 0) or np.any(ghi > (N << lv)):
+                sys.exit(f"level {lv}'s grid {glo}..{ghi} crosses the box boundary; move the region or reduce --pad")
+    if len(a.region) > 1 or any(len(tree[lv]) != 1 for lv in range(1, L + 1)):
+        return write_patches(a, N, L, nf, ratio, fb, xv, u, tree)
+    grids = {lv: (tree[lv][0][0], tree[lv][0][1]) for lv in range(1, L + 1)}
     os.makedirs(a.out, exist_ok=True)
 
     def particles(lv):
@@ -169,7 +293,7 @@ def main(argv=None):
             for line in open(fi):
                 k = line.split("=")[0].strip()
                 f.write(f"{k} = {N}\n" if k in ("N", "Ngas", "Ndm") else line)
-            f.write(f"# coarsened by tools/ics/zoom_from_uniform.py from NF = {nf}: region {a.region}, pad {a.pad}\n")
+            f.write(f"# coarsened by tools/ics/zoom_from_uniform.py from NF = {nf}: region {a.region[0]}, pad {a.pad}\n")
     print(f"wrote {a.out}: base {N}^3, levels 1..{L}: " +
           ", ".join(f"{lv}: {tuple(int(x) for x in grids[lv][1] - grids[lv][0])} at {tuple(int(x) for x in grids[lv][0])}"
                     for lv in range(1, L + 1)) + "; particles " + " ".join(str(d["npart"]) for d in info))

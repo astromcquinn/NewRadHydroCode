@@ -172,6 +172,22 @@ void set_particle_classes(PMState& s, const ParticleClasses& pc) {
   for (int c = 0; c < pc.nclass(); ++c)
     if (pc.first[c + 1] < pc.first[c] || !(pc.weight[c] > 0) || !(pc.weight[c] <= 1))
       throw std::runtime_error("set_particle_classes: malformed classes");
+  if (pc.regions()) {
+    // the patch table (several zoom regions): in particle order, each patch
+    // inside one class, its parent one level up (patch 0 the base)
+    const int np = pc.npatch();
+    bool ok = static_cast<int>(pc.pfirst.size()) == np + 1 && static_cast<int>(pc.pparent.size()) == np &&
+              pc.pfirst[0] == 0 && pc.pfirst.back() == pc.npart() && pc.plevel[0] == 0 && pc.pparent[0] == -1;
+    for (int q = 0; ok && q < np; ++q) {
+      const std::size_t u = static_cast<std::size_t>(q);
+      ok = pc.pfirst[u + 1] >= pc.pfirst[u] && pc.plevel[u] >= 0 && pc.plevel[u] < pc.nclass() &&
+           pc.pfirst[u] >= pc.first[static_cast<std::size_t>(pc.plevel[u])] &&
+           pc.pfirst[u + 1] <= pc.first[static_cast<std::size_t>(pc.plevel[u]) + 1] &&
+           (q == 0 || (pc.pparent[u] >= 0 && pc.pparent[u] < q &&
+                       pc.plevel[static_cast<std::size_t>(pc.pparent[u])] == pc.plevel[u] - 1));
+    }
+    if (!ok) throw std::runtime_error("set_particle_classes: malformed patch table");
+  }
   s.classes = pc;
   s.pc.Npart = pc.npart();
   s.dm_cpu[0] = 1;

@@ -2409,6 +2409,64 @@ time sub-cycling reverses the Stage F decision (no RT sub-cycling,
   environment variable, like `RADRAY_RT_DEBUG`, not a parameter), and
   `amrex_rt_budget` as a fast test.
 
+## Several zoom regions per level (2026-12-13, branch `zoom-multi`)
+
+The user's target geometry (2026-12-11): a 20 Mpc/h base, one ~5 Mpc/h
+region to about level 4, 2–4 separate deep sub-regions of 0.5–1.25 Mpc/h
+at levels 6–7, uniform at the finest level. Design and status:
+`docs/zoom_turbulence.md` §4.2, "Several disjoint regions per level".
+**The choices below are the implementing agent's (Claude); the user
+confirmed the first three on 2026-12-13 (the merging rule with the change
+noted there) and designed the gas slices. **Production decision (user,
+2026-12-13): the deep regions run as separate single-region zooms for the
+time being** (each from the same base ICs, plain MUSIC; the shared region
+repeated in each run, est. ~3 % of a run's cell-substeps; the sources,
+Tvir floor ~1e8 Msun, are resolved by ~1e5 particles already at level 4, so
+the other regions' emissivity is the same as in a joint run). The
+superposition IC route below is deferred, possibly added later; the
+multi-region code stays in, off unless the ICs have several patches.** (`pm_refine = 2` for zooms was considered on 2026-12-13 and
+dropped by the user the same day: zooms keep `pm_refine = 1`.)
+
+* **A patch tree in `ics_levels.txt`** (confirmed, user 2026-12-13). `[level l patch q]` blocks with
+  `parent = p`; files `.p<q>` when a level has several patches; the mass
+  class stays the level. The patch table enters `ParticleClasses` and the
+  checkpoint (version 13) only when some level has several patches, so
+  every existing set and run is byte-identical.
+* **Tags per IC patch, not per connected component** of the occupancy
+  (confirmed, user 2026-12-13): one box per patch (its subtree's
+  particles, trimmed arcs), cut to the parent region's box. **Merging
+  rule:** two boxes of a level merge when, grown by `amrex_n_error_buf` and
+  rounded to `amrex_blocking_factor / 2`, they overlap, or their union
+  fills `amrex_grid_eff` of the bounding box; to a fixed point. Boxes that
+  only touch stay separate (the user's change, 2026-12-13: as first built,
+  touching merged at any cost, and two regions meeting at a corner would
+  become a bounding box several times their volume); radhydro reports a
+  touching pair once. The user plans to space the regions so that they
+  never touch. A region box across the periodic boundary is
+  refused (as for one region).
+* **`pm_level_regions`** (confirmed, user 2026-12-13; −1 default: on iff the ICs have several patches;
+  0/1 force): one MLMG solve per connected component of a level (boxes
+  grown by one cell, periodic images). Padding a level to its bounding box
+  is rejected.
+* **Contamination per finest region** (`leaf` lines in `zoom.txt`): per
+  class, inside the hierarchy's region and inside the patch's tag box.
+* **Gas slices: the user's design (2026-12-13).** Per leaf region, one
+  plane through its middle, written on every level from the leaf's down to
+  the base (`zoom_gas_slice.r<k>.L<l>.bin`): the bounding box of that
+  level's region holding the leaf at that level's resolution, the finer
+  regions binned to it (the conservative average-down). Replaces the first
+  build's one slice per region over the whole level-1 region at the finest
+  resolution (7.5 GB per region per output in the target geometry).
+  `zoom_slice_stack = 1` gives a single-region zoom the same (default 0:
+  the one file of before). PR #58's movie plane has the same default-plane
+  problem; not changed here.
+* **ICs (not built yet; deferred by the user 2026-12-13):** a `ref_level_grid` patch to our own MUSIC copy,
+  run 0 plus one run per sub-region with the same seeds and shared grids,
+  merged by superposition in the raw fields, the cross term measured.
+  Rejected: one MUSIC run over the bounding box, our own nested generator,
+  MUSIC's `region = multibox`. For tests, `zoom_from_uniform.py` takes
+  several `--region`s.
+
 ## PPM reconstruction in the unsplit hydro (2026-12-12, branch `hydro-ppm`)
 
 * **Decision (user, 2026-12-12):** the science goal is turbulence driven
