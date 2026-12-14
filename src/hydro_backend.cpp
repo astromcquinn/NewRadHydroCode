@@ -86,26 +86,48 @@ bool set_hydro_backend_param(Config& c, const std::string& key, const std::strin
   }
   // a fixed region refined to amrex_max_level in addition to the density
   // criterion (the zoom and test hierarchies of docs/stage_f.md)
-  if (key == "amrex_refine_box") {
+  if (key == "amrex_refine_box" || key == "amrex_refine_box_fine") {
+    // amrex_refine_box_fine: box l in level-l cells, up to 8 boxes per chain,
+    // up to 4 chains separated by ';' (each the same number of boxes)
+    const bool fine = key == "amrex_refine_box_fine";
+    const std::size_t nmax = fine ? 48 : 24;
     // i0,j0,k0,i1,j1,k1[,i0,...] (level-0 cells, inclusive): one box per level;
     // a malformed number empties the list so that the message below is thrown
-    std::vector<int> v;
-    std::size_t pos = 0;
+    std::vector<std::vector<int>> chains;
+    std::size_t cpos = 0;
     try {
-      while (pos <= val.size()) {
-        const std::size_t e = val.find(',', pos);
-        v.push_back(std::stoi(val.substr(pos, e == std::string::npos ? std::string::npos : e - pos)));
-        if (e == std::string::npos) break;
-        pos = e + 1;
+      while (true) {
+        const std::size_t ce = fine ? val.find(';', cpos) : std::string::npos;
+        const std::string cv = val.substr(cpos, ce == std::string::npos ? std::string::npos : ce - cpos);
+        std::vector<int> v;
+        std::size_t pos = 0;
+        while (pos <= cv.size()) {
+          const std::size_t e = cv.find(',', pos);
+          v.push_back(std::stoi(cv.substr(pos, e == std::string::npos ? std::string::npos : e - pos)));
+          if (e == std::string::npos) break;
+          pos = e + 1;
+        }
+        chains.push_back(v);
+        if (ce == std::string::npos) break;
+        cpos = ce + 1;
       }
     } catch (const std::exception&) {
-      v.clear();
+      chains.clear();
     }
-    if (v.empty() || v.size() % 6 != 0 || v.size() > 24)
+    bool ok = !chains.empty() && chains.size() <= 4;
+    for (const std::vector<int>& v : chains)
+      ok = ok && !v.empty() && v.size() % 6 == 0 && v.size() <= nmax && v.size() == chains[0].size();
+    ok = ok && chains.size() * chains[0].size() <= static_cast<std::size_t>(Config::kRefineBoxInts);
+    if (!ok)
       throw std::runtime_error(
-          "amrex_refine_box must be i0,j0,k0,i1,j1,k1 (level-0 cells, inclusive), up to 4 boxes (one per level)");
-    for (std::size_t m = 0; m < v.size(); ++m) c.amrex_refine_box[m] = v[m];
-    c.amrex_refine_nbox = static_cast<int>(v.size() / 6);
+          fine ? "amrex_refine_box_fine must be i0,j0,k0,i1,j1,k1 (level-l cells of box l, inclusive), up to 8 boxes; "
+                 "up to 4 chains of as many boxes separated by ';', 24 boxes in all"
+               : "amrex_refine_box must be i0,j0,k0,i1,j1,k1 (level-0 cells, inclusive), up to 4 boxes (one per level)");
+    c.amrex_refine_box_fine = fine ? 1 : 0;
+    c.amrex_refine_nchain = static_cast<int>(chains.size());
+    for (std::size_t q = 0; q < chains.size(); ++q)
+      for (std::size_t m = 0; m < chains[q].size(); ++m) c.amrex_refine_box[q * chains[0].size() + m] = chains[q][m];
+    c.amrex_refine_nbox = static_cast<int>(chains[0].size() / 6);
     return true;
   }
   // the star-formation sink (docs/stage_f.md section 2): a cell above the gas
@@ -141,7 +163,9 @@ void copy_hydro_backend_param(const Config& from, Config& to) {
   to.amrex_blocking_factor = from.amrex_blocking_factor;
   to.amrex_n_error_buf = from.amrex_n_error_buf;
   to.amrex_grid_eff = from.amrex_grid_eff;
-  for (int m = 0; m < 24; ++m) to.amrex_refine_box[m] = from.amrex_refine_box[m];
+  for (int m = 0; m < Config::kRefineBoxInts; ++m) to.amrex_refine_box[m] = from.amrex_refine_box[m];
+  to.amrex_refine_box_fine = from.amrex_refine_box_fine;
+  to.amrex_refine_nchain = from.amrex_refine_nchain;
   to.amrex_refine_nbox = from.amrex_refine_nbox;
   to.sf_overdensity = from.sf_overdensity;
   to.sf_efficiency = from.sf_efficiency;

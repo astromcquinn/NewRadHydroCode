@@ -2366,6 +2366,49 @@ approval of 2026-12-10. **The choices below are the implementing agent's
       reference's field in the region and the comparison isolates the
       code. MUSIC's own multi-scale noise is exercised by the fast test.
 
+## Deep RT levels, `rt_level_cells_max` (2026-12-11, branch `zoom-rt-deep`)
+
+WP4's transport for six to eight levels (`docs/zoom_turbulence.md` §4.4,
+"Deep levels"). **The choices below are the implementing agent's
+(Claude); the user confirmed them on 2026-12-12** (design (c), K = 2–4
+for production, parking without a catch-up cast, rates averaged over
+substeps, a warning for a short nesting margin, the test-only
+`amrex_refine_box_fine`), except the last bullet, which is still the
+agent's and unconfirmed. The
+time sub-cycling reverses the Stage F decision (no RT sub-cycling,
+2026-10-14), and only when the flag is on.
+
+* **Design (c): sub-cycle only the levels that are too deep.** The
+  levels with `rt_cells_per_substep << l` ≤ K keep today's substep bit for
+  bit. Deeper ones take substeps of K cells. Rejected: (b), more cells per
+  substep, because of the ghost width, the nesting margin and the lagged
+  τ.
+* **The parameter.** `rt_level_cells_max` = 0 (default: today's
+  transport and its refusal beyond 16 cells) or a power of 2 up to 16;
+  rays only. **Recommended K = 2 to 4** for production, not 16: accuracy
+  as k = K on a uniform grid (rt_multicell: k ≥ 4 fails light-limited
+  fronts at 0.1c), and a nesting margin of only ceil((K+1)/2) parent
+  cells.
+* **Parked rays without a catch-up cast.** A ray leaving a sub-cycled
+  level waits for its parent's migration, lagging by ≤ K/2 parent cells.
+* **Statistics.** Counts are summed over a level's substeps; the
+  live-ray count is the last substep's; Γ and the cell rates are averaged.
+* **Short nesting margin: a warning, not a refusal** (`check_nesting`,
+  only with the flag on). Today's transport is not checked (that would
+  print for existing runs).
+* **`amrex_refine_box_fine`**, a test-only key: the boxes of
+  `amrex_refine_box` in the previous level's cells, up to 8 boxes (16 was a slip; since 2026-12-12 also up to 4 disjoint chains separated by `;`).
+* **Cost.** The flag does not change the ray crossings. Z2/Z3 at 10 rays
+  per fine cell extrapolate to 1e5–1e6 core-h for z = 12 → 5. Before Z2,
+  the user needs to decide the deep levels' RT window or the ray budget.
+* **Unconfirmed (the agent's, not put to the user): the reference of a
+  sub-cycled run's accuracy check is K = 1, not K = 0** (2026-12-12). Every level at one cell per substep is the limit
+  that K = 0 and K > 0 converge to. Against K = 0, the photons in flight
+  differ by K = 0's own lagged-τ error: measured 2.8–3.3 % on 3 levels,
+  so `--gtol 0.05` there. `RADRAY_RT_BUDGET` is kept as a diagnostic (an
+  environment variable, like `RADRAY_RT_DEBUG`, not a parameter), and
+  `amrex_rt_budget` as a fast test.
+
 ## PPM reconstruction in the unsplit hydro (2026-12-12, branch `hydro-ppm`)
 
 * **Decision (user, 2026-12-12):** the science goal is turbulence driven
