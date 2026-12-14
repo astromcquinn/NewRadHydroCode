@@ -499,6 +499,104 @@ zoom needs the force at 0.3 kpc/h. The route in `docs/ROADMAP.md` §6:
   summaries, `post_rt`) multiply with the step count and are to be
   measured at Z1.
 
+**Status 2026-12-10: the cap is a parameter (branch `zoom-healpix`; the
+first step above).** `ray_lside_max` = 13 (default, the original) to 17
+(nside 131072). The 64-bit pixel index is packed into the two int32 words
+the ray record already has (nside in the low 20 bits of the first, the
+index's bits above 2³² over them), so the record stays 80 bytes and with
+the default cap every stored word, checkpoint, `Ray/` file and MPI buffer
+is the original bit for bit (the fast suite, the live Fortran comparisons
+included, passes unchanged). `healpix_hd.hpp` has the 64-bit NESTED
+routines next to the original 32-bit ones (which nside ≤ 8192 still
+uses): the round trips, the parent/child relations and the children's
+directions against the pixel size are tested at levels 14–17 and against
+healpy (`healpix_deep`, `healpix_vs_healpy`). Checkpoints take version 12
+only when the cap is raised, ray dumps an 8-byte `ipix` only then.
+`ray_encoding = rstruct` and the `ray_quant_*` research encodings
+refuse a cap above 13. The merge bins (`nside_merge` ≤ 4, 192 cones) do
+not involve the cap; a merged ray takes the level of its distance, now up
+to the cap. The design choices are in `docs/PLAN.md` (open for the user).
+
+*What the cap is.* A ray that reaches nside = 2^cap is deleted (the
+original's rule, kept): the cap is a horizon at r_max(2^(cap−1)) cells of
+the level the ray is on, 4003 cells at 13, and on level l that is
+4003/2^l base cells from the source. Beyond it the photons are lost, not
+under-resolved. At 17 the horizon is 6.4 × 10⁴ cells of the level: 20
+Mpc/h at Δx = 0.3 kpc/h (level 8, Z3) and 80 Mpc/h at 1.2 kpc/h (level 6,
+Z2); at 16 half of that.
+
+*Measured (the tests `ray_cap`, `amrex_ray_cap`, `amrex_ray_cap_full`; a
+source in a periodic 8³ box that it ionises at once, so that the photons
+circle the box, `nside_merge = 1`).* After 9776 cells of travel the
+original cap has deleted 34 % of the photons ever emitted (in flight 0.67
+of the cap-17 run's; 19 % after 7336 cells, 2.7 % after 4894), with
+`ray_lside_max = 17` the deficit stays below 0.9 % (the faint-ray cuts),
+with rays at nside 16384 and pixel indices beyond 2³¹; the first step
+(2448 cells) is byte-identical between the caps. The cap-17 run is
+byte-identical on 1, 2 and 3 ranks and 1 and 2 threads on the AMReX
+backend (RT only and in the full loop, checkpoints included) and through
+a restart from a checkpoint that holds rays above nside 8192, on another
+rank count; a run with the default cap refuses that checkpoint. Rays per
+cell: 25 (12 cones per cell from `nside_merge = 1`, the pool at 64 per
+cell).
+
+*Two refined levels: not as expected, open.* The nightly
+`amrex_ray_cap_full_amr` puts two levels around the source of a 16³ box
+(level 1 over 8³ base cells, level 2 over the source's cell). The rays on
+level l count their distance in that level's cells, so the original cap
+should delete them 4003/2^l base cells from their source. Measured after
+7000 base cells of travel: the original cap has deleted only 1.5 % of the
+photons in flight (0.985 of the cap-17 run's; the difference starts at
+3000 base cells), and with `ray_lside_max = 17` no ray above nside 8192 is
+on any level at a step's end (rays per cell at the step ends: 31 on the
+base cells, 6.7 on level 1, 1.8 on level 2). Why the rays on the levels
+do not reach the nside of their distance in level cells there was not
+found in this session (candidates, untested: the few substeps a ray
+spends on a level against one split per substep; the merge on the base
+level; the splitting rule for faint rays). It bears on the ray count per
+fine cell of a zoom, and should be looked at before Z1. The identities
+hold there too: 1, 2 and 3 ranks, 1 and 2 threads, the restart on another
+rank count.
+
+*Cost at the default cap* (`lognormal_16src`, RT only, one thread, the
+best of 5, before → after): the two ray-tracing passes 1.103 → 1.092 s
+(serial, legacy), 1.018 → 1.025 s (serial, `legacy_rt = 0`), 1.872 →
+1.876 s (AMReX backend); all RT timers 1.620 → 1.593, 1.564 → 1.565,
+2.849 → 2.847 s: no change within the run-to-run scatter (1–3 %). Bytes
+per ray unchanged (80 in the pool and the particles, 88 in the legacy
+`Ray` record). Peak memory: 26.1 MB serial before and after; AMReX
+211.1–211.3 MB before, 211.1 MB in one and 212.5–212.8 MB in four of the
+five runs after (+0.7 %, not from the rays, whose count and size are the
+same; not traced).
+
+*T3, in part (2026-12-10/11).* `tools/hyak/rt_amr_ifront8.slurm` with
+`LEVELS=3` (level 3 over 4..11 × 8..15 × 8..15 around source 1, 64³ cells
+of the 256³ grid; `ray_lside_max = 14` for the census, which changes
+nothing here: the deepest nside is 1024): 10 steps to x_HII,V = 0.68 in
+287 s on 8 ranks × 2 threads. The uniform 256³ reference reached step 6
+of 10 in 1.7 h on the same cores before the allocation ended. On the
+common steps 3–6 (x_HII,V to 0.22) `ifront_multi.py --check` passes:
+against 256³ the refined run is off by 4.8–5.4 % in x_HII,V where the
+uniform 32³ run is off by 5.4–6.2 %, the photons in flight by 7–12 % (the
+same as the base run), the front radii by at most 0.11 base cells (the
+base run: 0.11), no jump; source 1, inside the levels, has R = 4.148,
+4.859, 5.455, 6.038 against 4.122, 4.832, 5.410, 5.990 at 256³ and 4.170,
+4.921, 5.520, 6.099 at 32³. Steps 7–10, where the fronts overlap, are not
+compared: that needs the 256³ run to its end (a few hours on 32 cores).
+*Rays per cell in that run* (step ends; the last step, and the mean over
+the steps in parentheses): base 9.7 (3.5), level 1 13.4 (5.1), level 2
+8.1 (2.7), level 3 3.3 (1.0), 2.0 million rays in all, most cells still
+neutral. So the user's budget of ~10 rays per fine cell is not exceeded
+on three levels while the fronts are inside them; the number for an
+ionised deep region is not measured. Two limits of the RT
+levels as built would stop Z2 and Z3 before the cap does: a level moves
+its rays 2^l cells per coarse substep, its ghost region is that plus one
+cell on every box (ten float and thirteen 64-bit components), and the
+kernels' path arrays hold 16 cells per substep, so level 5 and above with
+`rt_cells_per_substep = 1` is now refused with a message (before, there
+was no check). Six to eight levels need the transport sub-cycled inside
+the zoom levels or the beams above.
+
 ### 4.5 WP5: physics knobs
 
 *Done 2026-10-22: the runtime cosmology, z_init and the floor

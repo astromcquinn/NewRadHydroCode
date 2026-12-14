@@ -238,6 +238,12 @@ struct Level : LevelBase {
   std::vector<RayP> leaving;
   rrk::RTP last_P;  // the kernel parameters of the last substep (amrex_split_on_entry)
   bool have_last_P = false;
+  // ray_lside_max > 13 (docs/zoom_turbulence.md section 4.4): the rays of
+  // this level at its last post (every rank's), the deepest nside among
+  // them and how many are beyond the original cap, nside > 8192; the sum
+  // of the ray counts over the posts (the mean per cell of the report)
+  Long census_rays = 0, census_deep = 0, census_nside = 0, census_sum = 0, census_posts = 0;
+  Long census_covered = 0;  // this level's cells under the finer level (set_covered)
   mutable Long nsplit_entry = 0;  // splits of arriving rays on this rank (amrex_split_on_entry)
   Long nsplit_entry_total = 0;    // summed over the ranks at each post
   Long sv_loc[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -305,6 +311,11 @@ struct Level : LevelBase {
     lev = lev_;
     N = cfg.Nrt << lev;
     cells = cfg.rt_cells_per_substep << lev;
+    // the kernels' segment arrays hold a path of kMaxCellsPerSubstep cells
+    if (cells > rrk::kMaxCellsPerSubstep)
+      throw std::runtime_error("rt_backend = amrex: level " + std::to_string(lev) + " would move its rays " +
+                               std::to_string(cells) + " cells per substep (rt_cells_per_substep 2^level); at most " +
+                               std::to_string(rrk::kMaxCellsPerSubstep) + " are implemented");
     // The reach of one substep is k+1 cells for k cells per substep (a
     // split moves a ray by up to one cell, then it is cast k cells; a ray
     // moves k cells, plus one at a cell face): the ghost layers and the
@@ -397,7 +408,7 @@ struct Level : LevelBase {
   static RayP rescaled(RayP r, double f, bool keep_dr = false) {
     for (int d = 0; d < 3; ++d) r.x[d] = static_cast<float>(r.x[d] * f);
     r.r = static_cast<float>(r.r * f);
-    if (!keep_dr) r.dr = static_cast<float>(rrk::rmax_from_nside(r.nside) - static_cast<double>(r.r));
+    if (!keep_dr) r.dr = static_cast<float>(rrk::rmax_from_nside(r.nside()) - static_cast<double>(r.r));
     const double f3 = f * f * f;
     for (int m = 0; m < rrk::NF; ++m) r.ngam[m] = static_cast<float>(r.ngam[m] * f3);
     return r;
@@ -405,6 +416,7 @@ struct Level : LevelBase {
   // The cells of this level under the finer level's grids (fine_ba in the
   // finer level's index space), or none
   void set_covered(const ax::BoxArray* fine_ba) {
+    census_covered = fine_ba ? fine_ba->numPts() / 8 : 0;
     if (!fine_ba) {
       covered.reset();
       return;
@@ -526,6 +538,9 @@ struct Level : LevelBase {
     have_last_P = old.have_last_P;
     nsplit_entry = old.nsplit_entry;
     nsplit_entry_total = old.nsplit_entry_total;
+    census_nside = old.census_nside;
+    census_sum = old.census_sum;
+    census_posts = old.census_posts;
     T = old.T;
     ray_substeps = old.ray_substeps;
   }
@@ -914,6 +929,7 @@ struct Level : LevelBase {
     i128 ngam_sum = 0;
     {
       const int Np = rrk::pdf_nbins();
+      const int nside_cap = 1 << s.cfg.ray_lside_max;  // 8192 in the original
       zero(hist);
       for (ax::MFIter mfi(C); mfi.isValid(); ++mfi) {
         BoxScratch& S = scratch[mfi.LocalIndex()];
@@ -936,7 +952,7 @@ struct Level : LevelBase {
               const double ntot = rrk::sum_ngam(r);
               const int b = rrk::pdf_bin(ntot, Np);
               ht[b] += 1;
-              if (r.dr < 0 && r.nside < rayp::nside_max) ht[rrk::kNpdfMax + b] += 1;
+              if (r.dr < 0 && r.nside() < nside_cap) ht[rrk::kNpdfMax + b] += 1;
               if (ntot > 0) ht[2 * rrk::kNpdfMax] += 1;
               g += to_fx128(ntot, kBitsNgam);
             }
@@ -952,7 +968,7 @@ struct Level : LevelBase {
             const double ntot = rrk::sum_ngam(r);
             const int b = rrk::pdf_bin(ntot, Np);
             ax::HostDevice::Atomic::Add(hist_p + b, Long(1));
-            if (r.dr < 0 && r.nside < rayp::nside_max) ax::HostDevice::Atomic::Add(hist_p + rrk::kNpdfMax + b, Long(1));
+            if (r.dr < 0 && r.nside() < nside_cap) ax::HostDevice::Atomic::Add(hist_p + rrk::kNpdfMax + b, Long(1));
             if (ntot > 0) ax::HostDevice::Atomic::Add(hist_p + 2 * rrk::kNpdfMax, Long(1));
           });
           // exact sum of the photons (ngam_avg of ray.log), serial per box
@@ -1156,7 +1172,7 @@ struct Level : LevelBase {
               std::fprintf(stderr,
                            "RT debug: level %d cast_1: ray at (%g,%g,%g) dx (%g,%g,%g) r %g dr %g nside %d home (%d,%d,%d) "
                            "reached cell (%d,%d,%d) -> (%d,%d,%d) outside the grown box [%d,%d,%d]-[%d,%d,%d] (cells %d)\n",
-                           lev_, ry.x[0], ry.x[1], ry.x[2], ry.dx[0], ry.dx[1], ry.dx[2], ry.r, ry.dr, ry.nside, hi, hj,
+                           lev_, ry.x[0], ry.x[1], ry.x[2], ry.dx[0], ry.dx[1], ry.dx[2], ry.r, ry.dr, ry.nside(), hi, hj,
                            hk, i, j, k, ii, jj, kk, glo.x, glo.y, glo.z, ghi.x, ghi.y, ghi.z, P.cells);
             }
             bad = true;
@@ -1689,7 +1705,7 @@ struct Level : LevelBase {
     std::memcpy(sig, sig_init, sizeof sig);
     typename Enc::Ctx ectx = Enc::make_ctx(N, substep_count);
     i128 tot = 0;
-    Long nr = 0;
+    Long nr = 0, ndeep = 0, nsmax = 0;
     for (ax::MFIter mfi(C); mfi.isValid(); ++mfi) {
       auto& pt = pc->DefineAndReturnParticleTile(0, mfi.index(), mfi.LocalTileIndex());
       const int np = static_cast<int>(pt.numParticles());
@@ -1705,6 +1721,8 @@ struct Level : LevelBase {
         const RayP r = Enc::load(p, n, ectx);
         // each group in fixed point (as spike/serial rt_serial: exact sum)
         for (int m = 0; m < 5; ++m) tot += to_fx128(static_cast<double>(r.ngam[m]), kBitsNgam);
+        if (r.nside() > rayp::nside_max) ++ndeep;
+        if (r.nside() > nsmax) nsmax = r.nside();
       }
       nr += np;
       auto c = C.array(mfi);
@@ -1718,6 +1736,15 @@ struct Level : LevelBase {
     if (plane_sweep) s.ngam_total_backend = from_fx128(plane_inflight_fx, kBitsNgam);  // the packets in flight
     s.rays.Nray = nr;
     s.rays.save.nfree = 0;
+    if (s.cfg.ray_lside_max > rayp::lside_max) {  // the census of the report (timers)
+      ax::ParallelDescriptor::ReduceLongSum(ndeep);
+      ax::ParallelDescriptor::ReduceLongMax(nsmax);
+      census_rays = nr;
+      census_deep = ndeep;
+      census_nside = std::max(census_nside, nsmax);
+      census_sum += nr;
+      census_posts += 1;
+    }
     T.post += now() - t0;
     s.timers.post += now() - t0;
     if (state) {
@@ -2160,8 +2187,22 @@ struct Level : LevelBase {
                   T.prep, T.cell, T.hist, T.step1, T.cast1, T.phys, T.cast3, T.sort, T.migrate, T.post, T.sync,
                   T.fillbnd, T.sumbnd, T.zero, T.bins, T.gather, T.writeback, T.depred,
                   static_cast<long long>(ray_substeps));
-    if (nsplit_entry_total > 0) return std::string(buf) + "; splits on entry " + std::to_string(nsplit_entry_total);
-    return buf;
+    std::string out = buf;
+    if (nsplit_entry_total > 0) out += "; splits on entry " + std::to_string(nsplit_entry_total);
+    if (census_posts > 0) {
+      // ray_lside_max > 13: the rays per cell this level evolves (the cells
+      // not under a finer level)
+      const double ncell = static_cast<double>(ba.numPts()) - static_cast<double>(census_covered);
+      char cb[256];
+      std::snprintf(cb, sizeof cb,
+                    "; rays %lld at the last post (%.2f per cell of %.0f; mean over the posts %.2f per cell), "
+                    "nside up to %lld, %lld rays above nside 8192",
+                    static_cast<long long>(census_rays), static_cast<double>(census_rays) / ncell, ncell,
+                    static_cast<double>(census_sum) / static_cast<double>(census_posts) / ncell,
+                    static_cast<long long>(census_nside), static_cast<long long>(census_deep));
+      out += cb;
+    }
+    return out;
   }
 };
 
@@ -2358,7 +2399,7 @@ struct Hierarchy : LevelBase {
     while (!work.empty()) {
       RayP r = work.back();
       work.pop_back();
-      if (r.dr < 0 && r.nside < rayp::nside_max && rrk::sum_ngam(r) > P.ngam_ray32) {
+      if (r.dr < 0 && r.nside() < (1 << P.lside_max) && rrk::sum_ngam(r) > P.ngam_ray32) {
         RayP child[4];
         rrk::split(r, P, child);
         for (const RayP& c : child) work.push_back(c);
@@ -2759,7 +2800,7 @@ struct Hierarchy : LevelBase {
           for (int n = 0; n < static_cast<int>(pt.numParticles()); ++n) {
             if (!ax::ParticleIDWrapper(p.m_idcpu[n]).is_valid()) continue;
             const RayP r = Enc::load(p, n, ectx);
-            std::fprintf(f, "RAY %d %d %a %a %a %a %a %a %a %a", r.nside, r.ipix, r.r, r.dr, r.x[0], r.x[1], r.x[2],
+            std::fprintf(f, "RAY %d %lld %a %a %a %a %a %a %a %a", r.nside(), static_cast<long long>(r.ipix()), r.r, r.dr, r.x[0], r.x[1], r.x[2],
                          r.dx[0], r.dx[1], r.dx[2]);
             for (int m = 0; m < 5; ++m) std::fprintf(f, " %a %a", r.nu[m], r.ngam[m]);
             std::fprintf(f, "\n");

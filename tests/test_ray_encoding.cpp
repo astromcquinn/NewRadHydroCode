@@ -40,25 +40,25 @@ static RayP random_ray(std::mt19937_64& rng, int N, bool merged) {
   std::normal_distribution<double> G;
   RayP r;
   const int lside = 2 + static_cast<int>(U(rng) * 8);  // nside 4..512
-  r.nside = 1 << lside;
+  const int ns0 = 1 << lside;
   double v[3] = {G(rng), G(rng), G(rng)};
-  r.ipix = rrhp::vec2pix_nest(r.nside, v);
+  r.set_pix(ns0, rrhp::vec2pix_nest(ns0, v));
   double c[3];
-  rrhp::pix2vec_nest(r.nside, r.ipix, c);
+  rrhp::pix2vec_nest(r.nside(), static_cast<std::int32_t>(r.ipix()), c);
   if (merged) {
     // a deviation inside the pixel: up to ~0.6 pixel radius
-    const double ps = std::sqrt(4 * pc::pi / (12.0 * r.nside * r.nside));
+    const double ps = std::sqrt(4 * pc::pi / (12.0 * r.nside() * r.nside()));
     double w[3] = {c[0] + 0.6 * ps * G(rng) / 2, c[1] + 0.6 * ps * G(rng) / 2, c[2] + 0.6 * ps * G(rng) / 2};
     const double n = std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
     for (int d = 0; d < 3; ++d) r.dx[d] = static_cast<float>(w[d] / n);
-    r.ipix = rrhp::vec2pix_nest(r.nside, w);
-    rrhp::pix2vec_nest(r.nside, r.ipix, c);
+    r.set_pix(ns0, rrhp::vec2pix_nest(ns0, w));
+    rrhp::pix2vec_nest(r.nside(), static_cast<std::int32_t>(r.ipix()), c);
   } else {
     for (int d = 0; d < 3; ++d) r.dx[d] = static_cast<float>(c[d]);
   }
   for (int d = 0; d < 3; ++d) r.x[d] = static_cast<float>(U(rng) * N);
   r.r = static_cast<float>(U(rng) * 100);
-  r.dr = static_cast<float>(rrk::rmax_from_nside(r.nside) - r.r);
+  r.dr = static_cast<float>(rrk::rmax_from_nside(r.nside()) - r.r);
   const double edge[6] = {pc::HI_eV, std::sqrt(pc::HI_eV * pc::HeI_eV), pc::HeI_eV,
                           std::sqrt(pc::HeI_eV * pc::HeII_eV), pc::HeII_eV, 100.0};
   for (int g = 0; g < 5; ++g) {
@@ -105,24 +105,24 @@ int main() {
     }
     for (int k = 0; k < n; ++k) {
       const RayP a = in[k], o = E::load(p, k, ctx);
-      CHECK(o.nside == a.nside);
-      CHECK(o.ipix == a.ipix);
+      CHECK(o.nside() == a.nside());
+      CHECK(static_cast<std::int32_t>(o.ipix()) == static_cast<std::int32_t>(a.ipix()));
       for (int d = 0; d < 3; ++d) {
         CHECK(rrk::cell_of(o.x[d], N) == rrk::cell_of(a.x[d], N));
         worst_pos = std::max(worst_pos, std::fabs(static_cast<double>(o.x[d]) - a.x[d]));
       }
       worst_r = std::max(worst_r, std::fabs(static_cast<double>(o.r) - a.r));
-      CHECK(std::fabs(static_cast<double>(o.dr) - (rrk::rmax_from_nside(o.nside) - o.r)) < 1e-4);
+      CHECK(std::fabs(static_cast<double>(o.dr) - (rrk::rmax_from_nside(o.nside()) - o.r)) < 1e-4);
       double dd = 0;
       for (int d = 0; d < 3; ++d) dd += (static_cast<double>(o.dx[d]) - a.dx[d]) * (static_cast<double>(o.dx[d]) - a.dx[d]);
       dd = std::sqrt(dd);
-      const double ps = E::pixel_radius(a.nside);
+      const double ps = E::pixel_radius(a.nside());
       if (k % 2) {
         merged += 1;
         worst_dir = std::max(worst_dir, dd / ps);
       } else {
         double c[3];
-        rrhp::pix2vec_nest(a.nside, a.ipix, c);
+        rrhp::pix2vec_nest(a.nside(), static_cast<std::int32_t>(a.ipix()), c);
         bool exact = true;
         for (int d = 0; d < 3; ++d) exact = exact && o.dx[d] == static_cast<float>(c[d]);
         on_centre_exact += exact;

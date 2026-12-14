@@ -169,6 +169,29 @@ struct Config {
   // the pool is crowded. params.txt key nside_merge (docs/rt_moments.md 8.6).
   int nside_merge = 2;
 
+  // The deepest HEALPix level of a ray: nside <= 2^ray_lside_max. 13
+  // (default; nside 8192, rayp::lside_max) is the original, whose int32
+  // pixel index holds 12 nside^2 up to there; a ray that reaches the cap is
+  // deleted (rrk::classify), so rays end r_max(4096) ~ 4000 RT cells from
+  // their source, and on a refined level (whose rays count the distance in
+  // that level's cells) 4000 / 2^l base cells from it. 14..17: the pixel
+  // index is 64-bit (rrk::RayP packs it into the original's 8 bytes, so the
+  // ray layout and size do not change), for the deep levels of a zoom
+  // (docs/zoom_turbulence.md section 4.4). Rays, both backends;
+  // ray_encoding = rstruct (30-bit pixel id, 16-bit radius) and the
+  // ray_quant_* experiment are refused above 13. Checkpoints written above
+  // 13 are version 12 and carry the value (a restart must not lower it
+  // below the checkpoint's). params.txt key ray_lside_max.
+  int ray_lside_max = 13;
+  // What happens to a ray that reaches the cap (nside = 2^ray_lside_max). 0
+  // (default, the original): it is deleted, and its photons with it. 1: it is
+  // kept and never split again, so its photons stay in flight and it is cast
+  // and merged as any other ray; beyond the cap's radius the rays then thin
+  // out below ray_per_cell per cell instead of disappearing (user decision,
+  // 2026-12-11: no photons deleted in the zoom runs). Rays, both backends.
+  // params.txt key ray_cap_keep.
+  int ray_cap_keep = 0;
+
   // Cosmological redshift of the radiation per distance travelled instead of
   // per time (docs/production_run.md, reduced speed of light). The rays
   // (ray_redshifting) and the moment RT (moment_redshift) are redshifted once
