@@ -168,6 +168,11 @@ std::string hydro_backend_summary(const Config& c) {
 void check_hydro_backend_param(const Config& c) {
   if (c.sf_overdensity > 0 && !use_amrex_hydro(c) && c.hydro_scheme != HydroScheme::Unsplit)
     throw std::runtime_error("sf_overdensity > 0 (the star-formation sink) needs hydro_scheme = unsplit or hydro_backend = amrex");
+  if (c.hydro_ppm && c.hydro_scheme != HydroScheme::Unsplit)
+    throw std::runtime_error("hydro_recon = ppm needs hydro_scheme = unsplit");
+  if (c.hydro_ppm && (use_amrex_hydro(c) || c.amrex_state))
+    throw std::runtime_error("hydro_recon = ppm is implemented on the serial unsplit step only (the AMReX levels "
+                             "carry 2 ghost cells, the parabolae need 3; docs/hydro_unsplit.md section 11)");
   if (!use_amrex_hydro(c)) return;
   if (!amrex_available())
     throw std::runtime_error("hydro_backend = amrex: this build has no AMReX (cmake -DRADRAY_AMREX=ON)");

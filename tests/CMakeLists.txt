@@ -940,6 +940,14 @@ if(Python3_Interpreter_FOUND)
                      --set zdata1=12 --set fields_every=1 --set hydro_scheme=unsplit)
     set_tests_properties(thread_full_unsplit_hydro_pm PROPERTIES TIMEOUT 1800 LABELS threads
                          ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
+    # the same with hydro_recon = ppm (docs/hydro_unsplit.md section 11)
+    add_test(NAME thread_full_unsplit_ppm_hydro_pm
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/thread_check.py
+                     ${CMAKE_CURRENT_BINARY_DIR}/thread_runs/full_unsplit_ppm $<TARGET_FILE:radhydro>
+                     ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/onthefly --quiet
+                     --set zdata1=12 --set fields_every=1 --set hydro_scheme=unsplit --set hydro_recon=ppm)
+    set_tests_properties(thread_full_unsplit_ppm_hydro_pm PROPERTIES TIMEOUT 1800 LABELS threads
+                         ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
     # pm_refine = 2 with Ndm = 2 N (docs/pm_refine.md): the threaded FFTW,
     # the refined mesh, FoF on the finer particles
     add_test(NAME thread_full_pm_refine
