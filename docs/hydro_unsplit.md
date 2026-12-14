@@ -10,7 +10,8 @@ Contents: 1. the scheme; 2. the dual-energy formulation (every constant and
 its provenance); 3. how the step sits in the loop; 4. the RT coupling and
 the state; 5. parameters; 6. results of the hydro suite, both schemes side
 by side; 7. quirks of the new scheme (U1–U7); 8. the coupled run; 9. cost;
-10. what the new scheme does worse, and when to use which.
+10. what the new scheme does worse, and when to use which; 11. the PPM
+reconstruction (`hydro_recon = ppm`) and the dissipation scale.
 
 ## 1. The scheme
 
@@ -276,6 +277,7 @@ stats, the RT, the data files) reads lab-frame values without change.
 |---|---|---|
 | `hydro_scheme` | `legacy` | `legacy` (the original, bit-identical) or `unsplit` |
 | `unsplit_cfl` | 0.8 | Courant number of the substeps against Σ_d(\|v_d\| + c) |
+| `hydro_recon` | `plm` | `plm`: the MC-limited linear reconstruction of §1 (bit-identical to the scheme before the key); `ppm`: parabolae with characteristic tracing (§11; serial step only) |
 | `dual_energy` | 1 | 0: total energy only (the kernel without the formulation; for comparison) |
 | `dual_eta1` | 10⁻³ | pressure from E − KE when (E − KE)/max_nb E > η₁ (Bryan et al. 2014 eq. 44, cell-local there; §2) |
 | `dual_eta2` | 0.1 | ρe := E − KE when (E − KE)/max_nb E > η₂ (Bryan et al. 2014 eq. 45; §2) |
@@ -1099,3 +1101,273 @@ at 1–2 cells per layer, small-scale gas power, and speed per step.
   fit for 256³ production). The thresholds η₁, η₂ should still be checked
   against Bryan et al. 1995 once the paper is available (§2). The AMReX
   thread takes `kernels/hydro_mh.hpp` from this branch.
+
+## 11. The PPM reconstruction (`hydro_recon = ppm`) and the dissipation scale
+
+*2026-12-12, branch `hydro-ppm`. User decision of 2026-12-12
+(`docs/PLAN.md`): measure the dissipation scale of the unsplit scheme on
+turbulence, add PPM behind a flag, judge it by the same measurement; the
+aim is to replace one or two refinement levels in the zoom regions. The
+baseline of §13 of `docs/hydro_tests.md` was measured and committed first.*
+
+**Verdict.** The agreed criterion (dissipation scale at least 1.5× shorter
+than plm, no regression on the shock and pancake tests) is **not met as
+stated**: the effective Kolmogorov scale is 1.40× shorter (the effective
+viscosity 1.5–1.6× lower), and there are small regressions (the 123
+problem at N = 64, the pancake's infall entropy and late shock position,
+below). PPM costs 2.0–2.1× per cell-substep. In resolution terms it is
+worth a factor 1.4 in cell size, i.e. about half a refinement level, not
+one or two.
+
+### The scheme
+
+`hydro_recon = ppm` replaces steps 1–3 of §1 (slopes, Hancock predictor,
+face states); the HLLC flux, the update, the scalars, the dual-energy
+rules and the floors are unchanged. Code: `ppm_edge`, `ppm_limit`,
+`ppm_ip/im`, `ppm_trace`, `ppm_predict_cell`, `face_flux_ppm` in
+`kernels/hydro_mh.hpp`; the serial driver picks them by the flag.
+
+Per cell and direction, on the primitives (ρ, v, p):
+
+1. interface values a_{j+½} = a_j + ½(a_{j+1} − a_j) − ⅙(δa_{j+1} − δa_j)
+   with the monotonised-central slopes δa (Colella & Woodward 1984,
+   CW84, eq. 1.6–1.8 on a uniform grid; with unlimited slopes this is
+   7/12 (a_j + a_{j+1}) − 1/12 (a_{j−1} + a_{j+2}));
+2. the monotonicity limiter of CW84 eq. 1.10: a local extremum makes the
+   cell flat; a parabola that overshoots has the far edge value reset
+   (a_L = 3a − 2a_R or a_R = 3a − 2a_L);
+3. for each characteristic speed λ ∈ {u − c, u, u + c} the average of the
+   parabola over the part of the cell the wave carries through the face in
+   dt (CW84 eq. 1.12: a_R − (x/2)(Δa − (1 − 2x/3)a₆), x = λdt/Δx, a₆ =
+   6(a − ½(a_L + a_R)); mirrored on the lower face);
+4. the face state is Σ_waves (l·I) r with the eigenvectors of the primitive
+   system at the cell centre, **over all three waves**; a wave that moves
+   away from the face uses the same polynomial with x < 0;
+5. the transverse terms −(dt/2) A_{d′}(W) ΔW_{d′} of the other two
+   directions, as in the Hancock predictor (no transverse flux
+   corrections), with ΔW the difference of the parabola across the cell.
+
+Stencil ±2 cells for the parabola, so the predictor on one ghost layer
+needs **3 ghost cells** (plm: 2). The species (and the internal energy
+under `dual_e_self`) keep their MC reconstruction.
+
+**Why this form (design choices of the implementing agent, not confirmed
+by the user).**
+
+* *Characteristic tracing, not a method of lines:* it keeps the
+  one-predictor, one-Riemann-solve structure and the sub-cycling of §1,
+  and needs no new time integrator.
+* *All waves, not CW84's reference state:* CW84 (eq. 3.6/3.7) corrects a
+  reference state only by the waves that move towards the face and leaves
+  the rest to a Riemann solver that ignores them. HLLC uses every
+  component of both states, so every wave is traced (the choice Athena
+  makes for its HLL-type solvers). With a linear profile the result is
+  exactly the Hancock predictor of §1: the scheme is MUSCL-Hancock with
+  the line replaced by the parabola. CW84's upwind-only form was not run
+  with the final code.
+* *No contact steepening, no artificial viscosity, no flattening.* A
+  flattening (CW84 appendix, written from memory) was tried and removed:
+  it made every tube of the quick tier worse (Sod N = 64 L1 ρ 0.0117
+  against 0.0092, 123 N = 32 0.12 against 0.028), which may have been its
+  implementation; it is not in the code.
+* *CW84's original limiter*, which clips smooth extrema. The
+  extremum-preserving limiters (Colella & Sekora 2008) are the obvious
+  next step for turbulence and were out of scope.
+
+**Written from memory** (no journal access on klone), to be checked
+against the papers: CW84 eq. 1.6–1.8, 1.10, 1.12 as given above; the
+eigenvectors l, r of the primitive Euler system (in the code comment); the
+all-wave tracing attributed to Athena (Stone et al. 2008). They are
+validated numerically only (below).
+
+**Refused:** with `hydro_scheme = legacy`, and with `hydro_backend = amrex`
+or `amrex_state = 1` (`check_hydro_backend_param`). The AMReX level
+(`src/amrex/hydro_level.cpp`) shares the kernel but carries `NG = 2` ghost
+layers in U, Es, En and its fill-patch calls and an `NQ`-component
+predictor; ppm there needs 3 ghost layers (also across coarse–fine
+boundaries), an `NQP`-component predictor and the `ppm` argument of
+`face_all`. Not done.
+
+### Dissipation: turbulence and shear waves
+
+Problems and definitions: `docs/hydro_tests.md` §13. klone, 2026-12-12;
+plm with the pre-branch binary. η_eff is the effective Kolmogorov scale in
+cells, ν_eff the effective viscosity, Re_eff = v_rms N/ν_eff.
+
+| N | t/T | Re_eff plm / ppm | ν_eff/(v_rms Δx) plm / ppm | η_eff [cells] plm / ppm | ratio of η_eff | λ_Ω plm / ppm | λ_½ plm / ppm |
+|---|---|---|---|---|---|---|---|
+| 64 | 1.0 | 1125 / 1824 | 0.057 / 0.035 | 0.339 / 0.243 | 1.40 | 12.9 / 7.2 | 6.5 / 5.2 |
+| 64 | 1.5 | 986 / 1483 | 0.065 / 0.043 | 0.350 / 0.253 | 1.38 | 12.0 / 7.3 | 6.2 / 4.4 |
+| 64 | 2.0 | 867 / 1311 | 0.074 / 0.049 | 0.370 / 0.265 | 1.40 | 9.6 / 7.3 | 5.9 / 4.1 |
+| 128 | 1.0 | 3177 / 5190 | 0.040 / 0.025 | 0.339 / 0.241 | 1.41 | 14.3 / 14.1 | 8.6 / 6.0 |
+| 128 | 1.5 | 2395 / 3540 | 0.054 / 0.036 | 0.351 / 0.255 | 1.38 | 14.0 / 7.9 | 5.8 / 4.0 |
+| 128 | 2.0 | 2008 / 2991 | 0.064 / 0.043 | 0.372 / 0.269 | 1.38 | 10.6 / 7.9 | 5.1 / 3.5 |
+| 256 | 1.0 | 8383 / 13637 | 0.031 / 0.019 | 0.353 / 0.252 | 1.40 | 28.2 / 15.5 | 9.7 / 7.3 |
+| 256 | 1.5 | 5473 / 8030 | 0.047 / 0.032 | 0.362 / 0.263 | 1.38 | 12.4 / 10.1 | 5.5 / 3.7 |
+| 256 | 2.0 | 4431 / 6726 | 0.058 / 0.038 | 0.389 / 0.282 | 1.38 | 12.2 / 9.1 | 4.8 / 3.4 |
+
+The 256³ runs (jobs 44091920 plm, 44092053 ppm, 44091921 legacy) give the
+same ratio; their η_eff is 4–5 % above the 64³/128³ values for both
+reconstructions. Legacy at 256³: η_eff 0.72, 0.77, 0.86 cells, Re_eff
+2925, 2121, 1692.
+
+λ_ref, the wavelength at which a run's spectrum falls to half that of the
+256³ ppm run at the same time (t = 1, 1.5, 2 T; 64³ and 128³ runs):
+plm 7.5–8.0, 6.4–7.5, 5.4–6.3 cells; ppm 5.5–5.7, 5.0–5.5, 4.3–4.8 cells
+(a ratio of 1.3–1.45); legacy 14–16, 12–14, 11–12 cells.
+
+![turbulence](figures/hydro_turbulence.png)
+
+*Figure (`turbulence.py figures`): compensated spectra at t = 2 T against
+k and against the wavelength in cells (normalised to the "plateau" of
+§13, which these spectra do not really have: they rise to a bump before
+the cut-off), and the shear wave's numerical viscosity.*
+
+* **η_eff is set by the grid for both reconstructions** (64³ and 128³
+  agree to 1–2 %, 256³ within 5 %): 0.34–0.39 cells for plm, 0.24–0.28
+  for ppm, **a ratio of 1.38–1.41** at every time and all three
+  resolutions.
+* ν_eff is 1.5–1.6× lower and Re_eff 1.5–1.6× higher at the same N. Since
+  Re_eff ∝ N^{4/3} at fixed η_eff/Δx, that is the Re_eff of a plm run with
+  1.4× more cells per side.
+* The spectral scales are shorter by 1.25–1.8× (λ_Ω) and 1.25–1.5× (λ_½);
+  they are noisy at these sizes (§13 of the tests doc).
+
+Advected shear wave, ν_num/(uΔx) and the amplitude left per wavelength
+travelled:
+
+| cells per wavelength | plm | ppm | ν ratio |
+|---|---|---|---|
+| 64 | 1.3×10⁻³; 0.999 | 4.4×10⁻⁵; 1.000 | 29 |
+| 32 | 5.6×10⁻³; 0.992 | 3.8×10⁻⁴; 0.9995 | 14 |
+| 21.3 | 1.5×10⁻²; 0.970 | 1.4×10⁻³; 0.997 | 11 |
+| 16 | 2.5×10⁻²; 0.933 | 1.9×10⁻³; 0.995 | 13 |
+| 10.7 | 5.4×10⁻²; 0.80 | 2.0×10⁻²; 0.92 | 2.8 |
+| 8 | 9.0×10⁻²; 0.60 | 4.5×10⁻²; 0.77 | 2.0 |
+| 5.3 | 0.155; 0.27 | 0.112; 0.39 | 1.4 |
+| 4 | 0.225; 0.08 | 0.183; 0.13 | 1.2 |
+
+PPM is an order of magnitude less viscous for waves resolved by 16 cells
+or more (ν_num ∝ λ^{−3.1} between 64 and 32 cells, plm λ^{−2.1}), but only
+1.2–2× below 8 cells, where the limiter clips the extrema of every wave.
+The wave is halved per wavelength travelled at about 5.7 cells (plm 7).
+That is why the turbulence gain is 1.4 and not the order of magnitude of
+the well-resolved waves: the dissipation scale sits where the limiter
+acts.
+
+### Order of accuracy
+
+Sound waves (suite §5, A = 10⁻³, fixed CFL), plm / ppm:
+
+| N | damping per period | k = 1 error / A | phase speed error |
+|---|---|---|---|
+| 16 | 0.060 / 0.0104 | 0.061 / 0.0113 | 2.3×10⁻³ / 6.9×10⁻⁴ |
+| 32 | 6.4×10⁻³ / 1.6×10⁻³ | 8.4×10⁻³ / 3.7×10⁻³ | 8.6×10⁻⁴ / 5.6×10⁻⁴ |
+| 64 | 6.7×10⁻⁴ / 2.0×10⁻⁴ | 2.0×10⁻³ / 5.7×10⁻⁴ | 2.9×10⁻⁴ / 9.0×10⁻⁵ |
+| 128 | −7.7×10⁻⁵ / 6.5×10⁻⁵ | 5.2×10⁻⁴ / 1.1×10⁻⁴ | 9.9×10⁻⁵ / 8.0×10⁻⁶ |
+
+Orders 16–128: k = 1 error 2.3 / 2.3, damping 3.2 / 2.5 (2.9 over 16–64),
+phase speed 1.5 / 2.2. The scheme is **second order at fixed CFL**, as the
+method predicts (second-order time integration, no transverse flux
+corrections, extrema clipped), with errors 2–6× below plm; the N = 128 row
+sits on the float storage floor (§6). The third-order spatial behaviour
+shows in the shear wave's ν_num ∝ λ^{−3.1}. A run with dt ∝ Δx² to isolate
+the spatial order was not made.
+
+### The hydro suite, plm / ppm (full tier, job 44092052)
+
+plm: the stored `results/*_full_unsplit.json`; ppm:
+`results/*_full_unsplit_ppm.json`; table by
+`tests/hydro_suite/compare_results.py`. With the plm tolerances ppm passes
+tubes (one limit widened, below), Galilean, sound, Sedov, the box and KH,
+and fails six pancake limits.
+
+| test | plm | ppm | |
+|---|---|---|---|
+| Sod x, L1 ρ at N = 32, 64, 128 | 0.0227, 0.0120, 0.0060 | 0.0191, 0.0092, 0.0041 | better; order 0.96 → 1.11 |
+| Sod, contact / shock width at 128 | 3.45 / 2.27 cells | 2.71 / 2.00 | better |
+| Sod (1,1,1), L1 ρ at 128 | 0.0075 | 0.0058 | better |
+| Strong shock, L1 ρ at 32, 64, 128 | 0.159, 0.114, 0.082 | 0.157, 0.091, 0.063 | better; pre-shock p exact, ΔE −1.5×10⁻⁴ (U4) both |
+| 123, L1 ρ / u / p at N = 32 | 0.033 / 0.065 / 0.279 | 0.028 / 0.073 / 0.171 | mixed |
+| 123, at N = 64 | 0.025 / 0.023 / 0.052 | 0.030 / 0.033 / 0.075 | **worse** |
+| 123, at N = 128 | 0.018 / 0.021 / 0.053 | 0.018 / 0.022 / 0.051 | equal; positive everywhere, min ρ 0.019 (plm 0.030, exact 0.0062) |
+| Galilean N = 64, L1 ρ after 1 / 16 / 32 / 64 cells | 0.0114 / 0.0181 / 0.0223 / 0.0283 | 0.0087 / 0.0122 / 0.0143 / 0.0181 | better; transverse-speed effect (U3) 8.0×10⁻³ against 1.4×10⁻³ at 1 cell |
+| Sedov radius error at 32, 64, 128 | +5.9, +3.0, +1.5 % | +4.9, +2.4, +1.2 % | better |
+| Sedov N = 128: L1 ρ, anisotropy, peak, ΔE | 0.026, 0.37 %, 0.75, −0.59 % | 0.021, 0.33 %, 0.77, −0.55 % | better |
+| Pancake N = 64, z = 10: L1 T/T_ad − 1, max | 0.0067, 0.055 | 0.0070, 0.052 | equal; median T/T_ad 1.000 both, every N and z |
+| Pancake N = 64, z = 7 (stagnation cells, U2): mean, max | 4.7, 149 | 3.3, 105 | better |
+| Pancake, infall entropy error (median) at z = 4, 3, 2: N = 64 | 1.1, 1.0, 1.0 ×10⁻⁴ | 5.5, 4.9, 3.5 ×10⁻⁴ | **worse**, 3–5× |
+| the same, N = 128 | 2.5, 2.6, 2.1 ×10⁻⁴ | 3.3, 2.4, 2.7 ×10⁻⁴ | equal |
+| the same, N = 32 at z = 5; N = 64 with T_i = 10⁴ K at z = 4 | within its limits (values not extracted) | 1.0×10⁻³; 3.2×10⁻³ | over the plm limits |
+| Pancake, shock half-width at z = 0 (ref 4.61 / 9.22 cells) | 4.64 / 8.63 | 5.63 / 8.70 | **worse** at N = 64 (1 cell out) |
+| Pancake, plane symmetry at N = 128, z = 2 / 0 | 2.9×10⁻⁴ / 4.0×10⁻³ | 1.3×10⁻³ / 7.2×10⁻³ | worse |
+| Box N = 64: median T at z = 10 / 3 (adiabat 2.2 / 0.29 K) | 8.8 / 331 K | 12.8 / 517 K | slightly worse (the step-size warming of §6) |
+| Box N = 64: T_mw, f(T > 10⁵ K) at z = 3 | 5.4×10⁴ K, 0.084 | 5.1×10⁴ K, 0.081 | equal |
+| KH growth / linear at N = 32, 64, 128 | 0.40, 0.79, 0.91 | 0.60, 0.87, 0.92 | better |
+
+* **123 at N = 64.** The periodic tube has a second interface where the
+  two streams collide. Behind those two slow, strong shocks the ppm
+  profile rings more (pressure within ±5 % of the plateau, plm ±2 %); the
+  rarefaction half is closer to the exact solution than plm. The ppm limit
+  for this case in `tolerances.py` is widened to the measured value plus
+  margin, and says so.
+* **Pancake.** The property the unsplit scheme was built for holds: the
+  cold infall stays on its adiabat in the median at every N and z, and the
+  pre-caustic profile is as good as plm's. The entropy error of the
+  unshocked infall after the caustic is 3–5× larger at N = 64 (5×10⁻⁴
+  against 1×10⁻⁴), and the N = 64 shock at z = 0 sits one cell too far
+  out. The six failures against the plm limits are listed in
+  `runs/hydro_ppm/logs/sfull_ppm-44092052.out`; no pancake limit was
+  changed, and no ppm pancake test is registered.
+
+### Byte identity of the default, determinism, cost
+
+* **Default unchanged.** Pre-branch binary against the final one:
+  118 field files of the quick tubes, Sedov and pancake runs with
+  `hydro_scheme = unsplit`, and every file of the full loop on
+  `problems_full/onthefly` to z = 12 (366 files legacy, 388 unsplit):
+  no difference (`cmp`). The fast suite: 184 of 184 pass.
+* **Thread counts.** `thread_full_unsplit_ppm_hydro_pm`: the full loop
+  with ppm, 1, 2 and 4 threads, byte-identical.
+* **Cost** (128³ turbulence, hydro wall per cell-substep, one AMD Genoa
+  node): 0.51 µs plm, 1.06 µs ppm on one thread (×2.08); 0.92 and 1.80
+  core-µs on 16 threads (×1.96). The substep count is the same. The 256³
+  turbulence runs took 4001 s (plm) and 7132 s (ppm) of hydro wall time on
+  32 threads (×1.78), the legacy scheme 3452 s. Memory:
+  the predictor array holds 35 instead of 20 doubles per cell, and the
+  padding is 3 cells.
+* **In resolution terms:** a factor 1.4 in η_eff costs 2× with ppm and
+  1.4⁴ ≈ 3.8× by refinement in 3-D with the time step, so ppm is the
+  cheaper way to that factor; a full level (2× in cell size, 16×) is not
+  replaced.
+
+### An extremum-preserving limiter: tried, not kept
+
+The Colella & Sekora (2008) extremum-preserving limiter, written from
+memory, was tried as `hydro_recon = ppm_ep` on the serial unsplit driver.
+By the user's decision of 2026-12-13 it is not in this branch. The code is
+kept at the tag `archive/hydro-ppm-ep`.
+
+* **Turbulence:** η_eff 0.23–0.27 cells at 64³, 128³ and 256³, 1.45–1.49×
+  shorter than plm (ppm 1.38–1.41×). At 256³ and t = T, Re_eff is 14952,
+  against 13637 for ppm and 8383 for plm. The 256³ hydro wall time was
+  6831 s (ppm 7132 s, plm 4001 s).
+* **Shear wave:** 4–8× less viscous than ppm at 8–16 cells per
+  wavelength. In turbulence the gain is only ~5 % in η_eff, so the
+  dissipation at the grid scale is mostly not set by the clipping of
+  extrema.
+* **Hydro suite, full tier (job 44097315):** tubes, Galilean, Sedov and KH
+  pass. Failures:
+  * the order of the k = 1 sound-wave error falls to 1.74;
+  * the N = 64 cosmological box stops at `max_steps`, cause not
+    diagnosed;
+  * the N = 64, T = 1000 K pancake fails the plane-symmetry check at
+    z = 7, 5.5 and 5 (3×10⁻³ to 1.9×10⁻²), where plain ppm passes.
+
+### Tests
+
+`hydro_suite_ppm_tubes`, `hydro_suite_ppm_sound` (the damping per period
+and its order), `hydro_suite_ppm_turbulence` (`turbulence.py check`: 64³
+to t = T and two shear waves, plm and ppm inside bands around the measured
+values and their ratios above 1.3 (η_eff) and 1.4 (ν_eff)),
+`thread_full_unsplit_ppm_hydro_pm`.

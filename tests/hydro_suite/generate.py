@@ -2,7 +2,7 @@
 """Problem generators of the hydro accuracy suite (docs/hydro_tests.md).
 
 usage: generate.py <test> <outdir> [key=value ...]
-  tests: tube, sedov, sound, pancake, cosmobox, kh
+  tests: tube, sedov, sound, pancake, cosmobox, kh, turb, shear
 
 Each generator writes a problem directory for tests/hydro_suite/suite_driver
 (params.txt, u_gas.bin, optional v_gas.bin, xv_dm.init) and a meta.json with
@@ -215,6 +215,88 @@ def gen_kh(outdir, N=64, dv=1.0, a_shear=None, A=1e-3, mode=1, bulk=(0.13, 0.07,
     hc.save_json(os.path.join(outdir, "meta.json"), meta)
     return meta
 
+# ------------------------------------------------------------ turbulence
+def turb_velocity(N, kmax=3, seed=1):
+    """Solenoidal Gaussian random velocity field on N^3 with unit 3-D rms:
+    every integer wavevector with 1 <= |k| <= kmax (box modes) gets the same
+    variance, its compressive part is projected out. The modes are drawn in a
+    fixed order from `seed`, so the field is the same function of position
+    at every N (sampled at x = i/N)."""
+    rng = np.random.default_rng(seed)
+    vk = np.zeros((3, N, N, N), dtype=complex)
+    r = range(-kmax, kmax + 1)
+    for kx in r:
+        for ky in r:
+            for kz in r:
+                k = np.array([kx, ky, kz], dtype=float)
+                k2 = float(k @ k)
+                if (kx, ky, kz) <= (0, 0, 0):   # one of each +-k pair, fixed order
+                    continue
+                a = rng.normal(size=3) + 1j * rng.normal(size=3)
+                if k2 < 1 or k2 > kmax * kmax:  # drawn all the same: the order is fixed
+                    continue
+                a = a - k * (k @ a) / k2
+                vk[:, kx % N, ky % N, kz % N] = a
+                vk[:, -kx % N, -ky % N, -kz % N] = np.conj(a)
+    v = np.fft.ifftn(vk, axes=(1, 2, 3)).real
+    return v / math.sqrt((v ** 2).sum(axis=0).mean())
+
+
+def gen_turb(outdir, N=64, mach=0.3, kmax=3, seed=1, c0=2.0, t_turn=2.0, nout=4, z_init=1e6):
+    """Decaying subsonic turbulence: uniform density and pressure (sound
+    speed c0), a solenoidal Gaussian random velocity field with energy at
+    1 <= |k| <= kmax box modes and 3-D rms velocity mach*c0, no mean flow.
+    Times in units of T = N/(2 v_rms) (the crossing time of half the box
+    at the initial rms velocity); outputs at t_turn*T*(q+1)/nout.
+    z_init = 1e6: the driver's clock runs out of code time at about
+    2 sqrt(1 + z_init) (the supercomoving time to a = infinity), and the
+    256^3 run needs 450."""
+    rho0 = hc.DGAS_AVG
+    p0 = rho0 * c0 ** 2 / hc.GAMMA
+    vrms = mach * c0
+    vel = vrms * turb_velocity(N, kmax, seed)
+    rho = np.full((N, N, N), rho0)
+    eth = np.full((N, N, N), p0 / (hc.GAMMA - 1))
+    T = N / (2 * vrms)
+    t_out = [t_turn * T * (q + 1) / nout for q in range(nout)]
+    params = {"N": N, "mode": "hydro", "z_init": z_init, "t_out": t_out}
+    hc.write_problem(outdir, params, rho, vel, eth)
+    meta = dict(test="turb", N=N, mach=mach, kmax=kmax, seed=seed, c0=c0, vrms=vrms, T=T,
+                t_out=t_out, z_init=z_init)
+    hc.save_json(os.path.join(outdir, "meta.json"), meta)
+    return meta
+
+
+def gen_shear(outdir, N=64, mode=4, mach=0.3, A=0.01, c0=2.0, crossings=1.0, nout=4,
+              oblique=False, z_init=1e6):
+    """Advected shear wave: uniform density and pressure, a uniform bulk
+    velocity u = mach*c0 along x (oblique: u (1, 1/2, 1/4)/|(1, 1/2, 1/4)|,
+    so the wave is also carried across y and z, along which it is uniform)
+    and the transverse velocity v_y = A c0 sin(2 pi mode x/N). The exact
+    solution is the advected wave: its decay is the numerical viscosity at
+    N/mode cells per wavelength. Runs for `crossings` box lengths N/u_x."""
+    rho0 = hc.DGAS_AVG
+    p0 = rho0 * c0 ** 2 / hc.GAMMA
+    u = mach * c0
+    d = np.array([1.0, 0.5, 0.25]) if oblique else np.array([1.0, 0.0, 0.0])
+    bulk = u * d / np.linalg.norm(d)
+    x = np.arange(N) + 0.5
+    k = 2 * np.pi * mode / N
+    vel = np.zeros((3, N, N, N))
+    for a in range(3):
+        vel[a] = bulk[a]
+    vel[1] += (A * c0 * np.sin(k * x))[:, None, None]
+    rho = np.full((N, N, N), rho0)
+    eth = np.full((N, N, N), p0 / (hc.GAMMA - 1))
+    t_end = crossings * N / bulk[0]
+    t_out = [t_end * (q + 1) / nout for q in range(nout)]
+    params = {"N": N, "mode": "hydro", "z_init": z_init, "t_out": t_out}
+    hc.write_problem(outdir, params, rho, vel, eth)
+    meta = dict(test="shear", N=N, mode=mode, k=k, mach=mach, A=A, c0=c0, bulk=list(bulk),
+                t_out=t_out, z_init=z_init)
+    hc.save_json(os.path.join(outdir, "meta.json"), meta)
+    return meta
+
 
 def main():
     if len(sys.argv) < 3:
@@ -228,7 +310,8 @@ def main():
             kw[k] = eval(v, {})  # numbers, tuples
         except Exception:
             kw[k] = v
-    fn = {"tube": gen_tube, "sedov": gen_sedov, "sound": gen_sound, "kh": gen_kh}
+    fn = {"tube": gen_tube, "sedov": gen_sedov, "sound": gen_sound, "kh": gen_kh,
+          "turb": gen_turb, "shear": gen_shear}
     if test in ("pancake", "cosmobox"):
         import cosmo_gen
         fn = {"pancake": cosmo_gen.gen_pancake, "cosmobox": cosmo_gen.gen_cosmobox}
