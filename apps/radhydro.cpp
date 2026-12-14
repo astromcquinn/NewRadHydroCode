@@ -31,6 +31,7 @@
 // Gas/{u,v,w}_gas, RT/rt_grid, Ray/{ray,ray_index,htoc_ray} .<ztag>, see
 // write_data_files and docs/full_run.md F1); timing.txt.
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -40,6 +41,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -1035,12 +1037,25 @@ int main(int argc, char** argv) {
     // per region, merged by the rule of zoom::merge_region_boxes; the boxes
     // of all classes above l (zoom_tag_boxes) stay for the diagnostics only
     std::vector<zoom::RegionBox> zoom_region_boxes, zoom_patch_boxes;
+    std::set<std::array<int, 3>> zoom_touch_said;  // (level, patch, patch) pairs reported as touching
     // (AMReX coarsens the tags of level l by blocking_factor / ref_ratio
     // before clustering them)
     const int zoom_bf = std::max(1, cfg.amrex_blocking_factor / 2);
     auto zoom_region_tags = [&]() {
       amrex_pm_zoom_regions(pm, cfg.amrex_max_level, cfg.zoom_tag_trim, cfg.amrex_n_error_buf, zoom_bf,
                             cfg.amrex_grid_eff, zoom_region_boxes, &zoom_patch_boxes);
+      // regions that touch without being merged (merge_region_boxes): said
+      // once per pair (the boxes are the same on every rank)
+      for (std::size_t i = 0; i < zoom_region_boxes.size(); ++i)
+        for (std::size_t j = i + 1; j < zoom_region_boxes.size(); ++j) {
+          const zoom::RegionBox &a = zoom_region_boxes[i], &b = zoom_region_boxes[j];
+          if (a.level != b.level || !zoom::region_boxes_touch(a, b, cfg.amrex_n_error_buf, zoom_bf)) continue;
+          const std::array<int, 3> key{a.level, a.patches.front(), b.patches.front()};
+          if (!zoom_touch_said.insert(key).second) continue;
+          if (out)
+            *out << " zoom: the regions of patches " << a.patches.front() << " and " << b.patches.front()
+                 << " touch on level " << a.level << " (kept as two boxes)\n";
+        }
       std::vector<std::int64_t> flat;
       for (const zoom::RegionBox& b : zoom_region_boxes) {
         const std::int64_t NL = static_cast<std::int64_t>(cfg.Ngas) << b.level;

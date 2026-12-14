@@ -2,8 +2,9 @@
 // disjoint regions per level"), the AMReX-free parts:
 //  * zoom::periodic_arc: the shortest arc and the trim (the arithmetic of
 //    the single-region zoom_boxes);
-//  * zoom::merge_region_boxes: the merging rule (touching after the error
-//    buffer and the blocking factor, the efficiency criterion, transitivity,
+//  * zoom::merge_region_boxes: the merging rule (overlap after the error
+//    buffer and the blocking factor, the efficiency criterion, corner contact
+//    kept separate, transitivity,
 //    the order);
 //  * zoom::region_tag_boxes: two separate regions under one shared level 1
 //    (one box on level 0, two on level 1), and the cut to the parent region;
@@ -93,6 +94,21 @@ void test_merge() {
                                       n, 1, 8, 0.7);
     CHECK(m.size() == 1);
     CHECK((m[0].patches == std::vector<int>{1, 2, 3}));
+  }
+  // meeting at a corner only (blocks [0, 3)^3 and [3, 6)^3): union 54 of a
+  // 216-block bounding box, kept as two boxes (user decision 2026-12-13), but
+  // reported as touching
+  {
+    auto a = box(1, 8, 8, 8, 8, 8, 8, 1), b = box(1, 32, 32, 32, 8, 8, 8, 2);
+    CHECK(zoom::merge_region_boxes({a, b}, n, 1, 8, 0.7).size() == 2);
+    CHECK(zoom::region_boxes_touch(a, b, 1, 8));
+    CHECK(!zoom::region_boxes_touch(a, box(1, 80, 80, 80, 8, 8, 8, 3), 1, 8));
+  }
+  // overlapping (blocks [0, 3)^3 and [1, 4)^3): merged even below the
+  // efficiency (46 of 64 = 0.72 < 0.9)
+  {
+    auto a = box(1, 8, 8, 8, 8, 8, 8, 1), b = box(1, 16, 16, 16, 8, 8, 8, 2);
+    CHECK(zoom::merge_region_boxes({a, b}, n, 1, 8, 0.9).size() == 1);
   }
   // a box across the boundary is never merged
   {

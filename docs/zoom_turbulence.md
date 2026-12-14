@@ -441,10 +441,17 @@ regions") as unconfirmed.
   replaced by their bounding box when, after growing each by
   `amrex_n_error_buf` and rounding out to `amrex_blocking_factor / 2` cells
   of the tagged level (what AmrMesh does to the tags before clustering them),
-  they overlap or touch, or the bounding box is at least
-  `amrex_grid_eff` covered (AMReX's own clustering criterion: so the
-  code's regions and AMReX's grids agree); repeated to a fixed point. Every
-  region is then a rectangle at every level, which the gravity needs.
+  they overlap, or the bounding box is at least `amrex_grid_eff` covered
+  (AMReX's own clustering criterion: so the code's regions and AMReX's
+  grids agree); repeated to a fixed point. Boxes that only touch (a face,
+  an edge or a corner) without passing the efficiency test stay two boxes
+  (user decision 2026-12-13: two regions drifting into contact at a corner
+  would otherwise become one bounding box several times their volume on the
+  finest level); radhydro says so once per pair (`zoom: the regions of
+  patches p and q touch on level l`). Such a pair is one connected,
+  non-rectangular component for the level solve, which then coarsens less
+  but stays correct. The regions are meant to be placed far enough apart
+  that this does not happen (user, 2026-12-13).
   Contamination is reported per finest region (leaf patch).
 * **Gravity: one level solve per connected region.** The level solve has
   Dirichlet data from the parent on the level's boundary, so the connected

@@ -166,13 +166,22 @@ bool periodic_arc(const std::int64_t* occ, std::int64_t n, double trim, std::int
 // width): two boxes are replaced by their bounding box when, each grown by
 // `grow` cells and rounded out to multiples of `bf` (what AMReX does to the
 // tags of level l before clustering them: amrex_n_error_buf, then the
-// coarsening by blocking_factor / ref_ratio), they overlap or touch
-// (faces, edges or corners), or their union covers at least `eff` of its
-// bounding box (AMReX's clustering criterion, amrex_grid_eff, on the grown,
-// rounded boxes). Repeated until no pair merges; a merged box's patches are
-// the union, and the boxes stay in the order of their smallest patch. Boxes
-// across the periodic boundary are not merged.
+// coarsening by blocking_factor / ref_ratio), they overlap, or their union
+// covers at least `eff` of its bounding box (AMReX's clustering criterion,
+// amrex_grid_eff, on the grown, rounded boxes). Boxes that only touch (a
+// face, an edge or a corner) stay separate unless the efficiency criterion
+// holds (user decision 2026-12-13): two regions meeting at a corner would
+// otherwise become a bounding box many times their volume; the level is
+// then one connected, non-rectangular region for the level solve. Repeated
+// until no pair merges; a merged box's patches are the union, and the boxes
+// stay in the order of their smallest patch. Boxes across the periodic
+// boundary are not merged.
 std::vector<RegionBox> merge_region_boxes(std::vector<RegionBox> boxes, std::int64_t n, int grow, int bf, double eff);
+
+// Whether two boxes of a level touch or overlap after growing by `grow` and
+// rounding out to `bf` (the test merge_region_boxes no longer merges on;
+// radhydro reports such pairs once).
+bool region_boxes_touch(const RegionBox& x, const RegionBox& y, int grow, int bf);
 
 // The tag boxes of levels 0 .. nlev - 1 from the per-patch occupancy lines:
 // occ[q] (q = 1 .. npatch - 1; occ[0] unused) holds 3 lines of

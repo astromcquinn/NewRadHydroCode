@@ -397,19 +397,27 @@ Coarse coarse_of(const RegionBox& r, int grow, int bf) {
   return c;
 }
 
+// (user decision 2026-12-13: boxes that only touch, at a face, an edge or a
+// corner, are not merged unless the efficiency criterion holds, so that two
+// regions meeting at a corner do not become one large bounding box)
 bool should_merge(const RegionBox& x, const RegionBox& y, int grow, int bf, double eff) {
   const Coarse p = coarse_of(x, grow, bf), q = coarse_of(y, grow, bf);
-  bool touch = true;
   double over = 1, bbox = 1;
   for (int d = 0; d < 3; ++d) {
-    touch = touch && p.a[d] <= q.b[d] && q.a[d] <= p.b[d];
     over *= static_cast<double>(std::max<i64>(0, std::min(p.b[d], q.b[d]) - std::max(p.a[d], q.a[d])));
     bbox *= static_cast<double>(std::max(p.b[d], q.b[d]) - std::min(p.a[d], q.a[d]));
   }
-  return touch || p.vol() + q.vol() - over >= eff * bbox;
+  return over > 0 || p.vol() + q.vol() - over >= eff * bbox;
 }
 
 }  // namespace
+
+bool region_boxes_touch(const RegionBox& x, const RegionBox& y, int grow, int bf) {
+  const Coarse p = coarse_of(x, grow, bf), q = coarse_of(y, grow, bf);
+  bool touch = true;
+  for (int d = 0; d < 3; ++d) touch = touch && p.a[d] <= q.b[d] && q.a[d] <= p.b[d];
+  return touch;
+}
 
 std::vector<RegionBox> merge_region_boxes(std::vector<RegionBox> boxes, i64 n, int grow, int bf, double eff) {
   for (;;) {
