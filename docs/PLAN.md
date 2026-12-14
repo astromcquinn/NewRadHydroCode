@@ -2408,3 +2408,44 @@ time sub-cycling reverses the Stage F decision (no RT sub-cycling,
   so `--gtol 0.05` there. `RADRAY_RT_BUDGET` is kept as a diagnostic (an
   environment variable, like `RADRAY_RT_DEBUG`, not a parameter), and
   `amrex_rt_budget` as a fast test.
+
+## PPM reconstruction in the unsplit hydro (2026-12-12, branch `hydro-ppm`)
+
+* **Decision (user, 2026-12-12):** the science goal is turbulence driven
+  by ionization fronts in refined zoom regions; a refinement level costs
+  about 16× per unit volume. Plan: (1) measure the dissipation scale of
+  `hydro_scheme = unsplit` on turbulence; (2) add a PPM reconstruction to
+  the unsplit solver behind a flag, default unchanged; (3) judge it by the
+  same measurement. Aim: replace one or two refinement levels.
+  Acceptance: dissipation scale at least 1.5× shorter than plm, no
+  regression on the shock and pancake tests.
+* **Outcome:** not met as stated (η_eff 1.40× shorter, ν_eff 1.5–1.6×
+  lower; small regressions on the 123 problem at N = 64 and the pancake;
+  cost 2×). `docs/hydro_unsplit.md` §11.
+* **Decision (user, 2026-12-13):**
+  * Try an extremum-preserving limiter; it was tried, with the results in
+    §11.
+  * Leave the limiter out of the merge. The code is kept at the tag
+    `archive/hydro-ppm-ep`.
+  * Merge `ppm` as a documented, flag-only option.
+  * Following the recommendation, do not port it to the refined levels,
+    and plan on level 7 for the C26-class turbulence.
+* **Design choices made by the implementing agent, not confirmed by the
+  user:**
+  1. The key is `hydro_recon = plm | ppm`.
+  2. Characteristic tracing in the face-normal direction with the Hancock
+     transverse terms, not a method of lines.
+  3. All three waves are traced (not CW84's reference state), because the
+     Riemann solver is HLLC.
+  4. CW84's original limiter; no steepening, no flattening (one was tried
+     and removed), no artificial viscosity.
+  5. The species and the `dual_e_self` internal energy keep the MC
+     reconstruction.
+  6. ppm is refused on the AMReX backend (needs 3 ghost layers there).
+  7. The dissipation scale quoted is η_eff = (ν_eff³/ε)^{1/4} with
+     ν_eff = ε/(2Ω), because it is the one measure that came out the same
+     in cells at 64³ and 128³; the spectral scales are reported beside it.
+  8. The turbulence and shear problems use `z_init = 10⁶`
+     (`docs/hydro_tests.md` §13, note).
+  9. One tube limit is widened for ppm (123 at N = 64) in `tolerances.py`;
+     no pancake limit was changed.
