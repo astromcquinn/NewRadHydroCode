@@ -16,8 +16,10 @@ level 2 has two patches.
    sub-cycled level solve (pm_level_regions = -1: one solve per region):
    zoom.txt has two tag boxes on level 1 (one per region, rtags), the
    hierarchy two separate regions on level 2, no base particle inside
-   either finest region, one gas slice per finest region
-   (zoom_gas_slice.r0/r1), and the timers' level solve per region.
+   either finest region, the nested gas slices per finest region
+   (zoom_gas_slice.r0/r1.L0-2: one plane, each level's region at its own
+   resolution, the coarse cells equal to the binned finer plane), and the
+   timers' level solve per region.
 3. The same with pm_level_regions = 0 (one solve over the level): the
    finest regions' gas slices agree with 2. to the solver tolerance (the
    two solve the same problems; reported, with the V-cycles of both).
@@ -85,15 +87,73 @@ def zoom_lines(path, key):
     return [ln.split() for ln in open(path) if ln.startswith(key + " ")]
 
 
-def slice_rho(d, r):
-    kv = {}
+def slice_stack(d, r):
+    """The nested slices of leaf r: {level: (plane, origin a, origin b, array (ncomp, na, nb))}"""
+    kv, lv = {}, {}
     for ln in open(os.path.join(d, f"zoom_gas_slice.r{r}.txt")):
-        if "=" in ln and not ln.startswith("#"):
+        if ln.startswith("#"):
+            continue
+        if ln.startswith("level "):
+            w = ln.split()
+            lv[int(w[1])] = [int(w[3]), int(w[5]), int(w[6]), int(w[8]), int(w[10])]
+        elif "=" in ln:
             k, v = (x.strip() for x in ln.split("=", 1))
             kv[k] = v
-    na, nb = int(kv["na"]), int(kv["nb"])
-    a = np.fromfile(os.path.join(d, f"zoom_gas_slice.r{r}.bin"), "<f4").reshape(int(kv["ncomp"]), na, nb, order="F")
-    return kv, a
+    nc = int(kv["ncomp"])
+    out = {}
+    for l, (pl, a0, b0, na, nb) in lv.items():
+        a = np.fromfile(os.path.join(d, f"zoom_gas_slice.r{r}.L{l}.bin"), "<f4").reshape(nc, na, nb, order="F")
+        out[l] = (pl, a0, b0, a)
+    return kv, out
+
+
+def check_stack(name, r, kv, st, base, fails):
+    """the same plane on every level, the leaf's level all its own, each
+    coarser level's cells under the next finer level equal to the 2 x 2 bin of
+    the finer plane (one of the two fine planes of the coarse cell: a loose
+    tolerance), the base the whole plane"""
+    L = int(kv["leaf_level"])
+    if sorted(st) != list(range(L + 1)):
+        fails.append(f"[{name}] leaf {r}: levels {sorted(st)}, not 0..{L}")
+        return
+    if not np.all(st[L][3][-1] == L):
+        fails.append(f"[{name}] leaf {r}: its level-{L} slice has cells of another level")
+    if st[0][3].shape[1:] != (base, base):
+        fails.append(f"[{name}] leaf {r}: the base slice is {st[0][3].shape[1:]}, not the whole plane")
+    worst, ratio = 0.0, 0.0
+    for l in range(L):
+        pc, ac, bc, c = st[l]
+        pf, af, bf, f = st[l + 1]
+        if pc != pf >> 1:
+            fails.append(f"[{name}] leaf {r}: level {l} plane {pc} is not level {l + 1}'s {pf} halved")
+        if af % 2 or bf % 2 or f.shape[1] % 2 or f.shape[2] % 2:
+            fails.append(f"[{name}] leaf {r}: the level-{l + 1} window is not aligned to level {l}")
+            continue
+        # the level-(l+1) plane binned 2 x 2, over coarse cells i0.., j0..
+        binned = f[0].reshape(f.shape[1] // 2, 2, f.shape[2] // 2, 2).mean(axis=(1, 3))
+        i0, j0 = af // 2 - ac, bf // 2 - bc
+        ni, nj = binned.shape
+        if not np.all(c[-1][i0:i0 + ni, j0:j0 + nj] > l):
+            fails.append(f"[{name}] leaf {r}: level-{l} cells under the level-{l + 1} window not marked finer")
+        # one coarse cell holds two fine planes, the slice one of them: the
+        # check is the alignment (the matching cells agree far better than
+        # cells shifted by one) and a loose bound
+        def rms(di, dj):
+            cc = c[0][i0 + di:i0 + di + ni, j0 + dj:j0 + dj + nj]
+            if cc.shape != binned.shape:
+                return None
+            return float(np.sqrt(np.mean((cc / binned - 1) ** 2)))
+        e0 = rms(0, 0)
+        es = [e for e in (rms(1, 0), rms(-1, 0), rms(0, 1), rms(0, -1)) if e is not None]
+        cc = c[0][i0:i0 + ni, j0:j0 + nj]
+        worst = max(worst, float(np.max(np.abs(cc / binned - 1))))
+        ratio = max(ratio, e0 / min(es) if es else 0.0)
+    print(f"[{name}] leaf {r} (level {L}): planes " + " ".join(f"L{l}:{st[l][0]}" for l in sorted(st)) +
+          ", windows " + " ".join(f"L{l}:{st[l][3].shape[1]}x{st[l][3].shape[2]}" for l in sorted(st)) +
+          f"; coarse vs binned finer plane: max relative difference {worst:.2e}, rms aligned/shifted {ratio:.2f}")
+    if not (worst < 0.1 and ratio < 0.7):
+        fails.append(f"[{name}] leaf {r}: the coarse cells do not match the binned finer plane "
+                     f"(max {worst:.2e}, rms aligned/shifted {ratio:.2f})")
 
 
 def main():
@@ -172,11 +232,15 @@ def main():
         for x in leaves:
             if x[2] == "class" and x[3] == "0" and x[5] != "0":
                 fails.append(f"[{name}] base particles inside a finest region: {' '.join(x)}")
-        ds = last_step(out, "zoom_gas_slice.r1.bin")
-        sl = [slice_rho(ds, r) for r in range(2)]
-        for r, (kv, a) in enumerate(sl):
-            if kv["finest"] != "2" or not np.any(a[6] == 2):
-                fails.append(f"[{name}] slice r{r} shows no finest-level cell")
+        ds = last_step(out, "zoom_gas_slice.r1.txt")
+        if os.path.exists(os.path.join(ds, "zoom_gas_slice.r2.txt")):
+            fails.append(f"[{name}] more than two leaf regions")
+        sl = [slice_stack(ds, r) for r in range(2)]
+        for r, (kv, st) in enumerate(sl):
+            if kv["leaf_level"] != "2":
+                fails.append(f"[{name}] leaf {r} is on level {kv['leaf_level']}, not 2")
+                continue
+            check_stack(name, r, kv, st, BASE, fails)
         nreg = len(re.findall(r"\(2 regions:", log))
         print(f"[{name}] timers lines with a per-region solve: {nreg}")
         solves = re.findall(r"\[2: (\d+) cells, mg depth (\d+), bottom (\d+), sweeps (\d+), (\d+) iters, resid ([0-9.e+-]+)", log)
@@ -186,7 +250,7 @@ def main():
             fails.append(f"[{name}] the per-region solve is {'missing' if name == 'on' else 'used with pm_level_regions = 0'}")
         res[name] = sl
     for r in range(2):
-        a, b = res["on"][r][1][0], res["off"][r][1][0]
+        a, b = res["on"][r][1][2][3][0], res["off"][r][1][2][3][0]
         if a.shape != b.shape:
             fails.append(f"region {r}: the slices of the two solves differ in shape")
             continue

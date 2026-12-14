@@ -466,11 +466,24 @@ regions") as unconfirmed.
   the old path byte for byte. Padding to the bounding box (16 384³ for two
   level-7 regions 5 Mpc/h apart) is rejected.
 * **Hydro and RT** work on any BoxArray; the deep RT's per-region nesting
-  check and the restart fix come from PR #59. The zoom gas slice: with
-  several finest regions and the default plane, one slice per finest
-  region (`zoom_gas_slice.r<k>.bin`), the plane through that region's
-  middle, the window its own nest (the bounding box of its highest ancestor
-  that holds no other finest region); one region keeps today's file. (Open
+  check and the restart fix come from PR #59. The zoom gas slice (user
+  design, 2026-12-13): with several regions and the default plane, per
+  leaf region k (a connected region of a level with no finer level inside,
+  so regions of different depths each get one) one plane through its
+  middle, written on every level l from the leaf's own down to the base as
+  `zoom_gas_slice.r<k>.L<l>.bin`: the bounding box of the level-l region
+  holding the leaf, at level l's resolution, the finer regions in it
+  binned to that resolution (the levels' conservative average-down:
+  volume-averaged density, momenta and energies, so velocities and
+  temperatures derived from them are mass-weighted); the base slice is the
+  whole plane. The last component marks the finest level under each cell.
+  For the target geometry (512³ base, a 5 Mpc/h region to level 4, 1 Mpc/h
+  regions to level 7) one leaf's stack is about 0.3 GB at level 7, 0.08 GB
+  at 6, 0.02 GB at 5, 0.12 GB for the shared region at level 4 and less
+  below, against 7.5 GB for the shared region at level 7 resolution (the
+  first build's window, which also overflows 2^31 values above ~5.3 Mpc/h).
+  One region keeps today's single file; `zoom_slice_stack = 1` gives it
+  the stack too. (Open
   PR #58's movie plane has the same default and the same problem: noted
   there, not fixed here.)
 * **Tests.** Python unit tests of the merge and of the multi-patch reader
@@ -493,9 +506,11 @@ except the MUSIC route:
   by one, periodic images included); `zoom.txt` lines `patch`, `rtags l k`,
   `region l k` (the hierarchy's connected regions) and `leaf q` (per finest
   region: the base, coarser and own classes inside its region and its tag
-  box); one gas slice per finest region (`zoom_gas_slice.r<k>.bin|txt`, the
-  window the level-1 region holding it, which is the shared one in the
-  target geometry); the timers line lists each region's cells, multigrid
+  box); per leaf region the nested slices of one plane
+  (`zoom_gas_slice.r<k>.L<l>.bin`, `zoom_gas_slice.r<k>.txt`: each level's
+  region at its own resolution, the finer ones binned; as first built the
+  window was the level-1 region at the finest resolution, replaced on the
+  user's design); the timers line lists each region's cells, multigrid
   depth and bottom width.
 * *ICs for tests:* `tools/ics/zoom_from_uniform.py --region A --region B
   [@L]` cuts several regions from a uniform fine field: each region's chain

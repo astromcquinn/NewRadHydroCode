@@ -20,22 +20,34 @@ The sections are in the order they were written. By topic:
 ## 2026-12-13: several zoom regions per level (branch `zoom-multi`, not merged)
 
 Details: `docs/zoom_turbulence.md` §4.2, "Several disjoint regions per
-level"; the choices (unconfirmed) in `docs/PLAN.md`. Runs and logs in
+level"; the choices in `docs/PLAN.md` (reviewed with the user
+2026-12-13: patch tree, tags per patch and `pm_level_regions` confirmed;
+two changes on the user's word, below). Runs and logs in
 `radhydro/runs/zoom_multi`.
 - A zoom set may hold several patches per level (`[level l patch q]`,
   `parent = p`). The run tags one box per IC patch, merged by an explicit
   rule; solves each connected region of a level on its own
   (`pm_level_regions`, −1 = on iff several patches); reports contamination
-  per finest region and writes one gas slice per finest region. Checkpoint
+  per finest region. Checkpoint
   version 13 only with patches. Single-region zooms and every other run
   take the old paths.
+- Changes after the review (user, 2026-12-13): boxes that only touch are
+  not merged unless AMReX's efficiency test holds (a touching pair is
+  reported once); the gas slices are the user's nested design, per leaf
+  region one plane on every level from its own to the base, each level's
+  region at its own resolution with the finer ones binned
+  (`zoom_gas_slice.r<k>.L<l>.bin`; `zoom_slice_stack = 1` for a
+  single-region zoom). The test checks the binned cells' alignment.
+- **Production decision (user, 2026-12-13): the deep regions run as
+  separate single-region zooms for the time being**; the multi-region
+  path stays in, unused, the MUSIC IC route deferred.
 - `zoom_from_uniform.py` cuts several regions (`--region` repeated, `@L`
   per region) from a uniform field: the test ICs.
 - Tests: `zoom_regions_unit`, `amrex_zoom_regions` (+ `_ranks`,
   `_threads`, `_restart`), label `zoom`. Two regions at level 2 under a
   shared level 1: per-region solve = one solve to 2.4e-7 in the gas, 8
   instead of 12 V-cycles on level 2.
-- **Not done:** the MUSIC route for production ICs (a `ref_level_grid`
+- **Not done (deferred):** the MUSIC route for production ICs (a `ref_level_grid`
   patch, per-region runs, the superposition merge, the cross term). Until
   then no multi-region production set can be generated.
 - `pm_refine = 2` for zooms was started and dropped on the user's decision

@@ -754,6 +754,122 @@ class HydroLevel {
     }
   }
 
+  // Several zoom regions: the leaf regions of the hierarchy, a connected
+  // region of a refined level with no cell of the next finer level inside
+  // its bounding box; the finest level first, then by region number. Each
+  // with its level, its bounding box and one cell of its first box (inside
+  // the region, so its coarsening lies inside every ancestor region).
+  struct Leaf {
+    int level;
+    ax::Box box;
+    ax::IntVect cell;
+  };
+  std::vector<Leaf> leaf_regions() const {
+    std::vector<Leaf> out;
+    if (!state) return out;
+    for (int l = state->finest; l >= 1; --l) {
+      const ax::BoxArray& ba = state->fine[static_cast<std::size_t>(l) - 1].G.boxArray();
+      for (const std::vector<int>& idx : boxcomp::component_boxes(ba, ax::Periodicity(ax::IntVect(N << l)))) {
+        const ax::Box b = boxcomp::subset(ba, idx).minimalBox();
+        if (l < state->finest &&
+            state->fine[static_cast<std::size_t>(l)].G.boxArray().intersects(ax::refine(b, kRef)))
+          continue;
+        const ax::Box first = ba[idx.front()];
+        out.push_back({l, b, first.smallEnd()});
+      }
+    }
+    return out;
+  }
+
+  // The nested slices of leaf region `leaf` (amrex_hydro_gas_slice_stack):
+  // one plane normal to `axis`, the fine plane through the middle of the
+  // leaf's bounding box on its own level L; for each level l = L .. 0 the
+  // cells of level l on that plane inside the bounding box of the level-l
+  // region holding the leaf (the leaf's box on L, the whole plane on 0), at
+  // level l's resolution. A level's cells under finer levels hold the
+  // average of the finer cells (the levels are averaged down), so each
+  // slice is its region with the finer regions binned to its resolution.
+  // The last component: the finest level covering the cell. Collective.
+  void gas_slice_stack(int axis, int leaf, std::vector<GasSliceLevel>& out, int& leaf_level) {
+    if (!state) throw std::runtime_error("the gas slice of the levels needs amrex_state = 1");
+    if (axis < 0 || axis > 2) throw std::runtime_error("gas slice: the axis must be x, y or z");
+    const std::vector<Leaf> lv = leaf_regions();
+    if (leaf < 0 || leaf >= static_cast<int>(lv.size()))
+      throw std::runtime_error("gas slice: no leaf region " + std::to_string(leaf));
+    const Leaf& lf = lv[static_cast<std::size_t>(leaf)];
+    const int L = lf.level, nc = kGasSliceComps;
+    leaf_level = L;
+    const int ia = axis == 0 ? 1 : 0, ib = axis == 2 ? 1 : 2;
+    const int planeL = (lf.box.smallEnd(axis) + lf.box.bigEnd(axis) + 1) / 2;
+    out.clear();
+    for (int l = L; l >= 0; --l) {
+      const int sh = L - l;
+      GasSliceLevel sl;
+      sl.level = l;
+      sl.plane = planeL >> sh;
+      ax::Box wb;
+      if (l == 0)
+        wb = ax::Box(ax::IntVect(0), ax::IntVect(N - 1));
+      else if (l == L)
+        wb = lf.box;
+      else {
+        const ax::Box cc = ax::coarsen(ax::Box(lf.cell, lf.cell), 1 << sh);
+        wb = region_box_at(l, cc.smallEnd());
+      }
+      sl.win[0] = wb.smallEnd(ia);
+      sl.win[1] = wb.smallEnd(ib);
+      sl.win[2] = wb.length(ia);
+      sl.win[3] = wb.length(ib);
+      const int a0 = sl.win[0], b0 = sl.win[1], na = sl.win[2], nb = sl.win[3];
+      const std::size_t nn = static_cast<std::size_t>(nc) * na * nb;
+      if (nn > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw std::runtime_error("gas slice: the level-" + std::to_string(l) + " plane of a region has more than 2^31 values (" +
+                                 std::to_string(na) + " x " + std::to_string(nb) + " cells)");
+      sl.data.assign(nn, 0.0f);
+      ax::Box pb = wb;
+      pb.setSmall(axis, sl.plane);
+      pb.setBig(axis, sl.plane);
+      const gs::FFab& G = l == 0 ? state->G : state->fine[static_cast<std::size_t>(l) - 1].G;
+      for (ax::MFIter mfi(G); mfi.isValid(); ++mfi) {
+        const ax::Box bx = mfi.validbox() & pb;
+        if (!bx.ok()) continue;
+        auto g = G.const_array(mfi);
+        const auto lo = ax::lbound(bx), hi = ax::ubound(bx);
+        for (int k = lo.z; k <= hi.z; ++k)
+          for (int j = lo.y; j <= hi.y; ++j)
+            for (int i = lo.x; i <= hi.x; ++i) {
+              const int idx[3] = {i, j, k};
+              float* o = sl.data.data() + static_cast<std::size_t>(nc) *
+                                              (static_cast<std::size_t>(idx[ia] - a0) +
+                                               static_cast<std::size_t>(na) * static_cast<std::size_t>(idx[ib] - b0));
+              for (int m = 0; m <= NV; ++m) o[m] = g(i, j, k, m);
+            }
+      }
+#ifdef AMREX_USE_MPI
+      // (each cell comes from one rank; the others add zeros)
+      if (ax::ParallelDescriptor::NProcs() > 1)
+        MPI_Allreduce(MPI_IN_PLACE, sl.data.data(), static_cast<int>(nn), MPI_FLOAT, MPI_SUM,
+                      ax::ParallelDescriptor::Communicator());
+#endif
+      // the finest level covering each cell (the BoxArrays are on every rank)
+      for (std::size_t c = static_cast<std::size_t>(nc) - 1; c < nn; c += static_cast<std::size_t>(nc))
+        sl.data[c] = static_cast<float>(l);
+      for (int m = l + 1; m <= state->finest; ++m) {
+        const ax::BoxArray& fba = state->fine[static_cast<std::size_t>(m) - 1].G.boxArray();
+        for (int q = 0; q < static_cast<int>(fba.size()); ++q) {
+          const ax::Box cb = ax::coarsen(fba[q], 1 << (m - l)) & pb;
+          if (!cb.ok()) continue;
+          for (int jb = cb.smallEnd(ib); jb <= cb.bigEnd(ib); ++jb)
+            for (int ja = cb.smallEnd(ia); ja <= cb.bigEnd(ia); ++ja)
+              sl.data[static_cast<std::size_t>(nc) * (static_cast<std::size_t>(ja - a0) +
+                                                      static_cast<std::size_t>(na) * static_cast<std::size_t>(jb - b0)) +
+                      static_cast<std::size_t>(nc) - 1] = static_cast<float>(m);
+        }
+      }
+      out.push_back(std::move(sl));
+    }
+  }
+
   // zoom_gas_ics: the valid cells of a new level from u_gas.init.L<lev>
   // where the file's grid covers them, cell by cell as the base level's
   // initial conditions are set (the thermal energy of the initial
@@ -1697,6 +1813,14 @@ void amrex_hydro_gas_slice(int axis, int base_index, std::vector<float>& out, in
                            int win[4], int region) {
   if (!g_level) throw std::runtime_error("the gas slice of the levels: no hydro level yet");
   g_level->gas_slice(axis, base_index, out, nf, finest, plane, win, region);
+}
+int amrex_hydro_leaf_regions() {
+  if (!g_level) return 0;
+  return static_cast<int>(g_level->leaf_regions().size());
+}
+void amrex_hydro_gas_slice_stack(int axis, int leaf, std::vector<GasSliceLevel>& out, int& leaf_level) {
+  if (!g_level) throw std::runtime_error("the gas slice of the levels: no hydro level yet");
+  g_level->gas_slice_stack(axis, leaf, out, leaf_level);
 }
 int amrex_hydro_level_regions(int lev) {
   if (!g_level) return 0;

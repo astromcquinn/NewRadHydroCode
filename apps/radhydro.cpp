@@ -197,6 +197,11 @@ struct RunParams {
   int fields_levels = 0;
   int fields_levels_axis = 2;
   int fields_levels_index = -1;
+  // zoom_slice_stack = 1 (zoom_levels, fields_levels_index < 0): instead of
+  // the one zoom_gas_slice.bin at the finest resolution, per leaf region the
+  // nested slices of one plane, each level's region at its own resolution
+  // (zoom_gas_slice.r<k>.L<l>.bin). Always on with several zoom regions.
+  int zoom_slice_stack = 0;
   int fields_at_data1 = 1;  // write fields at the zdata1 output steps
   // tensor_dump = 1: the Eddington-tensor diagnostic at the zdata1 output
   // steps (rt_tensor_diag.hpp; tensor.bin, otvet_h.bin, sources.txt)
@@ -387,6 +392,10 @@ void set_run_param(RunParams& P, const std::string& key_in, const std::string& v
     P.fields_levels_axis = val[0] - 'x';
   } else if (key == "fields_levels_index")
     P.fields_levels_index = std::stoi(val);
+  else if (key == "zoom_slice_stack") {
+    P.zoom_slice_stack = std::stoi(val);
+    if (P.zoom_slice_stack != 0 && P.zoom_slice_stack != 1) throw std::runtime_error("zoom_slice_stack must be 0 or 1");
+  }
   else if (key == "fields_at_data1")
     P.fields_at_data1 = std::stoi(val);
   else if (key == "tensor_dump")
@@ -1973,17 +1982,41 @@ int main(int argc, char** argv) {
       // finest resolution, inside the refined region (zoom_gas_slice.bin; the
       // plane of fields_levels_axis through base cell fields_levels_index,
       // by default through the middle of the finest level)
-      // (several regions with fields_levels_index < 0: one slice per region
-      // of the finest level, zoom_gas_slice.r<k>.bin, each through the
-      // middle of its region, its window the level-1 region holding it)
-      int nslice = 0;  // (0: the one slice of before)
-      if (with_fields && cfg.amrex_max_level > 0 && pm.classes.regions() && P.fields_levels_index < 0) {
-        int fin_now = 0;
-        for (int l = 1; l <= cfg.amrex_max_level; ++l)
-          if (amrex_hydro_level_regions(l) > 0) fin_now = l;
-        if (fin_now > 0 && amrex_hydro_level_regions(fin_now) > 1) nslice = amrex_hydro_level_regions(fin_now);
+      // (several regions, or zoom_slice_stack = 1, with fields_levels_index
+      // < 0; user design 2026-12-13: per leaf region k, the same plane
+      // through its middle on every level l from its own down to the base,
+      // zoom_gas_slice.r<k>.L<l>.bin, each the bounding box of the level-l
+      // region holding the leaf at level l's resolution, the finer levels
+      // averaged down; one zoom_gas_slice.r<k>.txt per leaf)
+      const bool stack = with_fields && cfg.amrex_max_level > 0 && P.fields_levels_index < 0 &&
+                         (pm.classes.regions() || P.zoom_slice_stack != 0);
+      const int nleaf = stack ? amrex_hydro_leaf_regions() : 0;
+      for (int k = 0; k < nleaf; ++k) {
+        std::vector<GasSliceLevel> st;
+        int lleaf = 0;
+        amrex_hydro_gas_slice_stack(P.fields_levels_axis, k, st, lleaf);
+        if (!io) continue;
+        const std::string pre = d + "/zoom_gas_slice.r" + std::to_string(k);
+        std::ofstream t(pre + ".txt");
+        const char* names = "xyz";
+        const int axis = P.fields_levels_axis, ia = axis == 0 ? 1 : 0, ib = axis == 2 ? 1 : 2;
+        t << "# zoom_levels: nested slices of one plane through the middle of leaf region " << k
+          << " (a connected region of level leaf_level with no finer level inside)\n"
+          << "# zoom_gas_slice.r<k>.L<l>.bin: float32 (ncomp, na, nb) in Fortran order, the first in-plane axis\n"
+          << "# fastest; level l's cells on the plane inside the bounding box of the level-l region holding the\n"
+          << "# leaf (the whole plane on level 0), at level l's resolution; cells under finer levels hold their\n"
+          << "# conservative average (volume-averaged rho, px, py, pz, E, e); the last component is the finest\n"
+          << "# level covering the cell. Per level: l, plane (level-l index), origin (level-l cells), na, nb\n"
+          << "ncomp = " << kGasSliceComps << "\ncomponents = rho px py pz E e level\nN = " << cfg.Ngas
+          << "\nleaf = " << k << "\nleaf_level = " << lleaf << "\naxis = " << names[axis]
+          << "\nin_plane = " << names[ia] << " " << names[ib] << "\n";
+        for (const GasSliceLevel& g : st) {
+          write_f32(pre + ".L" + std::to_string(g.level) + ".bin", g.data.data(), g.data.size());
+          t << "level " << g.level << " plane " << g.plane << " origin " << g.win[0] << " " << g.win[1] << " na "
+            << g.win[2] << " nb " << g.win[3] << "\n";
+        }
       }
-      for (int rs = nslice > 0 ? 0 : -1; with_fields && cfg.amrex_max_level > 0 && rs < nslice; ++rs) {
+      for (int rs = -1; !stack && with_fields && cfg.amrex_max_level > 0 && rs < 0; ++rs) {
         std::vector<float> sl;
         int nf = 0, fin = 0, plane = 0, win[4] = {0, 0, 0, 0};
         amrex_hydro_gas_slice(P.fields_levels_axis, P.fields_levels_index, sl, nf, fin, plane, win, rs);

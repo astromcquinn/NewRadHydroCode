@@ -100,6 +100,25 @@ constexpr int kGasSliceComps = 7;
 // the window that of the level-1 region holding it.
 void amrex_hydro_gas_slice(int axis, int base_index, std::vector<float>& out, int& nf, int& finest, int& plane,
                            int win[4], int region = -1);
+// Several zoom regions (user design, 2026-12-13): the leaf regions of the
+// hierarchy (a connected region of a refined level with no finer level
+// inside its bounding box; the finest level first), and for leaf `leaf`
+// the nested slices of one plane normal to `axis` through the middle of
+// the leaf: per level l from the leaf's level L down to 0, the level-l
+// cells of that plane inside the bounding box of the level-l region
+// holding the leaf (the leaf's box on L, the whole plane on 0), at level
+// l's resolution; the finer levels appear there averaged down. data:
+// (kGasSliceComps, win[2], win[3]) floats in Fortran order as above, the
+// last component the finest level covering the cell; win: the window's
+// first cell and size in level-l cells along the two in-plane axes; plane:
+// the level-l plane index. Collective; every rank gets the result.
+struct GasSliceLevel {
+  int level = 0, plane = 0;
+  int win[4] = {0, 0, 0, 0};
+  std::vector<float> data;
+};
+int amrex_hydro_leaf_regions();
+void amrex_hydro_gas_slice_stack(int axis, int leaf, std::vector<GasSliceLevel>& out, int& leaf_level);
 // The connected regions of refined level lev (0 without the level).
 int amrex_hydro_level_regions(int lev);
 void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag);

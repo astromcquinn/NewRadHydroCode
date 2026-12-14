@@ -24,6 +24,10 @@ void amrex_hydro_set_level_ics(const std::string&, LevelIcsCell) {
 std::vector<std::int64_t> amrex_hydro_level_boxes() { return {}; }
 std::vector<std::int64_t> amrex_hydro_level_region_boxes() { return {}; }
 int amrex_hydro_level_regions(int) { return 0; }
+int amrex_hydro_leaf_regions() { return 0; }
+void amrex_hydro_gas_slice_stack(int, int, std::vector<GasSliceLevel>&, int&) {
+  throw std::runtime_error("zoom_levels = 1: this build has no AMReX (cmake -DRADRAY_AMREX=ON)");
+}
 void amrex_hydro_set_zoom_region_tags(const std::vector<std::int64_t>&) {
   throw std::runtime_error("zoom_levels = 1: this build has no AMReX (cmake -DRADRAY_AMREX=ON)");
 }

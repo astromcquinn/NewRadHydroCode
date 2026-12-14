@@ -2417,7 +2417,14 @@ at levels 6–7, uniform at the finest level. Design and status:
 `docs/zoom_turbulence.md` §4.2, "Several disjoint regions per level".
 **The choices below are the implementing agent's (Claude); the user
 confirmed the first three on 2026-12-13 (the merging rule with the change
-noted there), the rest are unconfirmed.** (`pm_refine = 2` for zooms was considered on 2026-12-13 and
+noted there) and designed the gas slices. **Production decision (user,
+2026-12-13): the deep regions run as separate single-region zooms for the
+time being** (each from the same base ICs, plain MUSIC; the shared region
+repeated in each run, est. ~3 % of a run's cell-substeps; the sources,
+Tvir floor ~1e8 Msun, are resolved by ~1e5 particles already at level 4, so
+the other regions' emissivity is the same as in a joint run). The
+superposition IC route below is deferred, possibly added later; the
+multi-region code stays in, off unless the ICs have several patches.** (`pm_refine = 2` for zooms was considered on 2026-12-13 and
 dropped by the user the same day: zooms keep `pm_refine = 1`.)
 
 * **A patch tree in `ics_levels.txt`** (confirmed, user 2026-12-13). `[level l patch q]` blocks with
@@ -2443,10 +2450,17 @@ dropped by the user the same day: zooms keep `pm_refine = 1`.)
   is rejected.
 * **Contamination per finest region** (`leaf` lines in `zoom.txt`): per
   class, inside the hierarchy's region and inside the patch's tag box.
-* **Gas slice per finest region** with the default plane
-  (`zoom_gas_slice.r<k>`), the window the level-1 region holding it. PR
-  #58's movie plane has the same default problem; not changed here.
-* **ICs (not built yet):** a `ref_level_grid` patch to our own MUSIC copy,
+* **Gas slices: the user's design (2026-12-13).** Per leaf region, one
+  plane through its middle, written on every level from the leaf's down to
+  the base (`zoom_gas_slice.r<k>.L<l>.bin`): the bounding box of that
+  level's region holding the leaf at that level's resolution, the finer
+  regions binned to it (the conservative average-down). Replaces the first
+  build's one slice per region over the whole level-1 region at the finest
+  resolution (7.5 GB per region per output in the target geometry).
+  `zoom_slice_stack = 1` gives a single-region zoom the same (default 0:
+  the one file of before). PR #58's movie plane has the same default-plane
+  problem; not changed here.
+* **ICs (not built yet; deferred by the user 2026-12-13):** a `ref_level_grid` patch to our own MUSIC copy,
   run 0 plus one run per sub-region with the same seeds and shared grids,
   merged by superposition in the raw fields, the cross term measured.
   Rejected: one MUSIC run over the bounding box, our own nested generator,
