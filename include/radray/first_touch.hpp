@@ -60,5 +60,20 @@ void first_touch_zero(std::vector<T>& v, std::int64_t nplane) {
     for (std::int64_t q = 0; q < m; ++q) p[k * m + q] = T{};
 }
 
+// The n elements at p are about to be overwritten whole (a checkpoint read
+// into the ray pool): their pages are released and first-touched with the
+// static schedule over elements, so the threads of both sockets own a share
+// (the ray sweeps take their domains dynamically: no thread owns a ray, and
+// spreading the pool spreads its bandwidth over both nodes). Only the
+// placement depends on this; the contents are overwritten anyway.
+template <class T>
+void first_touch_overwrite(T* p, std::int64_t n) {
+  static_assert(std::is_trivially_copyable<T>::value, "first_touch_overwrite: trivial types only");
+  if (p == nullptr || n <= 0 || max_threads() <= 1 || !worth(n)) return;
+  release_pages(p, static_cast<std::size_t>(n) * sizeof(T));
+#pragma omp parallel for schedule(static)
+  for (std::int64_t i = 0; i < n; ++i) p[i] = T{};
+}
+
 }  // namespace par
 }  // namespace radray
