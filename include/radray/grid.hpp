@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "radray/constants.hpp"
+#include "radray/first_touch.hpp"
 
 namespace radray {
 
@@ -80,8 +81,11 @@ struct GasGrid {
   void allocate(int n) {
     N = n;
     ncell = static_cast<std::int64_t>(n) * n * n;
+    // pages placed by k-plane (par::first_touch_zero, docs/cache_locality.md)
     u.assign(5 * ncell, 0.0f);
+    par::first_touch_zero(u, n);
     w.assign(4 * ncell, 0.0f);
+    par::first_touch_zero(w, n);
   }
   std::int64_t cell(int i, int j, int k) const {
     return (i - 1) + static_cast<std::int64_t>(N) * ((j - 1) + static_cast<std::int64_t>(N) * (k - 1));

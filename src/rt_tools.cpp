@@ -72,6 +72,7 @@
 #include "radray/kernels/rt_cell.hpp"
 #include "radray/ray_dump.hpp"
 #include "radray/ray_quant.hpp"
+#include "radray/first_touch.hpp"
 #include "radray/parallel.hpp"
 #include "radray/ray_tracing.hpp"
 #include "radray/amrex_state.hpp"
@@ -278,11 +279,22 @@ double wall_seconds() {
 void RTGrid::allocate(int n) {
   N = n;
   ncell = static_cast<std::int64_t>(n) * n * n;
-  for (auto* v : {&rhog, &fHI, &fHeI, &fHeII, &temp, &Luv, &sfr})
+  // the pages of each array on the NUMA node of the threads that sweep its
+  // k-planes (par::first_touch_zero, docs/cache_locality.md)
+  for (auto* v : {&rhog, &fHI, &fHeI, &fHeII, &temp, &Luv, &sfr}) {
     v->assign(ncell, 0.0f);
-  for (auto* v : {&dx, &gamma, &lambda}) v->assign(3 * ncell, 0.0f);
-  for (auto* v : {&nu, &ngam, &fgam, &tau}) v->assign(kNfreq * ncell, 0.0f);
+    par::first_touch_zero(*v, n);
+  }
+  for (auto* v : {&dx, &gamma, &lambda}) {
+    v->assign(3 * ncell, 0.0f);
+    par::first_touch_zero(*v, n);
+  }
+  for (auto* v : {&nu, &ngam, &fgam, &tau}) {
+    v->assign(kNfreq * ncell, 0.0f);
+    par::first_touch_zero(*v, n);
+  }
   htoc.assign(4 * ncell, 0);
+  par::first_touch_zero(htoc, n);
 }
 
 void RTGrid::allocate_none(int n) {
