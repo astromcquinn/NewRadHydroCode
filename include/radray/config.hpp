@@ -129,6 +129,42 @@ struct Config {
   // 1 (default) is the original.
   double c_reduced = 1.0;
 
+  // Correction rays for the reduced speed of light (rsla_correction.hpp,
+  // docs/rsla_correction.md; the method of Cain 2026). New, not in the
+  // original; off by default. With c_reduced < 1 a second population of
+  // rays that moves at c carries the difference between the true radiation
+  // field and the reduced-c one. Serial ray tracing with legacy_rt = 0.
+  //   rsla_correction: 1 = on.
+  //   rsla_nsample:  N_s, the reduced-c field is sampled over intervals of
+  //                  N_s substeps and the change of the interval mean is
+  //                  emitted evenly over the next interval (2).
+  //   rsla_extrap:   p, the change is extrapolated by p intervals to make
+  //                  up for the delay of the emission (1; 0 = off).
+  //   rsla_limiter:  1 = the dipole of a cast is scaled down until all its
+  //                  rays have the sign of the cast's total (1).
+  //   rsla_rotate:   orientation of the 12 directions of a cast: 0 fixed,
+  //                  1 random per cell, 2 random per cell and interval (2).
+  //   rsla_debt:     1 = a cell group whose summed deposit is negative (or
+  //                  below the photon minimum) carries it to its next
+  //                  substep, so the physics sees the signed deposits
+  //                  summed over time; 0 = it is set to zero (1).
+  //   rsla_deposit:  the deposit of a correction ray in a cell: 0 = the
+  //                  law of the reduced-c rays (max(dl/k, fabs), capped);
+  //                  1 = the path average of the photons present (0).
+  //   rsla_nside_merge: correction rays in a cell are merged in the
+  //                  12 nside^2 HEALPix direction bins of this nside (1).
+  //   rsla_fmin:     a correction ray is removed when its photons fall
+  //                  below this fraction of their value at casting (1e-3).
+  bool rsla_correction = false;
+  int rsla_nsample = 2;
+  double rsla_extrap = 1.0;
+  bool rsla_limiter = true;
+  int rsla_rotate = 2;
+  bool rsla_debt = true;
+  int rsla_deposit = 0;
+  int rsla_nside_merge = 1;
+  double rsla_fmin = 1e-3;
+
   // Deterministic parallel ray tracing (docs/parallel.md). false (default):
   // the original sweep order (8 domains, one thread) and the Fortran ray
   // pool, bit-identical to the Fortran harness. true: ray_tracing_1/3 run

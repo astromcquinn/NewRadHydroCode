@@ -290,6 +290,20 @@ if(Python3_Interpreter_FOUND)
                    $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/uniform_1src
                    ${CMAKE_CURRENT_BINARY_DIR}/ifront_rsla)
   set_tests_properties(ifront_rsla PROPERTIES TIMEOUT 600 LABELS physics)
+  # Correction rays for the reduced speed of light (rsla_correction = 1,
+  # docs/rsla_correction.md): the same I-front at 0.1 c with the correction
+  # against the full-c run, the correction rays' photon budget, 1 vs 3
+  # threads; and (long) 16 sources in a log-normal field at 0.3 c
+  add_test(NAME rsla_correction
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rsla_correction_check.py
+                   $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/uniform_1src
+                   ${CMAKE_CURRENT_BINARY_DIR}/rsla_correction)
+  set_tests_properties(rsla_correction PROPERTIES TIMEOUT 600 LABELS physics)
+  add_test(NAME rsla_correction_multi
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rsla_correction_check.py
+                   $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/lognormal_16src
+                   ${CMAKE_CURRENT_BINARY_DIR}/rsla_correction_multi --multi)
+  set_tests_properties(rsla_correction_multi PROPERTIES TIMEOUT 1800 LABELS "physics;long")
   # the same with the moment RT (docs/rt_moments.md); the first-order
   # moment fronts are checked from R = 5 cells (numerical diffusion)
   foreach(m m1 otvet)

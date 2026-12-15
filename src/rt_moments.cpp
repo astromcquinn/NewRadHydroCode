@@ -21,6 +21,7 @@
 #include "radray/rt_moments.hpp"
 #include "radray/otvet_closure.hpp"
 #include "radray/recomb_rad.hpp"
+#include "radray/rsla_correction.hpp"
 #include "radray/rt_tensor_diag.hpp"
 #include "radray/kernels/moment_cell.hpp"
 #include "radray/kernels/rt_cell.hpp"
@@ -47,6 +48,7 @@ using namespace cp;
 
 bool set_rt_method_param(Config& c, const std::string& key, const std::string& val) {
   if (set_recomb_param(c, key, val)) return true;         // recomb_rad.hpp
+  if (set_rsla_param(c, key, val)) return true;           // rsla_correction.hpp
   if (set_otvet_closure_param(c, key, val)) return true;  // otvet_closure.hpp
   if (key == "rt_method") {
     if (val == "rays")
@@ -107,6 +109,16 @@ void copy_rt_method(const Config& from, Config& to) {
   to.otvet_background = from.otvet_background;
   to.otvet_background_fix = from.otvet_background_fix;
   copy_recomb_param(from, to);
+  // rsla_correction.hpp
+  to.rsla_correction = from.rsla_correction;
+  to.rsla_nsample = from.rsla_nsample;
+  to.rsla_extrap = from.rsla_extrap;
+  to.rsla_limiter = from.rsla_limiter;
+  to.rsla_rotate = from.rsla_rotate;
+  to.rsla_debt = from.rsla_debt;
+  to.rsla_deposit = from.rsla_deposit;
+  to.rsla_nside_merge = from.rsla_nside_merge;
+  to.rsla_fmin = from.rsla_fmin;
   check_otvet_closure_param(to);
 }
 

@@ -2507,3 +2507,40 @@ dropped by the user the same day: zooms keep `pm_refine = 1`.)
      (`docs/hydro_tests.md` §13, note).
   9. One tube limit is widened for ppm (123 at N = 64) in `tolerances.py`;
      no pancake limit was changed.
+
+## Correction rays for the reduced speed of light (2026-12-15, branch `claude/laughing-volta-60kt1u`)
+
+* **Request (user, 2026-12-15):** implement the correction of C. Cain's
+  preprint ("An exact correction for the reduced speed of light
+  approximation in ray-tracing simulations of reionization", 13 Dec 2026,
+  supplied by the user) "to allow smaller speeds of light with the
+  correction rays", in its own branch.
+* **Outcome:** a prototype behind `rsla_correction = 1` (default off) for
+  the serial/threaded ray tracing; `docs/rsla_correction.md`.
+* **Design choices made by the implementing agent, not confirmed by the
+  user:**
+  1. The keys `rsla_correction`, `rsla_nsample` (2), `rsla_extrap` (1),
+     `rsla_limiter` (1), `rsla_rotate` (2), `rsla_debt` (1),
+     `rsla_nside_merge` (1), `rsla_fmin` (1e-3). The first four defaults
+     are the preprint's values.
+  2. The reduced-c field is sampled from the rays' deposit of the substep
+     (corrected in optically thick cells), not from the rays sitting in the
+     cell at the end of the step, and interval means are differenced.
+  3. The flux moment is sampled summed over the frequency groups (the
+     grid's `dx`), and shared among the groups in proportion to |S|.
+  4. Both populations deposit into the same `rt_grid%ngam`; the physics is
+     not changed.
+  5. A cell group whose summed deposit is negative or below `ngam_min`
+     attenuates both populations by the lagged optical depth and carries
+     the sum to its next substep (`rsla_debt = 1`), instead of the
+     preprint's clipping.
+  6. The correction is cast in the substep in which the sampling interval
+     ends, not one substep later.
+  7. The correction rays are redshifted per time (they move at c), the
+     positive and negative parts separately.
+  8. The correction's state is not in the checkpoint.
+  9. Refused with `rt_backend = amrex`, the moment RT, `plane_parallel = 1`
+     and `legacy_rt = 1`.
+* **Open for the user:** whether to go on to a production-size test (it
+  needs the checkpoint, and the AMReX backend for more than one node);
+  the defaults N_s and p; item 5.

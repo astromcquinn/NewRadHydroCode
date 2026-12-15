@@ -24,6 +24,7 @@ namespace radray {
 struct RayDump;  // radray/ray_dump.hpp
 struct MomentState;  // radray/rt_moments.hpp
 struct RecombState;  // radray/recomb_rad.hpp
+struct RslaState;    // radray/rsla_correction.hpp
 struct AmrexRT;
 struct AmrexState;      // src/amrex/gas_state.hpp (amrex_state = 1: the gas on the levels)
 struct TensorDiag;   // radray/rt_tensor_diag.hpp
@@ -106,6 +107,9 @@ struct Simulation {
   std::shared_ptr<MomentState> moments;
   // Recombination radiation (recomb_rad = 1, recomb_rad.hpp); null otherwise.
   std::shared_ptr<RecombState> recomb;
+  // Correction rays for the reduced speed of light (rsla_correction = 1,
+  // rsla_correction.hpp); null otherwise. Not in the checkpoint.
+  std::shared_ptr<RslaState> rsla;
   // The AMReX level of rt_backend = amrex (rt_backend.hpp); null otherwise.
   // Between hydro steps the rt and gas grids above hold its state; the rays
   // live only on the level (rays is then unused except for the counters

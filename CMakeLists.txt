@@ -51,6 +51,7 @@ add_library(radray
   src/rt_moments_fft.cpp
   src/otvet_closure.cpp
   src/recomb_rad.cpp
+  src/rsla_correction.cpp
   src/rt_backend.cpp
   src/pm_backend.cpp
   src/hydro_backend.cpp

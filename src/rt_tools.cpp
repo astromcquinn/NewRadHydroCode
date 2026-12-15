@@ -79,6 +79,7 @@
 #include "radray/rt_moments.hpp"
 #include "radray/rt_tensor_diag.hpp"
 #include "radray/recomb_rad.hpp"
+#include "radray/rsla_correction.hpp"
 
 namespace radray {
 
@@ -448,9 +449,16 @@ void radiative_transfer(Simulation& s) {
       if (s.raydump_state && !moments) {
         s.rays.prov_substep = ++s.raydump_state->substep;
       }
+      // rsla_correction = 1 (rsla_correction.hpp): the correction rays of
+      // the reduced speed of light add their deposit before the physics and
+      // are attenuated and moved after the reduced-c rays
+      const bool rsla = s.cfg.rsla_correction;
       rt_step_1(s);
+      if (rsla) rsla_step_1(s);
       rt_step_2(s);
+      if (rsla) rsla_step_2(s);
       rt_step_3(s);
+      if (rsla) rsla_step_3(s);
       if (!moments) {
         if (s.ray_quant.enabled()) ray_quantise(s, s.ray_quant);  // research only
         if (s.raydump_state) ray_dump_after_substep(s);
@@ -587,6 +595,11 @@ void prep_rt(Simulation& s) {
   // recomb_rad = 1: buffers of the recombination radiation (recomb_rad.hpp)
   if (s.cfg.recomb_rad && !s.recomb) recomb_init(s);
   if (s.cfg.recomb_rad) check_recomb_param(s.cfg);
+  // rsla_correction = 1 (rsla_correction.hpp): the state is made here,
+  // before the first rays exist, so that a run that starts without
+  // radiation is recognised
+  check_rsla_param(s.cfg);
+  if (s.cfg.rsla_correction && !s.rsla) rsla_init(s);
 
   // rt_backend = amrex: the level holds the cells and the rays
   // (rt_backend.hpp); the gas state above is recomputed there
@@ -646,6 +659,7 @@ void post_rt(Simulation& s) {
     // freed slots are already zero.
     if (!s.cfg.det_parallel) ray_buffer_deallocate(s);
     ray_redshifting(s);
+    if (s.rsla) rsla_post(s);  // rsla_correction = 1: the correction rays
   }
 
   RTGrid& G = s.rt;
@@ -1433,6 +1447,7 @@ void summarize_rt(Simulation& s) {
   arr("Gamma   : ", v.gamma);
   arr("Lambda  : ", v.lambda);
   *O << " tau     : " << static_cast<float>(v.tau) << " " << static_cast<float>(v.dtau) << "\n";
+  if (s.rsla) *O << rsla_summary(s) << "\n";  // rsla_correction = 1
 }
 
 std::string format_rt_timers(const RTTimers& t) {
