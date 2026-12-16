@@ -3,6 +3,7 @@
 
 #include "radray/amrex_state.hpp"
 #include "radray/recomb_rad.hpp"
+#include "radray/rsla_correction.hpp"
 #include "radray/rt.hpp"
 #include "radray/rt_backend.hpp"
 #include "radray/rt_moments.hpp"
@@ -65,12 +66,23 @@ constexpr char kMagic[8] = {'R', 'A', 'D', 'R', 'A', 'Y', 'C', 'K'};
 // after the classes. Written only by a run whose initial conditions have
 // several patches on some level; every other run writes 10, 11 or 12 as
 // before.
-constexpr std::int32_t kVersion = 13;
+// Version 14 (rsla_correction = 1, docs/rsla_correction.md section 6):
+// version 13's layout with the state of the correction rays before the
+// trailer: a flag (0: written before the RT started, nothing follows), the
+// sampling state, the budget, the per-cell sampling arrays and carried
+// deficit, and the live correction rays. Written only by a run with
+// rsla_correction = 1; every other run writes 10 to 13 as before. A
+// checkpoint without the block can be continued with rsla_correction = 1
+// (the correction then starts from the restart, read_checkpoint); one with
+// correction rays cannot be continued without the flag.
+constexpr std::int32_t kVersion = 14;
+constexpr std::int32_t kVersionRegions = 13;    // several zoom regions
 constexpr std::int32_t kVersionLside = 12;      // the raised HEALPix cap
 constexpr std::int32_t kVersionClasses = 11;    // mass classes, the original cap
 constexpr std::int32_t kVersionNoClasses = 10;  // neither
 inline std::int32_t version_to_write(const Config& c, bool classes, bool regions) {
-  if (regions) return kVersion;
+  if (c.rsla_correction) return kVersion;
+  if (regions) return kVersionRegions;
   if (c.ray_lside_max > rayp::lside_max) return kVersionLside;
   return classes ? kVersionClasses : kVersionNoClasses;
 }
@@ -189,6 +201,38 @@ void ray_stat_io(IO& io, RS& r) {
   io.pod(r.ndel1);
   io.pod(r.nfree);
   io.vec(r.ifree);
+}
+
+// The scalars of the correction rays' state (version 14): explicit fields,
+// no padding bytes, and no timers (identical runs give identical files)
+struct RslaScalars {
+  std::int32_t nw = kRslaNw, have_prev = 0, have_dprev = 0, pending = 0, nacc = 0;
+  std::uint64_t rot_key = 0;
+  std::int64_t nwindow = 0;
+};
+template <class IO, class SC, class B>
+void rsla_scalars_io(IO& io, SC& c, B& b) {
+  io.pod(c.nw);
+  io.pod(c.have_prev);
+  io.pod(c.have_dprev);
+  io.pod(c.pending);
+  io.pod(c.nacc);
+  io.pod(c.rot_key);
+  io.pod(c.nwindow);
+  io.pod(b.cast);
+  io.pod(b.cast_abs);
+  io.pod(b.absorbed);
+  io.pod(b.removed);
+  io.pod(b.redshifted);
+  io.pod(b.clipped);
+  io.pod(b.debt);
+  io.pod(b.wsum);
+  io.pod(b.dwsum);
+  io.pod(b.inflight);
+  io.pod(b.nray);
+  io.pod(b.nray_max);
+  io.pod(b.ncast);
+  io.pod(b.nflag);
 }
 
 }  // namespace
@@ -381,6 +425,47 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     if (wver >= 12) {
       const std::int32_t lmax = s.cfg.ray_lside_max;
       o.pod(lmax);
+    }
+    // the correction rays for the reduced speed of light (version 14)
+    if (wver >= 14) {
+      const RslaState* D = s.rsla.get();
+      const std::int32_t have = D ? 1 : 0;  // 0: before the RT started (prep_rt makes the state)
+      o.pod(have);
+      if (D) {
+        RslaScalars sc;
+        sc.have_prev = D->have_prev;
+        sc.have_dprev = D->have_dprev;
+        sc.pending = D->pending;
+        sc.nacc = D->nacc;
+        sc.rot_key = D->rot_key;
+        sc.nwindow = D->nwindow;
+        RslaState::Budget bud = D->bud;
+        rsla_scalars_io(o, sc, bud);
+        o.vec(D->wacc);
+        o.vec(D->wprev);
+        o.vec(D->dwprev);
+        o.vec(D->pend);
+        o.vec(D->debt);
+        // the live rays in their order (the removed ones, n0 < 0, are
+        // skipped by the next merge anyway), in chunks
+        std::int64_t nlive = 0;
+        for (const DRay& r : D->rays) nlive += r.n0 >= 0;
+        o.pod(nlive);
+        std::vector<DRay> buf;
+        buf.reserve(std::size_t(1) << 20);
+        const auto flush = [&]() {
+          if (!buf.empty())
+            o.f.write(reinterpret_cast<const char*>(buf.data()),
+                      static_cast<std::streamsize>(buf.size() * sizeof(DRay)));
+          buf.clear();
+        };
+        for (const DRay& r : D->rays) {
+          if (r.n0 < 0) continue;
+          buf.push_back(r);
+          if (buf.size() == (std::size_t(1) << 20)) flush();
+        }
+        flush();
+      }
     }
     o.f.write(kMagic, 8);
     if (!o.f) throw std::runtime_error("error writing " + tmp);
@@ -764,6 +849,71 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
       throw std::runtime_error("checkpoint was written with ray_lside_max = " + std::to_string(lmax) +
                                " (its rays may have nside up to 2^" + std::to_string(lmax) +
                                "); this run has ray_lside_max = " + std::to_string(s.cfg.ray_lside_max) + ": " + path);
+  }
+  // the correction rays for the reduced speed of light (version 14)
+  std::int32_t have_rsla = 0;
+  if (ver >= 14) in.pod(have_rsla);
+  if (have_rsla) {
+    RslaScalars sc;
+    RslaState::Budget bud;
+    rsla_scalars_io(in, sc, bud);
+    if (sc.nw != kRslaNw) throw std::runtime_error("checkpoint: correction-ray state of another layout: " + path);
+    std::vector<float> wacc, wprev, dwprev, pend, debt;
+    in.vec(wacc);
+    in.vec(wprev);
+    in.vec(dwprev);
+    in.vec(pend);
+    in.vec(debt);
+    std::vector<DRay> rays;
+    in.vec(rays);
+    if (!s.cfg.rsla_correction)
+      throw std::runtime_error("checkpoint of a run with rsla_correction = 1 (it holds correction rays), "
+                               "this run has rsla_correction = 0: " + path);
+    rsla_init(s);
+    RslaState& D = *s.rsla;
+    if (wacc.size() != D.wacc.size() || wprev.size() != D.wprev.size() || pend.size() != D.pend.size())
+      throw std::runtime_error("checkpoint: correction-ray arrays of the wrong size: " + path);
+    D.wacc = std::move(wacc);
+    D.wprev = std::move(wprev);
+    D.pend = std::move(pend);
+    D.have_prev = sc.have_prev != 0;
+    D.have_dprev = sc.have_dprev != 0;
+    D.pending = sc.pending != 0;
+    D.nacc = sc.nacc;
+    D.rot_key = sc.rot_key;
+    D.nwindow = sc.nwindow;
+    D.bud = bud;
+    // rsla_extrap and rsla_debt may change at a restart: the previous
+    // change of the samples and the carried deficit are then started
+    // afresh (zero) or dropped
+    if (dwprev.size() == D.dwprev.size()) {
+      D.dwprev = std::move(dwprev);
+    } else if (dwprev.empty()) {
+      D.have_dprev = false;  // rsla_extrap switched on: no previous change yet
+    } else if (!D.dwprev.empty()) {
+      throw std::runtime_error("checkpoint: correction-ray arrays of the wrong size: " + path);
+    }
+    if (debt.size() == D.debt.size()) {
+      D.debt = std::move(debt);
+    } else if (!debt.empty() && !D.debt.empty()) {
+      throw std::runtime_error("checkpoint: correction-ray arrays of the wrong size: " + path);
+    } else if (io_rank()) {
+      std::fprintf(stderr, " read_checkpoint: rsla_debt changes at this restart (the carried deficit %s)\n",
+                   debt.empty() ? "starts at zero" : "of the checkpoint is dropped");
+    }
+    D.rays = std::move(rays);
+    if (io_rank())
+      std::fprintf(stderr,
+                   " read_checkpoint: %lld correction rays, %lld sampling intervals closed, substep %d of the "
+                   "current one\n",
+                   static_cast<long long>(D.rays.size()), static_cast<long long>(D.nwindow), D.nacc);
+  } else if (s.cfg.rsla_correction && s.rays.Nray > 0 && io_rank()) {
+    // rsla_init (prep_rt) sees the rays and takes the first sampling
+    // interval as the baseline only: D = 0 at the restart, so the
+    // absorption rate is continuous there
+    std::fprintf(stderr,
+                 " read_checkpoint: rsla_correction = 1, but the checkpoint has no correction rays: "
+                 "the correction starts from this restart\n");
   }
   in.f.read(m, 8);
   if (!in.f || std::memcmp(m, kMagic, 8) != 0)

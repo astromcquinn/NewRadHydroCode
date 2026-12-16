@@ -82,6 +82,10 @@ def main():
     ap.add_argument("--c-schedule-interp", type=int, default=0, choices=(0, 1),
                     help="1: c_reduced_schedule_interp = 1, the schedule continuous in x_HII,V "
                          "(linear between the plateau midpoints; docs/production_run.md section 1)")
+    ap.add_argument("--rsla-correction", type=int, default=0, choices=(0, 1),
+                    help="1: rsla_correction = 1, the correction rays for the reduced speed of light "
+                         "(docs/rsla_correction.md; a prototype: --backend serial only, tested with a "
+                         "constant --c-reduced); 0: off (default, no line written)")
     ap.add_argument("--nray-max-factor", type=int, default=16)
     ap.add_argument("--movie-dz", type=float, default=0.05)
     ap.add_argument("--movie-fields", default="fHI,temp,rhog",
@@ -290,6 +294,8 @@ def main():
             sys.exit("--backend amrex has no recombination radiation transport (--recomb-rad 0)")
         if a.N % 32:
             sys.exit("--backend amrex: N must be a multiple of the 32^3 boxes")
+    if a.rsla_correction and (a.backend == "amrex" or a.plane_parallel):
+        sys.exit("--rsla-correction 1 needs --backend serial and no --plane-parallel (docs/rsla_correction.md)")
     if a.nray_max_factor * a.N ** 3 >= 2 ** 31:
         sys.exit(f"--nray-max-factor {a.nray_max_factor} at N = {a.N}: Nray_max >= 2^31 overflows the "
                  f"int32 ray links (rays.hpp); use at most {(2 ** 31 - 1) // a.N ** 3}")
@@ -330,6 +336,9 @@ def main():
           + ([] if not a.c_schedule_interp else ["c_reduced_schedule_interp = 1"])),
         "rt_substep_carry = 1",
         f"ray_rotate = {a.ray_rotate}",
+        *([] if not a.rsla_correction else
+          ["# correction rays for the reduced speed of light (docs/rsla_correction.md)",
+           "rsla_correction = 1"]),
     ]
     for k in ("omegam", "omegab", "hubble0", "sigma8", "ns"):
         if getattr(a, k) is not None:

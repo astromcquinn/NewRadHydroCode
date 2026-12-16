@@ -198,6 +198,48 @@ cell, and a second copy during the merge. At 512³: 45 GB for the cell
 arrays and up to 110 GB of rays if every cell held 12 (the tests below end
 with 10 per cell). Not optimised.
 
+### Checkpoint and restart
+
+A run with `rsla_correction = 1` writes checkpoint version 14
+(`src/checkpoint.cpp`): the layout of version 13 with one block before the
+trailer. Runs without the flag write versions 10–13 as before, byte for
+byte.
+
+| in the block | |
+|---|---|
+| flag | 0 when the checkpoint was written before the RT started (nothing follows; `prep_rt` then makes the state as in a fresh run) |
+| sampling state | `have_prev`, `have_dprev`, `pending`, the substep within the interval (`nacc`), the rotation key of the interval, the number of closed intervals |
+| budget | the cumulative sums of the ` RSLA` line (no timers, so identical runs give identical files) |
+| per cell | `wacc`, `wprev`, `dwprev` (with `rsla_extrap` ≠ 0), `pend`: 13 floats each; the carried deficit (with `rsla_debt`): 10 floats |
+| rays | the live correction rays in their order, 68 bytes each (the removed ones are not written; the next merge skips them anyway) |
+
+Checkpoints are written at the end of a hydro step, which may be in the
+middle of a sampling interval; the per-substep scratch (the fixed-point
+deposit, the flags, the sort indices) is not stored. Size: 248 bytes per RT
+cell with the defaults plus 68 per live ray, i.e. 4.2 GB plus the rays at
+256³ (at most 13.7 GB of them if every cell held 12).
+
+Restart rules (`read_checkpoint`):
+
+* Same flag on both sides: the restarted run is byte-identical to the
+  uninterrupted one (fields, and the cumulative ` RSLA` budget line).
+* A checkpoint **without** correction rays (versions ≤ 13, or the flag 0)
+  continued **with** `rsla_correction = 1`: allowed, with a line on stderr.
+  D = 0 at the restart, and the first sampling interval only sets the
+  baseline of (1 − ĉ/c) u_B. The absorption rate ĉκu_B + cκD is therefore
+  continuous through the switch-on; what is missing is the D that the
+  earlier history of u_B would have sourced, which is absorbed or leaves the
+  mean free path in about λ_mfp/c. This is the way to switch the correction
+  on in an existing run.
+* A checkpoint **with** correction rays continued **without** the flag:
+  refused (the photons in flight would be dropped, a jump in Γ).
+* `rsla_nsample` may change at a restart; `rsla_extrap` and `rsla_debt` may
+  be switched (the previous change of the samples, or the carried deficit,
+  then starts at zero or is dropped, with a line on stderr); `c_reduced` may
+  change (the change of (1 − ĉ/c) u_B is a source like any other, §1).
+* At a restart with state, stderr reports the number of correction rays read
+  and the position in the sampling interval.
+
 ## 3. Differences from the preprint
 
 | | preprint (FlexRT) | here |
@@ -231,6 +273,26 @@ further on.
   log-normal field at 0.3c, 12 steps: ionised volume within 2 % and mean
   Γ_HI of the ionised cells within 3 % of full c; without the correction the
   volume is more than 5 % low.
+
+`tests/restart_check.py` (label `restart`; the script also compares the
+cumulative ` RSLA` budget lines of `Log/ray.log`, without their timers):
+
+* `restart_smoke_rsla`: the full loop (smoke problem, 0.3c), restarted from
+  the checkpoint of step 14 with correction rays in flight and on substep 3
+  of a sampling interval of 5; every file of the restarted run is
+  byte-identical to the uninterrupted run.
+* `restart_smoke_rsla_n7`: the same with `rsla_nsample = 7`,
+  `rsla_extrap = 0`, `rsla_debt = 0` and the recombination radiation.
+* `restart_smoke_rsla_prert`: a checkpoint written before the RT starts.
+
+Controls (2026-12-16, by hand): with any one of the restored items left out
+(the rays, each sampling array, the carried deficit, `nacc`, `pending`,
+`have_dprev`, the rotation key, the budget) `restart_smoke_rsla` fails.
+Also by hand: the on-the-fly problem (`tests/problems_full/onthefly`, 32³,
+0.3c, `rsla_nsample = 3`, `nray_max_factor = 16`, `zdata1 = 8.5 7.5 6.5`)
+restarted from step 24 with 373 117 correction rays in the checkpoint (11
+per cell): the next step is byte-identical to the uninterrupted run. Not a
+ctest (12 minutes).
 
 With the flag off the fast suite is unchanged (§6).
 
@@ -334,10 +396,12 @@ its cost per substep grows as c/ĉ while the number of substeps falls as ĉ/c.
   run (the preprint finds that single-step sampling biases Γ_HI low there;
   my estimate before implementing was σ_D/σ_B ≈ 2 (1 − ĉ/c) √(λ/6Δx)
   N_s^(−3/2), with the prefactor uncertain).
-* **Not in the checkpoint.** A restart drops the correction rays in flight
-  and starts sampling afresh (the first interval only sets the baseline). A
-  restarted run is therefore not identical to an uninterrupted one with the
-  flag on.
+* **Checkpoint:** done 2026-12-16 (§2, "Checkpoint and restart"). Not for
+  `rt_backend = amrex`, where the correction is refused anyway.
+* **`c_reduced_schedule` is not tested with the correction.** A change of ĉ
+  is a source term in the derivation (§1) and the code samples
+  (1 − ĉ/c) u_B with the ĉ of each substep, but no test changes ĉ during a
+  run: use a constant `c_reduced` for a first production-size run.
 * **The 2–3 % low Γ_HI at 0.1c in problem B** is not understood (§5).
 * **Serial/threaded ray tracing only**: refused with `rt_backend = amrex`
   (so no MPI and no refined levels), `rt_method = m1 | otvet`,

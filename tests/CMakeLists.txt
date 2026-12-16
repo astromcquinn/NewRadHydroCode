@@ -1196,6 +1196,35 @@ if(Python3_Interpreter_FOUND)
                      --set legacy_physics=0 --set deterministic_parallel=1
                      --set recomb_case=A --set recomb_rad=1)
     set_tests_properties(restart_smoke_recomb_prert PROPERTIES TIMEOUT 600 LABELS "restart;recomb")
+    # the correction rays for the reduced speed of light through the
+    # checkpoint (version 14, docs/rsla_correction.md section 6). Step 14 of
+    # the smoke problem at 0.3 c: correction rays in flight, and with
+    # rsla_nsample = 5 (7) the checkpoint falls on substep 3 (1) of a
+    # sampling interval. _n7 adds the recombination radiation and switches
+    # the extrapolation and the carried deficit off; _prert is a checkpoint
+    # written before the RT starts (no state yet).
+    add_test(NAME restart_smoke_rsla
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
+                     $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
+                     ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/rsla 14 --set legacy_rt=0
+                     --set legacy_physics=0 --set deterministic_parallel=1
+                     --set c_reduced=0.3 --set rsla_correction=1 --set rsla_nsample=5)
+    add_test(NAME restart_smoke_rsla_n7
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
+                     $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
+                     ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/rsla_n7 14 --set legacy_rt=0
+                     --set legacy_physics=0 --set deterministic_parallel=1
+                     --set c_reduced=0.3 --set rsla_correction=1 --set rsla_nsample=7
+                     --set rsla_extrap=0 --set rsla_debt=0
+                     --set recomb_case=A --set recomb_rad=1)
+    add_test(NAME restart_smoke_rsla_prert
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
+                     $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
+                     ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/rsla_prert 12 --set legacy_rt=0
+                     --set legacy_physics=0 --set deterministic_parallel=1
+                     --set c_reduced=0.3 --set rsla_correction=1)
+    set_tests_properties(restart_smoke_rsla restart_smoke_rsla_n7 restart_smoke_rsla_prert
+                         PROPERTIES TIMEOUT 600 LABELS "restart;physics")
     add_test(NAME restart_smoke_recomb_otvet
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
                      $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke

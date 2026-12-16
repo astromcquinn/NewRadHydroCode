@@ -108,7 +108,7 @@ struct Simulation {
   // Recombination radiation (recomb_rad = 1, recomb_rad.hpp); null otherwise.
   std::shared_ptr<RecombState> recomb;
   // Correction rays for the reduced speed of light (rsla_correction = 1,
-  // rsla_correction.hpp); null otherwise. Not in the checkpoint.
+  // rsla_correction.hpp); null otherwise. In the checkpoint (version 14).
   std::shared_ptr<RslaState> rsla;
   // The AMReX level of rt_backend = amrex (rt_backend.hpp); null otherwise.
   // Between hydro steps the rt and gas grids above hold its state; the rays

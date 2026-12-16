@@ -2544,3 +2544,27 @@ dropped by the user the same day: zooms keep `pm_refine = 1`.)
 * **Open for the user:** whether to go on to a production-size test (it
   needs the checkpoint, and the AMReX backend for more than one node);
   the defaults N_s and p; item 5.
+* **User, 2026-12-16:** "add the checkpoint support so we can try a 256^3
+  run....we can do AMReX later. (I like your departures)". So:
+  - The departures from the preprint (items 1–7 and 9 above, and the table
+    in `docs/rsla_correction.md` §3) are **confirmed**.
+  - Item 8 is replaced: the correction's state is in the checkpoint
+    (version 14, written only with `rsla_correction = 1`).
+  - The AMReX backend for the correction is deferred; the 256³ test runs on
+    the serial backend (one node, threads).
+* **Choices made with the checkpoint, not confirmed by the user:**
+  1. A checkpoint without correction rays may be continued with
+     `rsla_correction = 1` (the correction starts from the restart with
+     D = 0, so the absorption rate is continuous); a checkpoint with
+     correction rays is refused without the flag.
+  2. `rsla_extrap` and `rsla_debt` may be switched at a restart (the state
+     they need starts at zero or is dropped, with a line on stderr).
+  3. The budget is stored, the timers of the ` RSLA` line are not (identical
+     runs give identical checkpoint files).
+  4. `make_production.py --rsla-correction 1` writes the flag (serial
+     backend only).
+* **Open for the user:** which run the 256³ test repeats (suggested: the
+  20 Mpc/h speed-of-light set `$RUNS/sol/b20_c*` of
+  `docs/production_run.md` §1, at a constant 0.1c and 0.2c with the
+  correction, against its full-c run); `c_reduced_schedule` with the
+  correction is not tested.

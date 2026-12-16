@@ -217,8 +217,9 @@ void rsla_init(Simulation& s) {
   if (s.cfg.rsla_debt) R->debt.assign(nc * 2 * NF, 0.0f);
   R->slab.resize(s.cfg.Nrt);
   // A run that starts without radiation has the baseline u_B = 0. Otherwise
-  // (a restart: the correction's state is not in the checkpoint) the first
-  // interval only sets the baseline.
+  // (a restart from a checkpoint without the correction's state, i.e. the
+  // correction switched on at the restart) the first interval only sets the
+  // baseline. read_checkpoint replaces these with the stored state.
   R->have_prev = (s.rays.Nray == 0);
   R->have_dprev = R->have_prev;  // and its previous change is zero
   s.rsla = R;
