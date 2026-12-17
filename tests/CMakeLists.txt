@@ -10,6 +10,12 @@ add_test(NAME healpix COMMAND test_healpix)
 add_executable(healpix_tool healpix_tool.cpp)
 target_link_libraries(healpix_tool PRIVATE radray)
 
+# HEALPix levels 14-17 with 64-bit pixel indices, the packed ray index and
+# the ray kernels there (ray_lside_max, docs/zoom_turbulence.md section 4.4)
+add_executable(test_healpix_deep test_healpix_deep.cpp)
+target_link_libraries(test_healpix_deep PRIVATE radray)
+add_test(NAME healpix_deep COMMAND test_healpix_deep)
+
 add_executable(test_rays test_rays.cpp)
 target_link_libraries(test_rays PRIVATE radray)
 add_test(NAME rays COMMAND test_rays)
@@ -336,6 +342,23 @@ if(Python3_Interpreter_FOUND)
                    $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/lognormal_16src
                    ${CMAKE_CURRENT_BINARY_DIR}/photon_conserve)
   set_tests_properties(photon_conserve PROPERTIES TIMEOUT 900 LABELS "physics;multicell")
+  # ray_lside_max (docs/zoom_turbulence.md section 4.4): photons that circle
+  # a small periodic box beyond r_max(4096) = 4003 cells, which the original
+  # cap deletes and ray_lside_max = 17 keeps (nside up to 16384, pixel
+  # indices beyond 2^31); nightly: 16^3, the thread counts of
+  # deterministic_parallel
+  add_test(NAME ray_cap
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_cap_check.py
+                   $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/uniform_1src
+                   ${CMAKE_CURRENT_BINARY_DIR}/ray_cap)
+  set_tests_properties(ray_cap PROPERTIES TIMEOUT 1800 LABELS "physics;zoom" PROCESSORS 2
+                       ENVIRONMENT OMP_NUM_THREADS=1)
+  add_test(NAME ray_cap_threads
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_cap_check.py
+                   $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/uniform_1src
+                   ${CMAKE_CURRENT_BINARY_DIR}/ray_cap_threads --N 16 --threads 4)
+  set_tests_properties(ray_cap_threads PROPERTIES TIMEOUT 7200 LABELS "physics;zoom;nightly" PROCESSORS 8
+                       ENVIRONMENT OMP_NUM_THREADS=1 DISABLED $<NOT:$<BOOL:${RADRAY_NIGHTLY_TESTS}>>)
   # the nside_merge key (Config::nside_merge): 2 = no key bitwise, 4 and 1
   # reach the merge (the small pool of lognormal_16src_smallbuf merges;
   # docs/rt_moments.md section 8.6)
@@ -471,6 +494,12 @@ if(RADRAY_HAVE_PM)
   target_link_libraries(test_pm PRIVATE radray_pm)
   add_test(NAME pm_unit COMMAND test_pm)
   set_tests_properties(pm_unit PROPERTIES LABELS pm)
+  # several zoom regions: the tag boxes' arcs and merging rule, the
+  # multi-patch ics_levels.txt (docs/zoom_turbulence.md 4.2)
+  add_executable(test_zoom_regions test_zoom_regions.cpp)
+  target_link_libraries(test_zoom_regions PRIVATE radray)
+  add_test(NAME zoom_regions_unit COMMAND test_zoom_regions ${CMAKE_CURRENT_BINARY_DIR}/zoom_regions_unit)
+  set_tests_properties(zoom_regions_unit PROPERTIES LABELS "zoom")
   # pm_refine > 1 (docs/pm_refine.md): forces against Ewald, momentum
   add_executable(test_pm_refine test_pm_refine.cpp)
   target_link_libraries(test_pm_refine PRIVATE radray_pm)
@@ -930,6 +959,14 @@ if(Python3_Interpreter_FOUND)
                      --set zdata1=12 --set fields_every=1 --set hydro_scheme=unsplit)
     set_tests_properties(thread_full_unsplit_hydro_pm PROPERTIES TIMEOUT 1800 LABELS threads
                          ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
+    # the same with hydro_recon = ppm (docs/hydro_unsplit.md section 11)
+    add_test(NAME thread_full_unsplit_ppm_hydro_pm
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/thread_check.py
+                     ${CMAKE_CURRENT_BINARY_DIR}/thread_runs/full_unsplit_ppm $<TARGET_FILE:radhydro>
+                     ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/onthefly --quiet
+                     --set zdata1=12 --set fields_every=1 --set hydro_scheme=unsplit --set hydro_recon=ppm)
+    set_tests_properties(thread_full_unsplit_ppm_hydro_pm PROPERTIES TIMEOUT 1800 LABELS threads
+                         ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
     # pm_refine = 2 with Ndm = 2 N (docs/pm_refine.md): the threaded FFTW,
     # the refined mesh, FoF on the finer particles
     add_test(NAME thread_full_pm_refine
@@ -1322,6 +1359,73 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
       "launcher flags (OpenMPI defaults; empty for srun)")
   set(RADRAY_MPIEXEC_NP "-np" CACHE STRING "launcher flag for the rank count")
   set(amrex_runs ${CMAKE_CURRENT_BINARY_DIR}/amrex_runs)
+  # ray_lside_max on the backend (docs/zoom_turbulence.md section 4.4): the
+  # test ray_cap on 1, 2 and 3 ranks and 2 threads (RT only); in the full
+  # loop with the checkpoint (version 11) and the restart; nightly: with
+  # two refined levels around the source
+  add_test(NAME amrex_ray_cap
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_cap_check.py
+                   $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/uniform_1src
+                   ${amrex_runs}/ray_cap --threads 2
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3"
+                   --set rt_backend=amrex --set amrex_max_grid_size=4)
+  set_tests_properties(amrex_ray_cap PROPERTIES TIMEOUT 1800 LABELS "amrex;zoom" PROCESSORS 8
+                       ENVIRONMENT OMP_NUM_THREADS=1)
+  add_test(NAME amrex_ray_cap_full
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_cap_full_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/ray_cap_full
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
+  set_tests_properties(amrex_ray_cap_full PROPERTIES TIMEOUT 1800 LABELS "amrex;zoom;restart" PROCESSORS 8
+                       ENVIRONMENT OMP_NUM_THREADS=1)
+  add_test(NAME amrex_ray_cap_full_amr
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_cap_full_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/ray_cap_full_amr --amr
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
+  set_tests_properties(amrex_ray_cap_full_amr PROPERTIES TIMEOUT 7200 LABELS "amrex;amr;zoom;restart;nightly"
+                       PROCESSORS 8 ENVIRONMENT OMP_NUM_THREADS=1
+                       DISABLED $<NOT:$<BOOL:${RADRAY_NIGHTLY_TESTS}>>)
+  # The deep RT levels, rt_level_cells_max (docs/zoom_turbulence.md 4.4,
+  # "Deep levels"): five nested levels around a region that a source outside
+  # them ionises, the plain substep refused, the sub-cycled one byte-identical
+  # on 1, 2 and 3 ranks, 1 and 2 threads and through a restart; the nightly
+  # one with six levels until the front has crossed the finest region
+  add_test(NAME amrex_rt_deep_levels
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rt_deep_levels_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/rt_deep_levels --levels 5 --steps 4
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
+  set_tests_properties(amrex_rt_deep_levels PROPERTIES TIMEOUT 1800 LABELS "amrex;amr;zoom;restart" PROCESSORS 8
+                       ENVIRONMENT OMP_NUM_THREADS=1)
+  # three disjoint chains of deep levels under one level-1 region (separate
+  # sub-regions), sources inside one and outside all: one region per chain,
+  # byte-identical on 1, 2 and 3 ranks, 1 and 2 threads and through a
+  # restart, and the nesting check naming only the short chain
+  add_test(NAME amrex_rt_disjoint_levels
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rt_disjoint_levels_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/rt_disjoint_levels --levels 5 --steps 4
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
+  set_tests_properties(amrex_rt_disjoint_levels PROPERTIES TIMEOUT 1800 LABELS "amrex;amr;zoom;restart"
+                       PROCESSORS 10 ENVIRONMENT OMP_NUM_THREADS=1)
+  # the photon budget with and without the sub-cycling (RADRAY_RT_BUDGET):
+  # what the rays lose the cells absorb, and the photons entering the rays
+  # are the same (docs/zoom_turbulence.md 4.4, "the photons in flight")
+  add_test(NAME amrex_rt_budget
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rt_budget_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/rt_budget --steps 5)
+  set_tests_properties(amrex_rt_budget PROPERTIES TIMEOUT 1800 LABELS "amrex;amr;zoom" PROCESSORS 4
+                       ENVIRONMENT OMP_NUM_THREADS=2)
+  add_test(NAME amrex_rt_deep_levels6
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rt_deep_levels_check.py
+                   $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/make_ifront.py
+                   ${amrex_runs}/rt_deep_levels6 --levels 6 --steps 7
+                   --launch ${RADRAY_MPIEXEC} "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3")
+  set_tests_properties(amrex_rt_deep_levels6 PROPERTIES TIMEOUT 7200 LABELS "amrex;amr;zoom;restart;nightly"
+                       PROCESSORS 8 ENVIRONMENT OMP_NUM_THREADS=1
+                       DISABLED $<NOT:$<BOOL:${RADRAY_NIGHTLY_TESTS}>>)
   # The preheating floor on the RT backend (bitwise against the serial RT
   # on the source-free cooling test) and a Planck full loop on the three
   # backends (docs/production_run.md section 10)
@@ -1935,6 +2039,87 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                        --set amrex_max_grid_size=8 --set run_steps=6)
       set_tests_properties(amrex_pm_level_solve_identity_smoke PROPERTIES TIMEOUT 1800
                            LABELS "amrex;amrex_pm;level_solve" ENVIRONMENT OMP_NUM_THREADS=1 PROCESSORS 2)
+      # Static zoom levels (zoom_levels = 1, docs/zoom_turbulence.md section
+      # 4.2; label zoom): the committed MUSIC zoom (tests/data/music/zoom2.npz,
+      # base 32^3 with two levels) converted and run with multi-mass dark
+      # matter, the tags by particle mass class and the levels' gas from the
+      # level files (zoom_levels_check.py: the classes, the contamination
+      # diagnostic, the nesting, the finest level's gas against its file, the
+      # refusals, find_halos --zoom); from the problem directory that test
+      # writes: 1, 2 and 3 ranks byte-identical, and a bit-identical restart
+      # (the checkpoint with the mass classes, version 11)
+      add_test(NAME amrex_zoom_levels
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/zoom_levels_check.py
+                       ${amrex_runs}/zoom_levels ${PROJECT_SOURCE_DIR} $<TARGET_FILE:radhydro> $<TARGET_FILE:find_halos>)
+      set_tests_properties(amrex_zoom_levels PROPERTIES TIMEOUT 1800 LABELS "amrex;amrex_pm;amr;level_solve;zoom"
+                           ENVIRONMENT OMP_NUM_THREADS=2 PROCESSORS 2 FIXTURES_SETUP zoom_levels_problem)
+      set(zoom_sets --set legacy_rt=0 --set legacy_physics=0 --set fields_every=1 --set rt_backend=amrex
+                    --set hydro_scheme=unsplit --set hydro_backend=amrex --set amrex_hydro_max_grid_size=0
+                    --set pm_backend=amrex --set amrex_state=1 --set amrex_max_grid_size=16
+                    --set amrex_max_level=2 --set pm_level_solve=1 --set pm_refine=1 --set pm_level_subcycle=1
+                    --set zoom_levels=1 --set sf_overdensity=1.02 --set sf_efficiency=1 --set movie_dz=0
+                    --set run_steps=4)
+      add_test(NAME amrex_zoom_levels_ranks
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rank_check.py
+                       ${amrex_runs}/zoom_levels_ranks "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                       ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro>
+                       ${amrex_runs}/zoom_levels/problem --quiet ${zoom_sets}
+                       --set restart_every=1 --set restart_keep_latest=0)
+      set_tests_properties(amrex_zoom_levels_ranks PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom;full" ENVIRONMENT OMP_NUM_THREADS=1
+                           RUN_SERIAL TRUE FIXTURES_REQUIRED zoom_levels_problem)
+      add_test(NAME amrex_zoom_levels_restart
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
+                       $<TARGET_FILE:radhydro> ${amrex_runs}/zoom_levels/problem
+                       ${amrex_runs}/zoom_levels_restart 2 ${zoom_sets})
+      set_tests_properties(amrex_zoom_levels_restart PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom;restart" ENVIRONMENT OMP_NUM_THREADS=1
+                           FIXTURES_REQUIRED zoom_levels_problem)
+      # Several zoom regions per level (docs/zoom_turbulence.md 4.2, "Several
+      # disjoint regions per level"): two regions refined to level 2 under a
+      # shared level 1, cut from a uniform 128^3 Zel'dovich field
+      # (zoom_regions_check.py: the patch files, the tags per region, two
+      # separate finest regions, a gas slice each, the level solve per
+      # region against one solve over the level); from its problem: 1, 2 and
+      # 3 ranks and 1, 2 and 4 threads byte-identical, a bit-identical
+      # restart (checkpoint version 13, the patch table)
+      add_test(NAME amrex_zoom_regions
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/zoom_regions_check.py
+                       ${amrex_runs}/zoom_regions ${PROJECT_SOURCE_DIR} $<TARGET_FILE:radhydro>)
+      set_tests_properties(amrex_zoom_regions PROPERTIES TIMEOUT 1800 LABELS "amrex;amrex_pm;amr;level_solve;zoom"
+                           ENVIRONMENT OMP_NUM_THREADS=2 PROCESSORS 2 FIXTURES_SETUP zoom_regions_problem)
+      add_test(NAME amrex_zoom_regions_ranks
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rank_check.py
+                       ${amrex_runs}/zoom_regions_ranks "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                       ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro>
+                       ${amrex_runs}/zoom_regions/problem --quiet ${zoom_sets}
+                       --set restart_every=1 --set restart_keep_latest=0)
+      set_tests_properties(amrex_zoom_regions_ranks PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom;full" ENVIRONMENT OMP_NUM_THREADS=1
+                           RUN_SERIAL TRUE FIXTURES_REQUIRED zoom_regions_problem)
+      add_test(NAME amrex_zoom_regions_threads
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/thread_check.py
+                       ${amrex_runs}/zoom_regions_threads $<TARGET_FILE:radhydro>
+                       ${amrex_runs}/zoom_regions/problem --quiet ${zoom_sets})
+      set_tests_properties(amrex_zoom_regions_threads PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom" PROCESSORS 4
+                           FIXTURES_REQUIRED zoom_regions_problem)
+      add_test(NAME amrex_zoom_regions_restart
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
+                       $<TARGET_FILE:radhydro> ${amrex_runs}/zoom_regions/problem
+                       ${amrex_runs}/zoom_regions_restart 2 ${zoom_sets})
+      set_tests_properties(amrex_zoom_regions_restart PROPERTIES TIMEOUT 1800
+                           LABELS "amrex;amrex_pm;amr;level_solve;zoom;restart" ENVIRONMENT OMP_NUM_THREADS=1
+                           FIXTURES_REQUIRED zoom_regions_problem)
+      # T2 of the zoom ladder (docs/zoom_turbulence.md section 5): 32^3 with
+      # two zoom levels over the central eighth, multi-mass dark matter,
+      # hydro and the sink, against the uniform 128^3 run (nightly, on klone)
+      add_test(NAME amrex_zoom_t2
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/zoom_t2_check.py
+                       ${amrex_runs}/zoom_t2 "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                       ${RADRAY_MPIEXEC_NP} 2 $<TARGET_FILE:radhydro> $<TARGET_FILE:find_halos> ${PROJECT_SOURCE_DIR})
+      set_tests_properties(amrex_zoom_t2 PROPERTIES TIMEOUT 14400 LABELS "amrex;amrex_pm;amr;level_solve;zoom;nightly"
+                           ENVIRONMENT OMP_NUM_THREADS=2 PROCESSORS 4 DISABLED $<NOT:$<BOOL:${RADRAY_NIGHTLY_TESTS}>>)
     endif()
     # Stage F3 (docs/stage_f.md section 3): the I-front of one source in
     # uniform gas with a refined level over the central region, the front

@@ -120,8 +120,8 @@ using PTD = RayPC::ParticleTileType::ParticleTileDataType;
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE RayP load_ray(PTD const& p, int n) {
   RayP r;
-  r.nside = p.m_idata[0][n];
-  r.ipix = p.m_idata[1][n];
+  r.nside_pk = p.m_idata[0][n];
+  r.ipix_lo = p.m_idata[1][n];
   r.r = p.m_rdata[kR][n];
   r.dr = p.m_rdata[kDR][n];
   for (int d = 0; d < 3; ++d) {
@@ -135,8 +135,8 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE RayP load_ray(PTD const& p, int n) {
   return r;
 }
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void store_payload(PTD const& p, int n, const RayP& r) {
-  p.m_idata[0][n] = r.nside;
-  p.m_idata[1][n] = r.ipix;
+  p.m_idata[0][n] = r.nside_pk;
+  p.m_idata[1][n] = r.ipix_lo;
   p.m_rdata[kR][n] = r.r;
   p.m_rdata[kDR][n] = r.dr;
   for (int d = 0; d < 3; ++d) {

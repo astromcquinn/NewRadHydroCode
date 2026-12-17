@@ -131,8 +131,7 @@ static void test_split_clamp_cells() {
   P.nrtr = 32;
   P.hrtr = 16;
   rrk::RayP p;
-  p.nside = 4;
-  p.ipix = 37;
+  p.set_pix(4, 37);
   const double rmin8 = rmin_from_nside(8);
   p.r = static_cast<float>(rmin8 + 2.5);  // 2.5 cells past the split radius
   p.dr = -2.5f;
@@ -215,7 +214,7 @@ static void test_chain_ops() {
   Simulation& s = *sp;
   std::int64_t ix[5];
   ray_create(s, 5, ix);
-  for (int n = 0; n < 5; ++n) s.rays.at(ix[n]).nside = 4;
+  for (int n = 0; n < 5; ++n) s.rays.at(ix[n]).set_pix(4, 0);
   ray_insert_tail(s, ix[0], 1, 1, 1);
   ray_insert_tail(s, ix[1], 1, 1, 1);
   ray_insert_head(s, ix[2], 1, 1, 1);
@@ -235,7 +234,7 @@ static void test_chain_ops() {
   CHECK(s.rays.stat.ifree[s.rays.stat.nfree] == ix[2]);  // LIFO
   CHECK(s.rays.stat.ndel1 == 1);
   // freed ray keeps its data (zombie) until reused / deallocated
-  CHECK(s.rays.at(ix[2]).nside == 4);
+  CHECK(s.rays.at(ix[2]).nside() == 4);
   std::int64_t again;
   ray_create(s, 1, &again);
   CHECK(again == ix[2]);
@@ -260,8 +259,7 @@ static void test_split_conserves() {
     double v[3] = {G(rng), G(rng), G(rng)};
     const int ipix = healpix::vec2pix_nest(nside, v);
     const double nr = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    r.nside = nside;
-    r.ipix = ipix;
+    r.set_pix(nside, ipix);
     r.r = static_cast<float>(rmax_from_nside(nside) + 0.3);
     r.dr = -0.3f;
     for (int d = 0; d < 3; ++d) {
@@ -285,7 +283,7 @@ static void test_split_conserves() {
     double tot[kNfreq] = {0, 0, 0, 0, 0};
     for (auto k : d) {
       const Ray& q = s.rays.at(k);
-      CHECK(q.nside == std::min(2 * nside, rayp::nside_max));
+      CHECK(q.nside() == std::min(2 * nside, rayp::nside_max));
       const double len = std::sqrt(double(q.dx[0]) * q.dx[0] + double(q.dx[1]) * q.dx[1] +
                                    double(q.dx[2]) * q.dx[2]);
       CHECK(std::fabs(len - 1) < 1e-6);
@@ -327,7 +325,6 @@ static void test_merge_conserves() {
       double v[3];
       for (int d = 0; d < 3; ++d) v[d] = base[d] + 0.05 * G(rng);
       const double l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-      r.nside = 16;
       r.r = static_cast<float>(10 + U(rng));
       r.dr = static_cast<float>(rmax_from_nside(16) - r.r);
       for (int d = 0; d < 3; ++d) {
@@ -335,7 +332,7 @@ static void test_merge_conserves() {
         r.dx[d] = static_cast<float>(v[d] / l);
       }
       double vv[3] = {r.dx[0], r.dx[1], r.dx[2]};
-      r.ipix = healpix::vec2pix_nest(16, vv);
+      r.set_pix(16, healpix::vec2pix_nest(16, vv));
       for (int n = 0; n < kNfreq; ++n) {
         r.ngam[n] = static_cast<float>(1e-3 * (1 + U(rng)));
         r.nu[n] = static_cast<float>(cp::freq_init[n] * (1 + 0.1 * U(rng)));
@@ -442,8 +439,8 @@ static void test_ray_rotate() {
       const Ray& ry = t.rays.at(ir);
       double d[3] = {ry.dx[0], ry.dx[1], ry.dx[2]};
       CHECK(std::fabs(d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - 1) < 1e-6);
-      CHECK(ry.nside == rayp::nside_init);
-      CHECK(healpix::vec2pix_nest(rayp::nside_init, d) == ry.ipix);
+      CHECK(ry.nside() == rayp::nside_init);
+      CHECK(healpix::vec2pix_nest(rayp::nside_init, d) == ry.ipix());
       // each ray is a distinct pixel of the rotated frame (chain order is
       // not emission order)
       int match = -1;
@@ -461,7 +458,7 @@ static void test_ray_rotate() {
       }
       CHECK(match >= 0 && !used[match]);
       if (match >= 0) used[match] = true;
-      if (!mode) CHECK(ry.ipix == match);
+      if (!mode) CHECK(ry.ipix() == match);
       for (int a = 0; a < 3; ++a) mean[a] += d[a];
       for (int f = 0; f < kNfreq; ++f) ng += ry.ngam[f];
       ++n;

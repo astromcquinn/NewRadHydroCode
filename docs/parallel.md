@@ -156,13 +156,14 @@ tie and change the ray population locally; the statistics are unaffected.)
   used int64 for the slots (the chain heads `htoc_ray`, every local index).
   Code built by hand against such a library (`g++ … libradray.a`) must
   define `RADRAY_RAY_LINK64` too; CMake targets get it from the library.
-* **Checkpoints, version 11:** the bytes of a link (4 or 8) are written
-  before the rays, and the rays' links, `ray_index`, `ifree` and the free
-  pool have that width. A build reads the files of its own width; an int64
-  build also reads int32 files (versions ≤ 10 included) and widens them;
-  an int32 build refuses an int64 file with a message. A default build's
-  checkpoint differs from version 10 only by the version number and those
-  four bytes.
+* **Checkpoints, version 14** (version 11 on the branch; renumbered on
+  2026-12-17 when `main`, whose zoom runs had taken versions 11 to 13, was
+  merged in): a build with int64 links always writes version 14, which is
+  version 13's layout with the bytes of a link (8) before the rays; the
+  rays' links, `ray_index`, `ifree` and the free pool have that width. It
+  also reads the files with int32 links (versions ≤ 13) and widens them. A
+  default build writes versions 10 to 13 exactly as before and refuses a
+  file with int64 links with a message.
 * **Memory:** per live ray 96 B instead of 88 B. The `calloc` of the pool
   is `Nray_max` × 96 B of address space (825 GB for f = 64 at 512³), of
   which only the touched slots are resident.
@@ -187,8 +188,12 @@ log `$RUNS/rayf64/logs/step1-43678444.out`):
 | restart from a checkpoint of the 64-bit build | refused: "checkpoint has int64 ray links …" | (the suite's restart tests) |
 | the paper's Rays reference `reion512late` (512³, 40 Mpc/h, `nray_max_factor = 15`, built from 6658086) rerun from z = 100 for 36 steps, to z = 10.12 with 7.7·10⁸ live rays and merging since step 30 (`$RUNS/rayf64/check15.sh`, jobs 43679155 and 43679156): `stats.txt` of the 37 steps, the seven cubes of step 23 (`compare.py --rtol 0 --atol-frac 0`), the 980 movie slabs and `frames.txt` | identical | identical |
 
-A default build's checkpoint is 4 bytes longer than version 10 (the link
-width); the smoke problem's 64-bit one is 3.6 % longer.
+The checks above were made on the branch as it was then, where every
+build wrote the link width (version 11; a default build's checkpoint was 4
+bytes longer than version 10, the smoke problem's 64-bit one 3.6 % longer).
+After the renumbering a default build's checkpoint is unchanged, and the
+cross-build restarts were rerun in the cloud container on 2026-12-17
+(below).
 
 ## 5. Speedups
 
