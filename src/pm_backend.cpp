@@ -110,6 +110,12 @@ bool set_pm_backend_param(Config& c, const std::string& key, const std::string& 
     if (c.pm_level_subcycle != 0 && c.pm_level_subcycle != 1) throw std::runtime_error("pm_level_subcycle must be 0 or 1");
     return true;
   }
+  // several zoom regions: one level solve per connected region of a level
+  if (key == "pm_level_regions") {
+    c.pm_level_regions = std::stoi(val);
+    if (c.pm_level_regions < -1 || c.pm_level_regions > 1) throw std::runtime_error("pm_level_regions must be -1, 0 or 1");
+    return true;
+  }
   // 1 prints the MLMG residuals on rank 0; higher values print more
   if (key == "pm_mlmg_verbose") {
     c.pm_mlmg_verbose = std::stoi(val);
@@ -153,6 +159,7 @@ void copy_pm_backend_param(const Config& from, Config& to) {
   to.pm_mlmg_bottom_scale = from.pm_mlmg_bottom_scale;
   to.pm_mlmg_verbose = from.pm_mlmg_verbose;
   to.pm_level_subcycle = from.pm_level_subcycle;
+  to.pm_level_regions = from.pm_level_regions;
   to.zoom_levels = from.zoom_levels;
   to.zoom_tag = from.zoom_tag;
   to.zoom_tag_trim = from.zoom_tag_trim;

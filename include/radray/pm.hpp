@@ -94,6 +94,8 @@ struct PMConfig {
   // 6): the refined levels kicked, drifted and solved inside their hydro
   // substeps (the hydro hierarchy calls the PM); level 0 kicked once per step
   bool subcycle = false;
+  // pm_level_regions (config.hpp): -1 = on with several zoom regions
+  int level_regions = -1;
 
   static PMConfig make(int Ngas, int Ndm, bool mf = true, int refine = 1);
   static PMConfig make(const Config& cfg, bool mf = true) {
@@ -114,6 +116,7 @@ struct PMConfig {
     c.mlmg_bottom_scale = cfg.pm_mlmg_bottom_scale;
     c.mlmg_verbose = cfg.pm_mlmg_verbose;
     c.subcycle = c.level_solve && cfg.pm_level_subcycle != 0;
+    c.level_regions = cfg.pm_level_regions;
     if (cfg.amrex_state && cfg.amrex_pm_max_grid_size == 0)
       c.amrex_max_grid_size = cfg.pm_refine * cfg.amrex_max_grid_size;
     return c;

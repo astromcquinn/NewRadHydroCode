@@ -23,6 +23,8 @@ usage: run_suite.py <test> [--tier quick|full] [--scheme legacy|unsplit]
             analysed (the full tier writes ~7 GB per scheme; CTest nightly)
   --set K=V an extra driver key for every run (repeatable; e.g.
             dual_e_self=1). The results keep their names: use --results
+            (except hydro_recon=ppm: suffix _ppm, and its own limits where
+            tolerances.py has them)
 Results go to <results>/<test>_<tier>[_unsplit].json (default
 tests/hydro_suite/results for the full tier, <rundir>/results for quick);
 runs to <rundir>/<case>. Figures: analyze.py figures [... scheme].
@@ -48,6 +50,9 @@ class Ctx:
     def __init__(self, args):
         self.args = args
         self.scheme = args.scheme
+        # hydro_recon = ppm (docs/hydro_unsplit.md section 11): its own
+        # limits where they differ (tolerances.py), results suffix _ppm
+        self.ppm = any(x.replace(" ", "") == "hydro_recon=ppm" for x in args.set)
         self.rundir = os.path.abspath(args.rundir)
         self.driver = args.driver or hc.driver_path()
         self.fails = []
@@ -233,6 +238,8 @@ def main():
         if args.scheme != "unsplit":
             ap.error("--amr needs --scheme unsplit")
         suffix += f"_amr{args.amr}"
+    if any(x.replace(" ", "") == "hydro_recon=ppm" for x in args.set):
+        suffix += "_ppm"
     if args.rundir is None:
         args.rundir = os.path.join(hc.ROOT, "build", "hydro_suite_runs", args.tier + suffix)
     if args.results is None:
