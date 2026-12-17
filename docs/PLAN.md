@@ -2517,3 +2517,90 @@ dropped by the user the same day: zooms keep `pm_refine = 1`.)
      (`docs/hydro_tests.md` §13, note).
   9. One tube limit is widened for ppm (123 at N = 64) in `tolerances.py`;
      no pancake limit was changed.
+
+## The deep zooms' RT cost: the window, ĉ and the ray budget (2026-12-17)
+
+**Decided by Claude at the user's request** ("make the RT cost decision",
+2026-12-17), from the numbers of `docs/zoom_turbulence.md` §4.4 ("Cost")
+and §7. Nothing here changes code. The user can overrule any item; the
+second one departs from the production default they set on 2026-10-18 and
+is the one to look at.
+
+The question (§4.4): at 10 rays per fine cell the deep levels' rays cost
+10⁵–10⁶ core-h over z = 12 → 5, so the deep RT runs either over a short
+window or with fewer rays per fine cell, to be decided before Z2.
+
+1. **A window, not fewer rays.** A deep zoom ends 300 Myr after its region
+   is half ionized, or at z = 5 if that comes first. The cap of about 10
+   rays per fine cell (user, 2026-10-29) stays, during and after the
+   front's passage; no beams at the zoom boundary, no reduced pool.
+   - Why 300 Myr: C26 find E(k) ∝ k^(−5/3) from about 200 Myr after z_re
+     (§1); this adds 100 Myr of developed turbulence.
+   - Why not fewer rays: the front's structure inside the region is the
+     measurement, and at Z2 the full budget is affordable (item 4).
+   - No "RT off on the deep levels" switch is needed before the front
+     arrives: the deep levels then hold almost no rays and cost the
+     sub-cycling's fixed 8 core-h (Z2) per coarse substep.
+2. **The deep zooms run at a constant ĉ = 0.1c, not on the production
+   schedule.** The ray cost per Myr is proportional to ĉ. The schedule
+   (0.1c below x_HII,V = 0.25, then 0.2c, 0.3c, 0.5c from 0.25, 0.5, 0.75)
+   would make the window of item 3's region two to three times as
+   expensive (83 Myr at 0.1c, 99 at 0.2c, the remaining 120 at 0.3c and
+   0.5c: 2.1 to 3 times the cost at 0.1c, depending on the split; with
+   the 40 Mpc/h suite's history: x_V = 0.5 at z = 6.94).
+   - It also moves away from the user's condition for the zooms
+     (2026-10-22: ĉ ≲ 0.07c on a 1024³ rung; 0.1c misses it by 1.5×,
+     0.3c by 4×).
+   - What it costs: the schedule exists because ĉ sets the end of
+     reionization (`docs/production_run.md`, the `runs/sol` study). The
+     box of a zoom run at 0.1c therefore ends reionization later than the
+     base run. The window of an early region closes before that matters
+     (z ≈ 6.2 for z_re = 8.5).
+3. **The first Z2 region is one ionized early,** while the box has
+   x_HII,V < 0.25 (z ≳ 7.7 in the 40 Mpc/h suite). Until then the schedule
+   is at 0.1c too, so the zoom run and the base run that the region was
+   chosen from have the same ĉ, and the region's z_re is the base run's.
+   The user's choice of regions on both axes (density and ionization
+   time, 2026-10-22) stands: the late region follows once the cost is
+   measured, and its z_re has to be taken from a base run at constant
+   0.1c.
+4. **Budget and stop rule for Z2: 2 × 10⁵ core-h** (about 8 days of the
+   992 owned klone cores) for the deep-level RT.
+   - Estimate for z_re = 8.5: about 1300 coarse substeps from z = 12 to
+     the front at 8 core-h, and about 1300 in the window at 32–92 core-h
+     (24–84 for the rays at 0.2–0.7 core-µs per crossing, plus the fixed
+     8): 0.5–1.3 × 10⁵ core-h. At the 1 core-µs per crossing that run A
+     of §7 suggests, 1.8 × 10⁵.
+   - After the first 100 coarse substeps with the front inside the
+     region, measure the core-h per coarse substep and the rays per fine
+     cell. Above 150 core-h per coarse substep, stop and report instead
+     of continuing.
+   - The other costs of §7's table (hydro, cell physics: 3 × 10⁴ core-h)
+     come on top.
+5. **Z3 waits for Z2's measurement and is not run on klone at this
+   budget.** With the same window and ĉ: 80–260 core-h per coarse substep
+   (390 at 1 core-µs) plus 25 fixed, 0.2–0.6 × 10⁶ core-h, one to four
+   weeks of every owned core. It belongs in the allocation proposal (§8).
+   If it has to shrink, the levers in this order:
+   1. a smaller ray pool on the deep levels once the finest level is
+      ionized (x_HII,V > 0.99 there), a new flag;
+   2. ĉ = 0.05c, which meets the user's condition with margin and halves
+      the cost, but changes the history before the front (the region's
+      z_re);
+   3. the beams of §4.4.
+
+**The basis and its weak points.**
+- The per-crossing cost (0.2–0.7 core-µs) is extrapolated from a 32³
+  level on 4 threads (§4.4). Run A of §7 (5.3 × 10⁷ rays, 248 ns wall per
+  ray and substep on 32 cores, level-3 rays moving 8 cells per coarse
+  substep) gives about 1 core-µs. The upper figures are the ones to plan
+  with.
+- 10 rays per fine cell is a cap; the estimate assumes both deep regions
+  (level 3 and level 5, 1024³ cells each) sit at it for the whole window.
+  The measured test levels held fewer (§4.4).
+- The coarse substep is §4.4's 0.23 Myr at z = 7 and 0.1c (Δx₀ =
+  39 kpc/h), scaled as 1/(1 + z); cosmic times from the matter-dominated
+  t ∝ (1 + z)^(−3/2).
+- The redshifts of x_HII,V = 0.25 and 0.75 are read off the 40 Mpc/h
+  suite's history between its tabulated points (x_V = 0.1, 0.5, 0.99);
+  a zoom base box with other sources or another size shifts them.

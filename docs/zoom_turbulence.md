@@ -1036,8 +1036,16 @@ and the functions after `check_nesting`).
 - That puts the deep levels at 1e5–1e6 core-h for the full history.
   These are extrapolations from a 32³ level on 4 threads.
 - The budget, not the transport, is then the limit. Running the deep RT
-  over a short window, or with fewer rays per fine cell, has to be
+  over a short window, or with fewer rays per fine cell, had to be
   decided before Z2.
+- **Decided 2026-12-17** (`docs/PLAN.md`, "The deep zooms' RT cost"): a
+  window, not fewer rays. A deep zoom ends 300 Myr after its region is
+  half ionized, runs at a constant ĉ = 0.1c instead of the production
+  schedule, and keeps about 10 rays per fine cell. The first Z2 region is
+  one ionized while the box has x_HII,V < 0.25. Z2's deep-level RT has
+  2 × 10⁵ core-h and a stop rule at 150 core-h per coarse substep
+  (estimate 0.5–1.3 × 10⁵, or 1.8 × 10⁵ at 1 core-µs per crossing). Z3
+  (0.2–0.6 × 10⁶ core-h with the same window) waits for Z2's measurement.
 
 **Several disjoint boxes at one level** (tested 2026-12-12, test
 `amrex_rt_disjoint_levels`, `tests/rt_disjoint_levels_check.py`). The
