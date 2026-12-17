@@ -192,8 +192,20 @@ The checks above were made on the branch as it was then, where every
 build wrote the link width (version 11; a default build's checkpoint was 4
 bytes longer than version 10, the smoke problem's 64-bit one 3.6 % longer).
 After the renumbering a default build's checkpoint is unchanged, and the
-cross-build restarts were rerun in the cloud container on 2026-12-17
-(below).
+cross-build restarts were rerun on the merged tree in the cloud container
+on 2026-12-17 (gcc 13.3, no AMReX; the smoke problem,
+`restart_check.py --restart-exe`):
+
+| run that wrote the checkpoint | version written, default / 64-bit build | default writes, 64-bit build restarts | 64-bit build writes and restarts | 64-bit build writes, default restarts |
+|---|---|---|---|---|
+| legacy pool, restart at step 13 | 10 / 14 | identical, 44 files | identical, 44 files | refused: "checkpoint has int64 ray links …" |
+| deterministic pool (`legacy_rt = 0`, `legacy_physics = 0`, `deterministic_parallel = 1`), restart at step 14 | 10 / 14 | identical, 27 files | identical, 27 files | refused |
+| the same with `ray_lside_max = 14` | 12 / 14 | identical, 27 files | identical, 27 files | refused |
+
+Not checked there: a 64-bit build reading a zoom run's checkpoint
+(versions 11 and 13, the mass classes and the patch table). Those need
+the AMReX backend, which neither that container nor the CI build has; the
+block is read by the same lines in both builds and holds no ray links.
 
 ## 5. Speedups
 
