@@ -314,6 +314,24 @@ run does, and the parameters:
   that box; `amrex_n_error_buf` and AMReX's nesting add the shells. The
   density criterion is off unless `zoom_density_tag = 1`;
   `amrex_refine_box` still acts.
+* **Density levels inside the zoom (`zoom_density_level`, 2026-12-13,
+  branch `zoom-amr-cost`).** With `zoom_density_tag = 1` the density
+  criterion acts only on the levels ≥ `zoom_density_level` (default 0:
+  every level, the behaviour without the key). For density-only levels
+  inside a zoom, set `amrex_max_level` above the finest zoom class and
+  `zoom_density_level` to that class. The threshold is still
+  `amrex_refine_mass` × 8^l relative to the base cell. A value > 0 also
+  confines the density tags to the zoom. On level l they are cut to the
+  tag box of level min(l, fz) refined to level l, where fz is the finest
+  level with a tag box. That box loses `amrex_blocking_factor` + 2
+  `amrex_n_error_buf` cells of the finest zoom level on every face.
+  Without the margin, a dense cell near the face of the finest zoom level
+  grows that level and its parents at every regrid, through AMReX's
+  proper nesting. Test: section 3d of `tests/zoom_levels_check.py`.
+  Several zoom regions (`zoom-multi`) have no single tag box, so a run
+  with several regions and `zoom_density_level > 0` is refused at
+  start-up. The cost of these levels is in §7, "Density levels inside
+  the zoom".
 * **The trimmed box and the periodic boundary (user decisions
   2026-12-10).** `zoom_tag_trim` (default 0.01): each level's box may
   leave out that fraction of its tagging particles along each axis, half
@@ -1406,6 +1424,70 @@ rays and 3.7× the RT. The "rays" line above assumes 10⁸–10⁹ in flight;
 with the zoom region holding the sources of interest, size the ray pool
 from the finest level's cell count, not the base grid's, and expect the RT
 to dominate the hydro until the refined cell count is large.
+
+**Density levels inside the zoom** (2026-12-17, runs
+`radhydro/runs/zoom_amr_cost/{A,B,C}`, analysis `figs/cost.py`,
+`figs/cost.txt`, figures `figs/cost.png` and `figs/<run>_slices.png`).
+
+Setup common to all three runs:
+- box: 20 Mpc/h, 128³ base, Ndm = 128;
+- static zoom levels 1–3 on a 2.5 Mpc/h region, so level 3 is 1024³
+  effective with 19.5 kpc/h cells;
+- RT: rays, `rt_backend = amrex`, `rt_level_cells_max = 2`;
+- run from z = 270 to z ≈ 6, on ckpt-g2 with 8 ranks × 4 threads.
+
+The three runs:
+- **A:** the zoom levels only.
+- **B:** adds level 4 where ρ > 8 ρ̄ on level 3 (`zoom_density_level = 3`,
+  `amrex_refine_mass = 1/64`).
+- **C:** adds level 5 where ρ > 64 ρ̄ on level 4, giving 4.9 kpc/h cells.
+
+| | A | B | C |
+|---|---|---|---|
+| refined cells at z ≈ 6.1–6.4 (L1+L2+L3 / L4 / L5) | 4.64 M / – / – | 4.64 M / 1.60 M / – | 4.64 M / 1.73 M / 0.61 M |
+| density-level cells / level-3 cells | 0 | 0.43 | 0.64 |
+| cumulative wall time to z = 6.4 (ratio to A) | 1.73 h | 2.59 h (1.50) | 3.50 h (2.03) |
+| RT time to z = 6.4, ratio to A | 1 | 1.52 | 2.03 |
+| hydro time to z = 6.4, ratio to A | 1 | 1.26 | 2.05 |
+| RT, hydro share of the whole run | 96.6 %, 3.1 % | 97.1 %, 2.7 % | 95.5 %, 4.1 % |
+| rays in flight, last step | 5.3 × 10⁷ | 6.5 × 10⁷ | 6.8 × 10⁷ |
+| RT wall time per ray per RT substep, last 3 steps | 248 ns | 336 ns | 446 ns |
+| peak RSS, largest rank (last job segment) | 6.7 GB | 14.3 GB | 13.9 GB |
+| whole run, core-hours (32 cores), to z | 111, 5.62 | 165, 5.69 | 171, 5.92 |
+
+The ratio to A holds within ±10 % from z = 12 down to z = 6.4: B costs
+1.4–1.5× A and C costs 1.8–2.0× A. Three findings:
+
+- **The RT pays, not the hydro.** The ray count grows only 21–27 %. The
+  cost per ray and substep grows 1.35× (B) and 1.8× (C): a ray in a
+  refined cell takes more segments and more splits per substep. The
+  hydro grows with the cell count (2.05× in C for 1.5× the refined
+  cells), but it stays under 5 % of the total.
+- **The zoom-scale turbulence does not change.** The rms vorticity in the
+  slice plane, block-averaged to level-3 cells in all three runs, agrees
+  within 10 % at matched redshift (B and C up to 10 % higher before
+  overlap). Example values, in units of 10⁻⁵ code: 5.2 / 5.6 / 5.7 at
+  z = 9.34 and 17 / 16 / 16 at z ≈ 5.6–5.9. In all three it grows 3×
+  from z = 9.3 to z ≈ 5.7, most of it after the I-front passes.
+- **The clumping changes only in dense gas.** Over the reduced zoom cube
+  at z ≈ 5.6–5.9 (A / B / C):
+  - all gas: C_ρ = 9.1 / 12.9 / 13.4;
+  - below 100 ρ̄: C_ρ = 4.2 / 4.7 / 4.4 and the recombination clumping
+    C_R = 3.0 / 3.3 / 3.1.
+  The extra levels resolve the halos, not the IGM. Reionization of the
+  zoom ends slightly later with more levels: x_HII,V = 0.081 / 0.072 /
+  0.071 at z = 9.34.
+
+Caveats:
+- Each run is a single realisation, and the step redshifts drift apart
+  after z ≈ 7.5, so C's final epoch is z = 5.92, not 5.6.
+- The ckpt-g2 jobs were pre-empted and restarted on different nodes, so
+  per-step times carry node-to-node scatter.
+- The vorticity comes from one plane, not the volume.
+
+For the turbulence programme: one density level costs 1.5× and two cost
+2×, with no gain in the level-3 vorticity. Leave them off unless the
+dense gas itself is the target (clumping in halos, sinks).
 
 ## 8. The allocation proposal
 
