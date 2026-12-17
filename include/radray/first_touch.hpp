@@ -1,26 +1,28 @@
-// NUMA page placement of the large arrays by parallel first touch
-// (docs/cache_locality.md).
+// NUMA page placement of the ray pool read from a checkpoint by parallel
+// first touch (docs/cache_locality.md).
 //
 // Linux places an anonymous page on the NUMA node of the thread that first
-// writes it. std::vector<T>(n) / assign(n, 0) zero-fill on the calling
-// thread, so every page of a grid array would sit on the node of the main
-// thread and the threads of the other socket would sweep it remotely, through
-// one socket's memory controllers. first_touch_zero() releases the pages of
-// an all-zero vector (madvise MADV_DONTNEED: private anonymous memory then
-// reads back as zero on the next access) and writes the zeros again from a
-// parallel loop with the static schedule over k-planes that the grid sweeps
-// use (prep_rt, calc_rt_1, post_rt: `omp for schedule(static)` over krt), so
-// each thread's planes land on its own node. The values do not change (zero
-// before and after): it affects only where the pages live, never a result.
-// Serial runs and small arrays (par::worth) are left alone.
+// writes it. A checkpoint read fills the ray pool from the main thread, so
+// after a restart every page of the pool would sit on the main thread's node
+// (until the kernel's automatic NUMA balancing migrates some of them, which
+// costs time of its own). first_touch_overwrite() releases the pages of the
+// slots about to be read (madvise MADV_DONTNEED) and writes them from a
+// parallel loop with the static schedule over the slots, so the pool's pages
+// are spread over the nodes of the threads before the read. It affects only
+// where the pages live, never a value: the contents are overwritten by the
+// read. Serial runs and small arrays (par::worth) are left alone.
+//
+// (The same first touch of the grid arrays, in the static schedule over
+// k-planes of the grid sweeps, was measured and dropped: radiative_physics
+// and the output became slower at 128^3 on 192 threads; docs/cache_locality.md.)
 #pragma once
 
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <type_traits>
-#include <vector>
 
 #include "radray/parallel.hpp"
 
@@ -40,24 +42,6 @@ inline void release_pages(void* p, std::size_t bytes) {
   const std::uintptr_t a0 = (b + page - 1) & ~(page - 1);
   const std::uintptr_t a1 = e & ~(page - 1);
   if (a1 > a0) (void)::madvise(reinterpret_cast<void*>(a0), a1 - a0, MADV_DONTNEED);
-}
-
-// v must hold zeros only (just allocated by assign/resize from empty).
-// nplane: the k-planes of the grid the array describes (v.size() = nplane *
-// the elements of one plane, i fastest, components inside a cell); each
-// thread first-touches the planes the static schedule over planes gives it.
-// nplane = v.size() treats every element alone (static over elements).
-template <class T>
-void first_touch_zero(std::vector<T>& v, std::int64_t nplane) {
-  static_assert(std::is_trivially_copyable<T>::value, "first_touch_zero: trivial types only");
-  const std::int64_t n = static_cast<std::int64_t>(v.size());
-  if (n == 0 || nplane <= 0 || n % nplane != 0 || max_threads() <= 1 || !worth(n)) return;
-  const std::int64_t m = n / nplane;
-  release_pages(v.data(), v.size() * sizeof(T));
-  T* p = v.data();
-#pragma omp parallel for schedule(static)
-  for (std::int64_t k = 0; k < nplane; ++k)
-    for (std::int64_t q = 0; q < m; ++q) p[k * m + q] = T{};
 }
 
 // The n elements at p are about to be overwritten whole (a checkpoint read

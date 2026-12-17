@@ -15,7 +15,6 @@
 #include <stdexcept>
 #include <vector>
 
-#include "radray/first_touch.hpp"
 #include "radray/hydro_backend.hpp"
 #include "radray/kernels/hydro_mh.hpp"
 #include "radray/parallel.hpp"
@@ -409,7 +408,6 @@ void init_unsplit_state(const Config& cfg, const Units& un, GasGrid& gas, HydroS
   if (fold_frame(gas, hs)) hs.ucounters.frame_shift = 1;
   if (gas.has_e()) return;
   gas.e.assign(static_cast<std::size_t>(gas.ncell), 0.0f);
-  par::first_touch_zero(gas.e, gas.N);  // pages placed by k-plane (docs/cache_locality.md)
   for (std::int64_t c = 0; c < gas.ncell; ++c) gas.e[c] = unsplit_init_e(gas.u_p(c), un);
 }
 

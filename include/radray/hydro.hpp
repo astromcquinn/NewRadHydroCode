@@ -85,7 +85,6 @@ struct HydroState {
   void allocate(int n) {
     N = n;
     v.assign(static_cast<std::size_t>(3) * n * n * n, 0.0f);
-    par::first_touch_zero(v, n);  // pages placed by k-plane (docs/cache_locality.md)
   }
   float* v_p(std::int64_t c) { return &v[c * 3]; }
 };

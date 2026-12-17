@@ -125,12 +125,7 @@ struct In {
     if (expect >= 0 && n != expect)
       throw std::runtime_error("checkpoint does not match this run (array size " +
                                std::to_string(n) + " != " + std::to_string(expect) + "): " + path);
-    // an array read into an empty vector (gas.e on a restart): its zero
-    // pages placed by parallel first touch before the serial read fills them
-    // (static over elements; par::first_touch_zero, docs/cache_locality.md)
-    const bool fresh = v.empty();
     v.resize(static_cast<std::size_t>(n));
-    if (fresh) par::first_touch_zero(v, n);
     if (n) f.read(reinterpret_cast<char*>(v.data()), static_cast<std::streamsize>(n * sizeof(T)));
     if (!f) throw std::runtime_error("checkpoint truncated: " + path);
   }
