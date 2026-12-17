@@ -121,7 +121,9 @@ int amrex_hydro_leaf_regions();
 void amrex_hydro_gas_slice_stack(int axis, int leaf, std::vector<GasSliceLevel>& out, int& leaf_level);
 // The connected regions of refined level lev (0 without the level).
 int amrex_hydro_level_regions(int lev);
-void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag);
+// density_level (zoom_density_level): the density criterion acts only on
+// the levels >= it (0: every level).
+void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag, int density_level = 0);
 // Several zoom regions: the tag boxes of every level, 7 numbers each (level,
 // first cell and count per axis; zoom::RegionBox), tagged in addition to
 // (and in place of an empty) amrex_hydro_set_zoom_tags box list.

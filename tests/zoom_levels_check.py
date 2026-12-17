@@ -26,7 +26,10 @@ the rank and restart tests of tests/CMakeLists.txt run from it) and checks:
 2. zoom_gas_ics = 0 runs (the levels from the parent), and its finest level
    differs from the level file by about the file's difference from its
    parent.
-3. The refusals: the serial PM, pm_refine = 2.
+3. The refusals: the serial PM, pm_refine = 2; a region across the periodic
+   boundary; zoom_tag_trim against one stray particle; zoom_density_level:
+   a density-only level above the zoom stays inside the finest zoom level
+   and leaves the zoom levels unchanged.
 4. find_halos --zoom reads the last snapshot.
 """
 import argparse
@@ -282,6 +285,43 @@ def main():
             fails.append(f"zoom_tag_trim = 0.01: one stray particle changed the tag box of level {lv}")
         if not tn_[3] > t0_[3]:
             fails.append(f"zoom_tag_trim = 0: the stray particle did not stretch the tag box of level {lv}")
+
+    # 3d. zoom_density_level: one density-only level above the zoom
+    # (amrex_max_level = nlev, zoom_density_tag = 1); refine_mass 8^-(nlev-1)
+    # puts the threshold at the mean density on the finest zoom level, so
+    # about half of its cells are tagged. With zoom_density_level = nlev - 1
+    # the zoom levels stay the class boxes and the new level lies inside the
+    # finest zoom level; with 0 the same threshold refines the base by
+    # density outside the region.
+    # (blocking factor 4: the density tags keep blocking factor + 2 error
+    # buffers = 6 cells of the finest zoom level from its faces, which
+    # leaves 6 of this small region's 18)
+    bf4 = ["--set", "amrex_blocking_factor=4", "--set", "run_steps=1"]
+    dens = bf4 + ["--set", f"amrex_max_level={nlev}", "--set", "zoom_density_tag=1",
+                  "--set", f"amrex_refine_mass={8.0 ** -(nlev - 1)!r}"]
+    zd = {}
+    ob = os.path.join(work, "density_none")
+    run([a.exe, prob, ob] + ZOOM + bf4, ob + ".log")
+    zb4 = keyvals(os.path.join(ob, "step_0001", "zoom.txt"))
+    for name, dl in (("dlev", nlev - 1), ("dlev0", 0)):
+        od = os.path.join(work, "density_" + name)
+        run([a.exe, prob, od] + ZOOM + dens + ["--set", f"zoom_density_level={dl}"], od + ".log")
+        zd[name] = keyvals(os.path.join(od, "step_0001", "zoom.txt"))
+    for name, dl in (("dlev", nlev - 1), ("dlev0", 0)):
+        print(f"zoom_density_level = {dl}: " +
+              "; ".join(f"grid {lv} {zd[name].get(f'grid {lv}', '-')}" for lv in range(1, nlev + 1)))
+    d1 = zd["dlev"]
+    for lv in range(1, nlev):
+        if d1[f"grid {lv}"] != zb4[f"grid {lv}"]:
+            fails.append(f"zoom_density_level: zoom level {lv} changed ({d1[f'grid {lv}']} vs {zb4[f'grid {lv}']})")
+    if f"grid {nlev}" not in d1:
+        fails.append("zoom_density_level: no density level above the zoom")
+    else:
+        gz, gd = ivec(d1[f"grid {nlev - 1}"]), ivec(d1[f"grid {nlev}"])
+        if not (np.all(gd[:3] >= 2 * gz[:3]) and np.all(gd[3:6] <= 2 * gz[3:6] + 1)):
+            fails.append(f"zoom_density_level: the density level {gd[:6]} is not inside the finest zoom level {gz[:6]}")
+    if ivec(zd["dlev0"]["grid 1"])[6] <= ivec(zb4["grid 1"])[6]:
+        fails.append("zoom_density_level = 0 did not refine the base by density (the test's threshold is too high)")
 
     # 4. the halo finder on the multi-mass snapshot
     if xvf:

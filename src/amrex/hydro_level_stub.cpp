@@ -15,7 +15,7 @@ int amrex_hydro_finest_level() { return 0; }
 void amrex_hydro_write_levels(const std::string&) {}
 void amrex_hydro_read_levels(const Config&, int, const std::string&) { throw std::runtime_error("hydro_backend = amrex: this build has no AMReX"); }
 void amrex_hydro_release() {}
-void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>&, bool) {
+void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>&, bool, int) {
   throw std::runtime_error("zoom_levels = 1: this build has no AMReX (cmake -DRADRAY_AMREX=ON)");
 }
 void amrex_hydro_set_level_ics(const std::string&, LevelIcsCell) {

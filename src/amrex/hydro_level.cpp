@@ -187,7 +187,8 @@ struct LevelData {
 //   tag:  the tags by particle mass class, one box per level (boxes[6 l ..]:
 //         the first level-l cell and the count per axis, a periodic arc;
 //         count 0 = none), from amrex_pm_zoom_boxes before every call;
-//         density: the gas-overdensity tagging stays on in addition;
+//         density: the gas-overdensity tagging stays on in addition, on
+//         the levels >= density_level (zoom_density_level);
 //   ics:  the refined levels made by the next regrid are filled from
 //         u_gas.init.L<l> where the file covers them (one shot: a run from
 //         initial conditions arms it before its first hydro call).
@@ -196,6 +197,7 @@ struct LevelData {
 //         axis), from amrex_pm_zoom_regions; used instead of boxes when set.
 struct ZoomHooks {
   bool tag = false, density = true;
+  int density_level = 0;
   std::vector<std::int64_t> boxes;
   std::vector<std::int64_t> rboxes;
   bool ics = false;
@@ -223,6 +225,7 @@ class HydroLevel {
     for (int m = 0; m < Config::kRefineBoxInts; ++m) refine_box[m] = cfg.amrex_refine_box[m];
     refine_nbox = cfg.amrex_refine_nbox;
     refine_nchain = std::max(1, cfg.amrex_refine_nchain);
+    density_margin = cfg.amrex_blocking_factor + 2 * cfg.amrex_n_error_buf;
     refine_box_fine = cfg.amrex_refine_box_fine;
     const ax::RealBox rb({0., 0., 0.}, {double(N_), double(N_), double(N_)});  // dx = 1 (cell units)
     const ax::Array<int, 3> per{1, 1, 1};
@@ -305,6 +308,11 @@ class HydroLevel {
   int finest_ever = 0;  // the deepest level used so far (the timers line)
   double refine_mass = 8;
   int regrid_every = 1;
+  // zoom_density_level > 0: the density tags keep this many cells of the
+  // finest zoom level away from the faces of the zoom (blocking factor + 2
+  // error buffers: room for the density levels' buffers, blocking and
+  // proper nesting inside the finest zoom level)
+  int density_margin = 0;
   int refine_box[Config::kRefineBoxInts] = {0, 0, 0, -1, -1, -1};
   int refine_nbox = 0;
   int refine_nchain = 1;  // amrex_refine_box_fine's disjoint chains
@@ -557,13 +565,40 @@ class HydroLevel {
   void tag(int lev, ax::TagBoxArray& tags) {
     // zoom_tag: the box of the cells holding a particle of a class > lev (a
     // periodic arc per axis); the density criterion only with zoom_density_tag
-    const bool zdens = !g_zoom.tag || g_zoom.density;
+    const bool zdens = !g_zoom.tag || (g_zoom.density && lev >= g_zoom.density_level);
     const double thr = zdens ? rho_avg * refine_mass * std::ldexp(1.0, 3 * lev) : HUGE_VAL;
     std::int64_t zb[6] = {0, 0, 0, 0, 0, 0};
     if (g_zoom.tag && static_cast<std::size_t>(6 * lev + 5) < g_zoom.boxes.size())
       for (int m = 0; m < 6; ++m) zb[m] = g_zoom.boxes[static_cast<std::size_t>(6 * lev + m)];
     const bool have_zoom = zb[3] > 0 && zb[4] > 0 && zb[5] > 0;
     const int NL = N << lev;
+    // zoom_density_level > 0: the density tags only inside the zoom: the tag
+    // box of level min(lev, fz) refined to this level, fz the finest level
+    // with a tag box (the box of the finest-class particles), less a margin
+    // of density_margin cells of level fz + 1 on every face. Without it a
+    // density tag near the edge of the finest zoom level makes AMReX grow
+    // that level and its parents (proper nesting) at every regrid.
+    std::int64_t cb[6] = {0, 0, 0, 0, 0, 0};
+    bool clip = false;
+    if (g_zoom.tag && zdens && g_zoom.density_level > 0) {
+      int fz = -1;
+      for (int l = 0; 6 * l + 5 < static_cast<int>(g_zoom.boxes.size()); ++l)
+        if (g_zoom.boxes[static_cast<std::size_t>(6 * l + 3)] > 0 && g_zoom.boxes[static_cast<std::size_t>(6 * l + 4)] > 0 &&
+            g_zoom.boxes[static_cast<std::size_t>(6 * l + 5)] > 0)
+          fz = l;
+      if (fz >= 0) {
+        const int ref = std::min(lev, fz), shz = lev - ref;
+        for (int m = 0; m < 6; ++m) cb[m] = g_zoom.boxes[static_cast<std::size_t>(6 * ref + m)] << shz;
+        const std::int64_t mg = static_cast<std::int64_t>(density_margin) << std::max(0, lev - fz - 1);
+        for (int c = 0; c < 3; ++c) {
+          cb[c] += mg;
+          cb[3 + c] = std::max<std::int64_t>(0, cb[3 + c] - 2 * mg);
+        }
+        clip = true;
+      }
+    }
+    const int c0 = static_cast<int>(cb[0]), c1 = static_cast<int>(cb[1]), c2 = static_cast<int>(cb[2]);
+    const int cn0 = static_cast<int>(cb[3]), cn1 = static_cast<int>(cb[4]), cn2 = static_cast<int>(cb[5]);
     const int z0 = static_cast<int>(zb[0]), z1 = static_cast<int>(zb[1]), z2 = static_cast<int>(zb[2]);
     const int zn0 = static_cast<int>(zb[3]), zn1 = static_cast<int>(zb[4]), zn2 = static_cast<int>(zb[5]);
     const ax::MultiFab& Ul = U(lev);
@@ -588,7 +623,10 @@ class HydroLevel {
       ax::ParallelForOMP(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) {
         bool in = false;
         for (int q = 0; q < nch; ++q) in = in || (have_box[q] && fixed[q].contains(ax::IntVect(i, j, k)));
-        if (u(i, j, k, 0) > thr || in) t(i, j, k) = ax::TagBox::SET;
+        const bool dens = u(i, j, k, 0) > thr &&
+                          (!clip || (((i - c0) % NL + NL) % NL < cn0 && ((j - c1) % NL + NL) % NL < cn1 &&
+                                     ((k - c2) % NL + NL) % NL < cn2));
+        if (dens || in) t(i, j, k) = ax::TagBox::SET;
         if (have_zoom && ((i - z0) % NL + NL) % NL < zn0 && ((j - z1) % NL + NL) % NL < zn1 &&
             ((k - z2) % NL + NL) % NL < zn2)
           t(i, j, k) = ax::TagBox::SET;
@@ -1799,9 +1837,10 @@ void amrex_hydro_level0_is_current() {
   if (g_level) g_level->level0_is_current();
 }
 int amrex_hydro_finest_level() { return g_level ? g_level->finest : 0; }
-void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag) {
+void amrex_hydro_set_zoom_tags(const std::vector<std::int64_t>& boxes, bool density_tag, int density_level) {
   g_zoom.tag = true;
   g_zoom.density = density_tag;
+  g_zoom.density_level = density_level;
   g_zoom.boxes = boxes;
 }
 void amrex_hydro_set_level_ics(const std::string& ics_dir, LevelIcsCell cell) {
