@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <numeric>
 #include <random>
 #include <vector>
 
@@ -414,9 +415,148 @@ void test_source_models() {
               d.halo[0].sfr, tdyn);
 }
 
+// Mass classes (zoom_levels = 1): fof_partition_classes against every pair
+// with the smaller of the two linking lengths; one class is fof_partition;
+// the halo mass is the summed class mass and the mass floor that of the
+// base class.
+void test_classes() {
+  std::mt19937_64 rng(777);
+  const double L = 16;
+  // class 0: a uniform background; class 1 (1/8): a denser cube with blobs;
+  // class 2 (1/64): a clump across the periodic corner and one inside class 1
+  Particles P;
+  ParticleClasses cl;
+  cl.first.push_back(0);
+  add_uniform(P, 2500, L, rng);
+  {
+    const double c0[3] = {6, 6, 6}, c1[3] = {0.2, 15.9, 8};
+    add_blob(P, 60, c0, 0.5, L, rng);
+    add_blob(P, 40, c1, 0.4, L, rng);
+  }
+  cl.first.push_back(P.n());
+  cl.weight.push_back(1.0);
+  {
+    std::uniform_real_distribution<double> U(4, 8);
+    for (int i = 0; i < 2500; ++i) P.add(U(rng), U(rng), U(rng), L);
+    const double c0[3] = {6, 6, 6}, c1[3] = {4.1, 7.9, 5}, c2[3] = {0.1, 15.95, 8.1};
+    add_blob(P, 400, c0, 0.2, L, rng);
+    add_blob(P, 200, c1, 0.15, L, rng);
+    add_blob(P, 150, c2, 0.3, L, rng);
+  }
+  cl.first.push_back(P.n());
+  cl.weight.push_back(0.125);
+  {
+    const double c0[3] = {15.98, 0.03, 15.99}, c1[3] = {6.1, 6.0, 5.9}, c2[3] = {0.15, 15.9, 8.0};
+    add_blob(P, 500, c0, 0.08, L, rng);
+    add_blob(P, 800, c1, 0.25, L, rng);
+    add_blob(P, 300, c2, 0.2, L, rng);
+  }
+  cl.first.push_back(P.n());
+  cl.weight.push_back(1.0 / 64);
+  const i64 n = P.n();
+  for (double b : {0.2, 0.45}) {
+    const double ll0 = b * L / std::cbrt(2500.0);
+    // every pair, the smaller linking length
+    std::vector<i64> par(n);
+    std::iota(par.begin(), par.end(), i64{0});
+    auto find = [&](i64 x) {
+      while (par[x] != x) x = par[x] = par[par[x]];
+      return x;
+    };
+    for (i64 i = 0; i < n; ++i)
+      for (i64 j = i + 1; j < n; ++j) {
+        const double ll = ll0 * std::cbrt(std::min(cl.weight_of(i), cl.weight_of(j)));
+        double d2 = 0;
+        for (int d = 0; d < 3; ++d) {
+          double dx = static_cast<double>(P.xv[6 * i + d]) - P.xv[6 * j + d];
+          dx -= L * std::nearbyint(dx / L);
+          d2 += dx * dx;
+        }
+        if (d2 <= ll * ll) {
+          const i64 a = find(i), c = find(j);
+          if (a != c) par[std::max(a, c)] = std::min(a, c);
+        }
+      }
+    std::vector<i64> ref(n);
+    for (i64 i = 0; i < n; ++i) ref[i] = find(i);  // the group's smallest index
+    const FofGroups got = fof_partition_classes(P.xv.data(), n, 6, L, ll0, cl, 1);
+    // got's groups by their smallest member
+    std::vector<i64> lab(n, -1);
+    for (i64 g = 0; g < got.ngroups(); ++g) {
+      i64 mn = n;
+      for (i64 m = got.offset[g]; m < got.offset[g + 1]; ++m) mn = std::min(mn, got.members[m]);
+      for (i64 m = got.offset[g]; m < got.offset[g + 1]; ++m) lab[got.members[m]] = mn;
+    }
+    i64 bad = 0, mixed = 0, big = 0;
+    for (i64 i = 0; i < n; ++i) bad += lab[i] != ref[i];
+    for (i64 g = 0; g < got.ngroups(); ++g) {
+      if (got.size(g) < 20) continue;
+      ++big;
+      const int c0 = cl.class_of(got.members[got.offset[g]]);
+      for (i64 m = got.offset[g]; m < got.offset[g + 1]; ++m)
+        if (cl.class_of(got.members[m]) != c0) {
+          ++mixed;
+          break;
+        }
+    }
+    std::printf("  b=%.2f N=%lld: %lld groups, %lld with >= 20 members (%lld of mixed classes), %lld particles "
+                "labelled differently from the pair sum\n",
+                b, static_cast<long long>(n), static_cast<long long>(got.ngroups()), static_cast<long long>(big),
+                static_cast<long long>(mixed), static_cast<long long>(bad));
+    CHECK(bad == 0);
+    CHECK(big >= 3 && mixed >= 1);
+  }
+  // one class is the single-mass partition
+  {
+    ParticleClasses one;
+    one.first = {0, n};
+    one.weight = {1.0};
+    const double ll = 0.2 * L / std::cbrt(static_cast<double>(n));
+    for (i64 nmin : {i64{1}, i64{20}})
+      CHECK(same_partition(fof_partition(P.xv.data(), n, 6, L, ll, nmin, 0),
+                           fof_partition_classes(P.xv.data(), n, 6, L, ll, one, nmin)));
+  }
+  // masses: a blob of 4000 particles of class 1 (1/8) in a class-0 background
+  {
+    const int Ndm = 32;
+    const double Lb = Ndm;
+    const HaloUnits hu = test_units(Ndm, 6);
+    Particles Q;
+    add_uniform(Q, 4000, Lb, rng);
+    const double c[3] = {10, 20, 5}, c2[3] = {25, 6, 12};
+    ParticleClasses qc;
+    qc.first = {0, 4000, 4000 + 4000 + 100};
+    qc.weight = {1.0, 0.125};
+    add_blob(Q, 4000, c, 0.1, Lb, rng);
+    add_blob(Q, 100, c2, 0.03, Lb, rng);  // 12.5 base masses: under the floor of 20
+    HaloFinderParams p;
+    p.so_refine = false;
+    const auto h1 = find_halos(Q.xv.data(), Q.n(), hu, p);  // without classes: by count
+    p.classes = qc;
+    const auto h = find_halos(Q.xv.data(), Q.n(), hu, p);
+    CHECK(h.size() == 1);
+    if (!h.empty()) {
+      std::printf("  class-1 blob: N = %lld, M = %.4f base particle masses (min_npart = %lld); single-mass finder: "
+                  "%zu halos\n",
+                  static_cast<long long>(h[0].N), h[0].M / hu.mpart_msun, static_cast<long long>(p.min_npart),
+                  h1.size());
+      CHECK(h[0].N >= 3990 && h[0].N <= 4010);
+      // (a background particle within the fine linking length would add 7/8)
+      CHECK(std::fabs(h[0].M / hu.mpart_msun - h[0].N * 0.125) < 2);
+      for (int d = 0; d < 3; ++d) CHECK(std::fabs(h[0].x[d] / hu.pos_to_mpch - c[d]) < 0.02);
+    }
+    p.min_mass = 10 * hu.mpart_msun;  // an explicit floor below the small blob
+    CHECK(find_halos(Q.xv.data(), Q.n(), hu, p).size() == 2);
+    p.min_mass = 1000 * hu.mpart_msun;
+    CHECK(find_halos(Q.xv.data(), Q.n(), hu, p).empty());
+  }
+}
+
 }  // namespace
 
 int main() {
+  std::printf("mass classes\n");
+  test_classes();
   std::printf("fof vs brute force\n");
   test_fof_vs_bruteforce();
   std::printf("determinism\n");

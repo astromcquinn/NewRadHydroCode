@@ -211,6 +211,12 @@ def check_tubes_unsplit(ctx, out, tier):
           ("123", 32): (0.043, 0.085, 0.36),     # measured 0.033, 0.065, 0.279
           ("123", 64): (0.033, 0.030, 0.068),    # measured 0.025, 0.023, 0.052
           ("123", 128): (0.024, 0.028, 0.069)}   # measured 0.018, 0.021, 0.053
+    if getattr(ctx, "ppm", False):
+        # hydro_recon = ppm passes every limit above except the 123 problem
+        # at N = 64 (the colliding-shock half of the periodic tube rings
+        # more behind its slow shocks, docs/hydro_unsplit.md section 11):
+        # measured 0.0300, 0.0331, 0.0750 (2026-12-12)
+        L1[("123", 64)] = (0.040, 0.044, 0.10)
     for name, r in cs.items():
         key = (r["kind"], r["N"])
         if key in L1:
@@ -316,6 +322,18 @@ def check_sound_unsplit(ctx, out, tier):
                   f"sound N={N}: damping {r['damping_per_period']:.2e} > {dmp}")
     # error of the k = 1 Fourier mode: measured order 2.3 (16..128), 2.5 (16..64)
     ctx.check(out["orders"]["k1"] > 1.8, f"sound: k=1 error order {out['orders']['k1']:.2f}")
+    if getattr(ctx, "ppm", False):
+        # hydro_recon = ppm: the amplitude loss per period, measured 1.04e-2,
+        # 1.60e-3, 1.95e-4 at N = 16, 32, 64 (plm 5.95e-2, 6.44e-3, 6.68e-4)
+        # and its order 2.87 (16..64)
+        for N, dmp in ((16, 1.5e-2), (32, 2.4e-3), (64, 3e-4)):
+            r = cs.get(f"sound_x_N{N}")
+            if r:
+                ctx.check(r["damping_per_period"] < dmp,
+                          f"sound N={N} (ppm): damping {r['damping_per_period']:.2e} > {dmp}")
+        if tier == "quick":
+            ctx.check(out["orders"]["damping"] > 2.5,
+                      f"sound (ppm): damping order {out['orders']['damping']:.2f}")
 
 
 def check_pancake_unsplit(ctx, out, tier):
@@ -407,3 +425,34 @@ def check_kh_unsplit(ctx, out, tier):
         if r["N"] >= 128:
             ctx.check(math.isfinite(rel) and 0.4 < rel < 1.1,
                       f"{name}: growth rate {r['rate']:.4f} vs {r['rate_linear']:.4f}")
+
+
+# ======================================================================
+# Numerical dissipation (turbulence.py check; docs/hydro_unsplit.md section
+# 11, docs/hydro_tests.md section 13). Measured 2026-12-12 at 64^3, t = T:
+# eta_eff 0.339 (plm), 0.243 (ppm) cells; nu_eff/(v dx) 0.0569, 0.0351.
+# Shear waves at 32^3, nu_num/(u dx): 16 cells per wavelength 2.47e-2 (plm),
+# 1.92e-3 (ppm); 8 cells 9.02e-2, 4.54e-2.
+# ======================================================================
+def check_turbulence(res, sh):
+    fails = []
+
+    def chk(ok, msg):
+        if not ok:
+            fails.append(msg)
+
+    o = {}
+    for s in ("plm", "ppm"):
+        o[s] = [x for x in res[s]["outputs"] if abs(x["t_T"] - 1.0) < 1e-3][0]
+    chk(0.30 < o["plm"]["eta_eff"] < 0.38, f"plm eta_eff {o['plm']['eta_eff']:.3f} outside 0.30..0.38")
+    chk(0.21 < o["ppm"]["eta_eff"] < 0.27, f"ppm eta_eff {o['ppm']['eta_eff']:.3f} outside 0.21..0.27")
+    r = o["plm"]["eta_eff"] / o["ppm"]["eta_eff"]
+    chk(r > 1.3, f"eta_eff plm/ppm {r:.3f} < 1.3 (measured 1.40)")
+    r = o["plm"]["nu_eff"] / o["ppm"]["nu_eff"]
+    chk(r > 1.4, f"nu_eff plm/ppm {r:.3f} < 1.4 (measured 1.62)")
+    nu = {s: {c["mode"]: c["nu_grid"] for c in sh[s].values()} for s in ("plm", "ppm")}
+    chk(2.0e-2 < nu["plm"][2] < 3.0e-2, f"plm shear wave, 16 cells: nu {nu['plm'][2]:.3e} outside 2.0e-2..3.0e-2")
+    chk(nu["ppm"][2] < 3.0e-3, f"ppm shear wave, 16 cells: nu {nu['ppm'][2]:.3e} > 3.0e-3")
+    chk(nu["ppm"][4] < 6.0e-2, f"ppm shear wave, 8 cells: nu {nu['ppm'][4]:.3e} > 6.0e-2")
+    chk(nu["plm"][4] < 0.12, f"plm shear wave, 8 cells: nu {nu['plm'][4]:.3e} > 0.12")
+    return fails

@@ -4,6 +4,7 @@ tests/problems/uniform_8src, for the RT with refinement (docs/stage_f.md
 section 3): the I-fronts in uniform gas crossing a refinement boundary.
 
 usage: make_ifront.py <outdir> [--N 32] [--box 4] [--L 8e27] [--sources center|8src|<sources.txt>]
+                      [--z-init 35] [--zdata1 "30 28 ..."]
 
 --sources 8src (or a sources.txt of the RT validation problems, `i j k Luv sfr`
 with 1-based cell indices on the grid of the params.txt next to it): every
@@ -62,6 +63,9 @@ def main():
     ap.add_argument("--box", type=float, default=4.0)
     ap.add_argument("--L", type=float, default=8e27, help="source luminosity record field (photons/s)")
     ap.add_argument("--sources", default="center", help="center (default), 8src, or a sources.txt")
+    ap.add_argument("--z-init", default="35", help="the ICs' and the run's start (default 35)")
+    ap.add_argument("--zdata1", default="30 28 26 24 22 20 18 16 14 12",
+                    help="the output redshifts; the RT starts at the first (default: 30 ... 12)")
     a = ap.parse_args()
     src = read_sources(a.sources, a.box)
     out = a.outdir
@@ -69,7 +73,7 @@ def main():
     subprocess.check_call([sys.executable, os.path.join(ROOT, "tools/ics/make_ics.py"),
                            os.path.join(out, "ics"), "--kind", "zeldovich", "--gas", "uniform",
                            "--growth", "frozen-gas", "--Ngas", str(a.N), "--Ndm", str(a.N // 2),
-                           "--z-init", "35", "--box", str(a.box), "--seed", "7"])
+                           "--z-init", a.z_init, "--box", str(a.box), "--seed", "7"])
     # the dark matter at rest on its lattice (make_ics.py's order, x fastest):
     # make_ics.py's Zel'dovich displacements would grow structure in the gas
     # under gravity, which the refined runs (PM on level 0 only until Stage
@@ -86,8 +90,8 @@ N = {a.N}
 Ndm = {a.N // 2}
 box = {a.box}
 nray_max_factor = 16
-z_init = 35
-zdata1 = 30 28 26 24 22 20 18 16 14 12
+z_init = {a.z_init}
+zdata1 = {a.zdata1}
 ics = ics
 source_mode = legacy
 dir_halo = Halo

@@ -162,7 +162,7 @@ void redshift_one_ray(double cr, bool flag, double da, float* nu, float* ng, dou
   std::int64_t ir;
   ray_create(s, 1, &ir);
   Ray& r = s.rays.at(ir);
-  r.nside = 4;
+  r.set_pix(4, 0);
   for (int g = 0; g < kNfreq; ++g) {
     r.nu[g] = static_cast<float>(cp::freq_init[g]);
     r.ngam[g] = kNg[g];

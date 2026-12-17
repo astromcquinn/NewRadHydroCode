@@ -40,6 +40,19 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
       throw std::runtime_error("ray_encoding must be float or rstruct");
     return true;
   }
+  // the deepest HEALPix level of a ray (config.hpp; 13 = the original);
+  // both backends
+  if (key == "ray_lside_max") {
+    c.ray_lside_max = std::stoi(val);
+    if (c.ray_lside_max < 13 || c.ray_lside_max > 17)
+      throw std::runtime_error("ray_lside_max must be 13 (the original) .. 17");
+    return true;
+  }
+  if (key == "ray_cap_keep") {
+    c.ray_cap_keep = std::stoi(val);
+    if (c.ray_cap_keep != 0 && c.ray_cap_keep != 1) throw std::runtime_error("ray_cap_keep must be 0 or 1");
+    return true;
+  }
   if (key == "amrex_max_grid_size") {
     c.amrex_max_grid_size = std::stoi(val);
     if (c.amrex_max_grid_size < 4) throw std::runtime_error("amrex_max_grid_size must be >= 4");
@@ -96,6 +109,14 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
       throw std::runtime_error("amrex_split_on_entry must be 0 or 1");
     return true;
   }
+  // the deep levels' transport sub-cycling (docs/zoom_turbulence.md 4.4)
+  if (key == "rt_level_cells_max") {
+    c.rt_level_cells_max = std::stoi(val);
+    const int K = c.rt_level_cells_max;
+    if (K < 0 || K > 16 || (K & (K - 1)) != 0)
+      throw std::runtime_error("rt_level_cells_max must be 0 (off) or a power of 2 up to 16");
+    return true;
+  }
   if (key == "amrex_ghost_rule") {
     // by name or by the Config code (0..3)
     if (val == "sqrt" || val == "0") c.amrex_ghost_rule = 0;
@@ -120,6 +141,8 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
 void copy_rt_backend_param(const Config& from, Config& to) {
   to.rt_backend = from.rt_backend;
   to.ray_encoding = from.ray_encoding;
+  to.ray_lside_max = from.ray_lside_max;
+  to.ray_cap_keep = from.ray_cap_keep;
   to.amrex_max_grid_size = from.amrex_max_grid_size;
   to.amrex_ghosts = from.amrex_ghosts;
   to.amrex_redist_local = from.amrex_redist_local;
@@ -129,6 +152,7 @@ void copy_rt_backend_param(const Config& from, Config& to) {
   to.amrex_moment_fft_threads = from.amrex_moment_fft_threads;
   to.amrex_split_on_entry = from.amrex_split_on_entry;
   to.amrex_ghost_rule = from.amrex_ghost_rule;
+  to.rt_level_cells_max = from.rt_level_cells_max;
 }
 
 // One line for the run header (rt_driver, radhydro): the values the level
@@ -155,6 +179,10 @@ std::string rt_backend_summary(const Config& c) {
 // after all parameters are set. The serial backend only needs the float
 // ray layout (rstruct is the level's compact encoding, docs/stage_d.md).
 void check_rt_backend_param(const Config& c) {
+  // the R-struct holds the HEALPix id in 30 bits and r in 16 (1/8 cell)
+  if (c.ray_lside_max > rayp::lside_max && c.ray_encoding != RayEncoding::Float)
+    throw std::runtime_error("ray_lside_max > 13 needs ray_encoding = float (rstruct holds the pixel id in "
+                             "30 bits and the radius in 16)");
   if (!use_amrex(c)) {
     if (c.ray_encoding != RayEncoding::Float)
       throw std::runtime_error("ray_encoding = rstruct needs rt_backend = amrex");
@@ -175,6 +203,14 @@ void check_rt_backend_param(const Config& c) {
   // the level is rank- and thread-independent by construction
   if (c.det_parallel && c.rt_method == RTMethod::Rays)
     throw std::runtime_error("rt_backend = amrex: deterministic_parallel applies to the serial backend only");
+  if (c.rt_level_cells_max > 0) {
+    if (c.rt_method != RTMethod::Rays)
+      throw std::runtime_error("rt_level_cells_max > 0 sub-cycles the rays of the refined levels (rt_method = rays)");
+    if (c.rt_level_cells_max < c.rt_cells_per_substep)
+      throw std::runtime_error("rt_level_cells_max must be 0 or at least rt_cells_per_substep");
+    if (c.plane_parallel)
+      throw std::runtime_error("rt_level_cells_max > 0 is not implemented with plane_parallel = 1");
+  }
   // the level holds one gas cell per RT cell (no averaging of N_rt_gas^3 cells)
   if (c.N_rt_gas != 1) throw std::runtime_error("rt_backend = amrex needs N_rt_gas = 1");
   if (c.otvet_background)
