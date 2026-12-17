@@ -525,8 +525,7 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
         if (ver <= 4) {
           RayV4 o;
           std::memcpy(&o, buf.data() + q * 88, sizeof o);
-          r.nside = o.nside;
-          r.ipix = o.ipix;
+          r.set_pix(o.nside, o.ipix);
           r.next = o.next;
           r.prev = o.prev;
           r.r = o.r;
