@@ -158,6 +158,13 @@ same arithmetic): byte-identical.
   More particles than base-mesh cells are now allowed (`PMConfig`:
   `Ndm` a multiple of the mesh; the particle mass `dm_mass_ratio` is a
   double), which the T1 test uses (128³ particles on a 32³ base).
+- A level made of several separate regions (several zoom regions,
+  `docs/zoom_turbulence.md` §4.2) is coarsened only log2(bf) − 1 times as a
+  whole. `pm_level_regions` (−1: on for a zoom with several IC patches)
+  solves each connected region (boxes grown by one cell, periodic images)
+  on its own, with its own depth and bottom width; the problems are
+  independent (Dirichlet data on each region's whole boundary). Two 32³
+  regions: 8 instead of 12 V-cycles, the gas equal to 2.4e-7.
 - The hydro's `amrex_refine_box` region is grown by `amrex_n_error_buf`
   and snapped to the blocking factor; `amrex_n_error_buf = 0` keeps a
   region exact.

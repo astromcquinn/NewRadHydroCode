@@ -169,6 +169,29 @@ struct Config {
   // the pool is crowded. params.txt key nside_merge (docs/rt_moments.md 8.6).
   int nside_merge = 2;
 
+  // The deepest HEALPix level of a ray: nside <= 2^ray_lside_max. 13
+  // (default; nside 8192, rayp::lside_max) is the original, whose int32
+  // pixel index holds 12 nside^2 up to there; a ray that reaches the cap is
+  // deleted (rrk::classify), so rays end r_max(4096) ~ 4000 RT cells from
+  // their source, and on a refined level (whose rays count the distance in
+  // that level's cells) 4000 / 2^l base cells from it. 14..17: the pixel
+  // index is 64-bit (rrk::RayP packs it into the original's 8 bytes, so the
+  // ray layout and size do not change), for the deep levels of a zoom
+  // (docs/zoom_turbulence.md section 4.4). Rays, both backends;
+  // ray_encoding = rstruct (30-bit pixel id, 16-bit radius) and the
+  // ray_quant_* experiment are refused above 13. Checkpoints written above
+  // 13 are version 12 and carry the value (a restart must not lower it
+  // below the checkpoint's). params.txt key ray_lside_max.
+  int ray_lside_max = 13;
+  // What happens to a ray that reaches the cap (nside = 2^ray_lside_max). 0
+  // (default, the original): it is deleted, and its photons with it. 1: it is
+  // kept and never split again, so its photons stay in flight and it is cast
+  // and merged as any other ray; beyond the cap's radius the rays then thin
+  // out below ray_per_cell per cell instead of disappearing (user decision,
+  // 2026-12-11: no photons deleted in the zoom runs). Rays, both backends.
+  // params.txt key ray_cap_keep.
+  int ray_cap_keep = 0;
+
   // Cosmological redshift of the radiation per distance travelled instead of
   // per time (docs/production_run.md, reduced speed of light). The rays
   // (ray_redshifting) and the moment RT (moment_redshift) are redshifted once
@@ -257,6 +280,12 @@ struct Config {
   //                4.1.1, eqs. 44-45); docs/hydro_unsplit.md section 2.
   HydroScheme hydro_scheme = HydroScheme::Legacy;
   double unsplit_cfl = 0.8;
+  //   hydro_recon: the reconstruction of the unsplit scheme, plm (default:
+  //                MC-limited linear, MUSCL-Hancock) | ppm (Colella &
+  //                Woodward 1984 parabolae with characteristic tracing,
+  //                docs/hydro_unsplit.md section 11; serial unsplit step
+  //                only, 3 ghost cells)
+  bool hydro_ppm = false;
   bool dual_energy = true;
   double dual_eta1 = 1e-3;
   double dual_eta2 = 0.1;
@@ -432,6 +461,18 @@ struct Config {
   //                section 3: sqrt created photons just outside the level;
   //                half loses them in thick gas)
   int amrex_ghost_rule = 3;
+  //   rt_level_cells_max (docs/zoom_turbulence.md section 4.4, "deep
+  //                levels"): 0 (default) = a level-l ray moves
+  //                rt_cells_per_substep 2^l of its cells per coarse substep
+  //                (refused above 16, kMaxCellsPerSubstep: the Stage F3
+  //                rule); K > 0 (a power of 2, rt_cells_per_substep <= K
+  //                <= 16) = a level moves at most K of its cells per
+  //                substep and takes rt_cells_per_substep 2^l / K substeps
+  //                of its own per coarse substep where that is more than one
+  //                (transport sub-cycling of the deep levels; rays leaving a
+  //                sub-cycled level join the parent at the parent's next
+  //                synchronisation). Rays only, amrex_max_level > 0.
+  int rt_level_cells_max = 0;
 
   // params.txt pm_backend = serial (default) | amrex (set_pm_backend_param
   // in pm_backend.hpp; docs/stage_e_pm.md):
@@ -480,6 +521,16 @@ struct Config {
   //                potential interpolated in time), level 0 keeps its one
   //                kick per base step. 0 (default): every level is kicked
   //                once per base step. Needs pm_refine = 1.
+  //   pm_level_regions: a refined level made of several separate regions
+  //                (several zoom regions, docs/zoom_turbulence.md 4.2) is
+  //                solved one connected region at a time (each has the
+  //                parent's Dirichlet data on its whole boundary, so the
+  //                problems are independent; each region that fills its
+  //                bounding box coarsens fully, where the whole level would
+  //                coarsen only log2(blocking factor) - 1 times). -1
+  //                (default): on in a zoom run whose initial conditions have
+  //                several patches on a level, off otherwise; 0 off; 1 on.
+  //                A level with one region is solved as before.
   PMBackend pm_backend = PMBackend::Serial;
   int amrex_pm_max_grid_size = 0;
   int amrex_pm_fft = 0;
@@ -497,6 +548,7 @@ struct Config {
   double pm_mlmg_bottom_scale = 1.0;
   int pm_mlmg_verbose = 0;
   int pm_level_subcycle = 0;
+  int pm_level_regions = -1;
   // params.txt hydro_backend = serial (default) | amrex (the unsplit step on
   // AMReX MultiFabs, MPI + OpenMP, bitwise identical to the serial unsplit
   // step; hydro_scheme = unsplit only; set_hydro_backend_param in
@@ -524,8 +576,70 @@ struct Config {
   // tagging (tests: a refined region around a source). Empty = none.
   // Up to 4 boxes (6 values each): box l is tagged on level l, so level l+1
   // covers it (nested regions); the last box serves the deeper levels.
-  int amrex_refine_box[24] = {0, 0, 0, -1, -1, -1};
+  int amrex_refine_box[144] = {0, 0, 0, -1, -1, -1};  // kRefineBoxInts
   int amrex_refine_nbox = 0;
+  // amrex_refine_box_fine = the same list (up to 8 boxes), box l in the
+  // cells of level l (tests of deep hierarchies whose regions are smaller
+  // than a base cell; docs/zoom_turbulence.md section 4.4); the deeper
+  // levels take the last box refined. Sets amrex_refine_box_fine = 1.
+  // Several disjoint chains of nested boxes (tests of separate deep
+  // sub-regions): chains separated by ';', each the same number of boxes,
+  // up to 4 chains and 24 boxes in all; box l of every chain is tagged on
+  // level l (chain c's box l at amrex_refine_box[6 (c nbox + l)]).
+  int amrex_refine_box_fine = 0;
+  int amrex_refine_nchain = 1;
+  static constexpr int kRefineBoxInts = 144;
+  // WP2 of docs/zoom_turbulence.md section 4.2 (static zoom levels; needs
+  // amrex_state = 1, pm_backend = amrex, pm_refine = 1 and Ndm = N; the
+  // serial PM stays single-mass). set_pm_backend_param reads the keys.
+  //   zoom_levels: 1 = the initial conditions are a zoom set written by
+  //                tools/ics/music_convert.py (<ics>/ics_levels.txt): the
+  //                dark matter is the base particles outside level 1 plus one
+  //                stream per mass class (xv_dm.L<l>), each particle carrying
+  //                its class mass; the contamination diagnostic is written
+  //                every step (zoom.txt); the FoF is mass-weighted. 0
+  //                (default): the single-mass run, byte-identical.
+  //   zoom_tag:    with zoom_levels = 1 and amrex_max_level > 0: a level-l
+  //                cell is tagged when it holds a particle of class > l, and
+  //                every level is the bounding box of its tags (one rectangle
+  //                per level, user decision 2026-10-31); 1 by default. 0: the
+  //                tagging of amrex_refine_mass / amrex_refine_box only.
+  //   zoom_density_tag: with zoom_tag acting, 1 keeps the gas-overdensity
+  //                tagging (amrex_refine_mass) in addition; 0 (default) turns
+  //                it off (the finest level must be uniform for the
+  //                turbulence measurement). amrex_refine_box always acts.
+  //   zoom_density_level: with zoom_density_tag = 1, the density criterion
+  //                acts only on the levels >= this one (default 0: every
+  //                level, the behaviour without the key). Density-only
+  //                levels inside the zoom: amrex_max_level above the finest
+  //                zoom class and zoom_density_level = that class, so that
+  //                the base and the intermediate zoom levels are not
+  //                refined by density outside the region (the threshold
+  //                amrex_refine_mass * 8^l stays relative to the base cell).
+  //                With a value > 0 the density tags are also confined to
+  //                the zoom: on level l to the tag box of level min(l, fz)
+  //                refined to level l, fz the finest level with a tag box
+  //                (the box of the finest-class particles) less a margin
+  //                of amrex_blocking_factor + 2 amrex_n_error_buf cells of
+  //                the finest zoom level on every face, so that the
+  //                density levels do not grow the zoom levels through
+  //                AMReX's proper nesting.
+  //   zoom_gas_ics: 1 (default with zoom_levels = 1): a refined level made
+  //                at the first regrid of a run from initial conditions is
+  //                filled from u_gas.init.L<l> where the file covers it (the
+  //                parent's interpolation elsewhere), then averaged down; 0:
+  //                always from the parent.
+  int zoom_levels = 0;
+  int zoom_tag = 1;
+  //   zoom_tag_trim: the fraction of a level's tagging particles that its
+  //                box may leave out along each axis, half at each end
+  //                (default 0.01, user decision 2026-12-10: the box holds
+  //                99 % of them per axis), so that a few stray particles do
+  //                not stretch the level; 0: the box of every particle.
+  double zoom_tag_trim = 0.01;
+  int zoom_density_tag = 0;
+  int zoom_density_level = 0;
+  int zoom_gas_ics = 1;
   // The star-formation sink (docs/stage_f.md section 2; hydro_backend =
   // amrex): a cell above the gas overdensity sf_overdensity loses
   // min(1, sf_efficiency dt/t_ff) of its mass per hydro call, at constant

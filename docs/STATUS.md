@@ -1,19 +1,385 @@
 # Project status
 
-*Last updated: 2026-12-07: the 512³ second-order M1 run `reion512late_m1_fc_o2` is done and compared with the paper's runs: 1.5–1.8 times first-order M1's P_Γ at k = 2–10 h/Mpc at every epoch, all of it grid-axis beams (`docs/rt_moments.md` §10.9, branch `m1-o2-beams`, below). Before that, 2026-12-04: seeding the flux at injection does not make a one-cell source round at second order, and first-order GLF is round (`docs/rt_moments.md` §10.8). Before that, 2026-12-03: the grid-axis beams of second-order M1 come from the unresolved source and low dissipation, not from a coding error (`docs/rt_moments.md` §10.7); second-order M1 makes grid-axis beams at every epoch of a 256³ reionization run; the 512³ run with `moment_order = 2` was first not made and then started at the user's request (`reion512late_m1_fc_o2`, done 2026-12-07; `docs/rt_moments.md` §10.6, branch `m1-o2-beams`, below). Before that, 2026-12-01: why second-order M1 raised the small-scale power of Γ in the full runs: around isolated sources it collects the radiation into beams along the grid axes (`docs/rt_moments.md` §10.5; no solver change; the 256³ and 512³ runs of that request still need klone). Before that, 2026-11-30: the first-cell injection threaded on the serial solver, bit for bit the previous result (`docs/rt_moments.md` §10.4). Before that, 2026-11-29: the late-end 512³ suite's M1 and OTVET rerun with `moment_inject = 2` on klone, with 256³ siblings (`docs/rt_moments.md` §10.3, branch `inject2-suite-runs`, below); the second-order transport with the first-cell injection in the uniform mean free path test (§10.2, branch `claude/great-hypatia-stoo2m`, below). Before that, 2026-11-28: the sources' first cell of travel, `moment_inject = 2`, on the serial solver and on `rt_backend = amrex` (§10, §10.1). Before that, 2026-11-23: the assessment follow-up on klone (the disk, why the 512³ convergence runs stopped, analyses A1–A4 of the late-end suite, small runs B1–B4 under way; `docs/rt_moments.md` §8.6–8.11, below). Before that, 2026-11-21: second-order moment transport `moment_order = 2` (`docs/rt_moments.md` §9). Before that, 2026-11-20: the M1/OTVET check against Gnedin 2025 (constant-opacity transfer function, `docs/rt_moments.md` §7). Before that, 2026-11-15: the near-vacuum blowups of the refined late-end 512³ pair and their safeguards (`sf_max_fraction`, `floor_rho_reset`, `T_max` on the AMReX levels with a refusal below z = 4, the runaway-substep stop, the `RADRAY_HYDRO_SCAN` diagnostic), the moment levels' `PhysCtx` fix and the `add_stars` hand-off (branch `moment-amr-physctx`, below). Before that, 2026-11-10: `moment_inject = 1` the default (user decision); the rays of the moment-RT comparison (`docs/rt_moments.md` §4) rerun with the frame rotation `ray_rotate = 3`, the numbers refreshed for B17, P11 and the new injection default, and why the moment fronts run ahead early (branch `claude/trusting-feynman-2w7i8q`, below). Before that, 2026-11-09: repository cleanup (reading guides at the top of the RT sources, comments in the under-documented files, `docs/REVIEW_GUIDE.md`, the CMake configure without FFTW fixed, the stray klone build logs untracked; branch `claude/kind-cerf-9y6xp2`, below). Before that, 2026-11-08: `otvet_background = ga01`, the isotropic background of Gnedin & Abel 2001 as a second moment field, implemented and validated at 256³: thin OTVET bit for bit before overlap, then it removes thin OTVET's P_Γ excess, but only by z ≈ 4.9, about 1 in z later than the split and the cone (`docs/otvet_background.md` §9, branch `otvet-background`, below). Before that, 2026-11-07: the design and the implementation. Before that, 2026-11-06: why the closures do not change the mean Γ_HI after overlap: the photon sink by density of the 512³ suite, the single-absorber test (M1 2×, the cone 1.4× the rays' recombinations in a resolved absorber) and the 256³ P11 on/off set (P11 a 10–25 % effect on the IGM for every method, the closure difference 2–3 %) (`docs/absorbers_closures.md`, branch `absorbers-wu21`, PRs #27 and #29, below). Also 2026-11-06: the τ_eff distribution over 50 Mpc/h in every run (against z, λ_mfp, raw and normalised to the mean flux) and 21cmFAST's excursion set against the RT methods, the paper's Figures 7 and 8 (`docs/taueff_21cmfast.md`, branch `taueff-21cmfast`, PR #28, below). Before that, 2026-11-02: the user's decisions on `pm_level_subcycle` (4 FFTs, no corrector until Z1) and the corrector diagnostic. Also 2026-10-31: the AMReX RT across levels rank-independent through a regrid that rechops a refined level (branch `claude/elegant-volta-wekhho`, on `stage-g-subcycle`, below). 2026-10-31: Stage G follow-up, the refined levels' gravity on their own timescale, `pm_level_subcycle` (branch `stage-g-subcycle`, `docs/stage_g.md` §6, below); the user's decision of rectangular zoom levels (`docs/PLAN.md`). Before that, 2026-10-29: the AMReX RT's checkpoints with a partial refined region made rank-independent and its restarts through an RT step bit-identical (the refined levels' ray order, `dr`, the uninitialised `TF`; checkpoint version 9; branch `claude/modest-mendel-8k29sb`, below); the user's zoom decisions (about 10 rays per fine cell; fine-level gravity on its own timescale, `docs/PLAN.md`). Also 2026-10-29: linear growth of DM and gas from MUSIC ICs against CAMB, and `recfast_table` (branch `music-linear-growth`, below). Also 2026-10-28: `photon_consume_dense` (P11) part of `legacy_physics = 0` (branch `photon-consume-legacy`, below). Also 2026-10-28: the plane-parallel turn-on step, `plane_turnon_cfl` (branch `plane-turnon-step`, below). Also 2026-10-29: rank 0 without the full grid copy under `amrex_state = 1` (branch `rank0-no-mirror`, below). Before that, 2026-10-29: the plane-parallel problems' floor 0.1 K (below); the preheating floor `T_min`/`z_floor` extended to the hydro (below); `photon_consume_dense = 1` confirmed for the plane-parallel problems; PR #9 merged; the runtime cosmology, z_init and the preheating floor (PR #8, branch `claude/vibrant-albattani-8xnpwa`, below) merged with `main`. Before that, 2026-10-27: the unsplit hydro's over-cooling of the cold IGM found and fixed behind `dual_e_self` (U7, branch `claude/beautiful-dirac-8omh78`, below); the plane-parallel RT-domain mode (rays and the sweep transport), its tests, the T4 step caps and the C1 ladder scripts (branch `claude/eager-sagan-h6a0tu`, below). Before that, 2026-10-26: `thermal_init = recfast` and `thermal_floor` (below); the thermal history before heating checked against RECFAST (T1, below); X-ray preheating behind `xray_heating` (branch `xray-preheating`, below); `gammaHI_avg` for the moment RT on `rt_backend = amrex` (branch `gamma-avg-amrex`, below); the Fortran split for a public repository (below). Before that, 2026-10-22/24: Stage G, the level Poisson solve on the hierarchy, `pm_level_solve` (branch `claude/modest-mendel-8k29sb`, `docs/stage_g.md`, below; the klone profile 2026-10-24). Before that, 2026-10-23: zoom ICs from MUSIC, thread D (branch `zoom-ics`, below); MUSIC installed on klone (below). Before that, 2026-10-22: the uniform 512³ suite of every RT method run and reported (`docs/rt_suite_512.md`; the Sheth–Tormen sources, f6 = 0.11, the continuous ĉ schedule `c_reduced_schedule_interp`; branch `rt-suite-512`, below). Before that, 2026-10-22: the refined 512³ run against its control (branch `amr512-analysis`, below); the zoom-in turbulence plan and a PR audit (below). Before that, 2026-10-18: the substep-averaged Γ_HI (`gammaHI_avg`), the launch script of the uniform 512³ suite (`tools/hyak/rt_suite512.sh`) and the suite's decisions; before that the assessment and plan for the unified RT-methods suite (`docs/PLAN.md`, "Unified RT-methods suite", with the thread prompts; branch `claude/sleepy-feynman-dx6ic2`, below). Before that, 2026-10-17: ĉ by ionisation state, `c_reduced_schedule` (branch `c-schedule`, below); a falling escape fraction (branch `fesc-evolution`, PR #45, below). Before that, 2026-10-14 (evening): Stage F3, the 8 sources of `uniform_8src` with one and two refined levels, three fixes of the RT across levels (branch `stage-f3-8src`, below). Before that, 2026-10-15: Stage F3, the RT across refinement levels (branch `stage-f3`, below). Before that, 2026-10-14: Stage F decisions, B17 under `legacy_physics = 0`, Stage F1 (the gas hierarchy) and F2 (refined hydro validated, `cool_suppress_overdensity`, the star-formation sink), `srun --mpi=pmix` (branch `stage-f-decisions`, PR #40, below). Also 2026-10-13: Stage E2 on klone, the PM backend validated and scaled (PR #38, below). Before that, 2026-10-13: Stage E4, load balancing (`amrex_balance = 1`) and production runs on the backend (`make_production.py --backend amrex`, `reion_production.slurm` over several nodes), 512³ on 5 nodes, the SIGTERM backtraces (branch `stage-e-balance`, PR #37, below); Stage E3, the state on the levels, `amrex_state = 1` (PR #34 merged, `docs/stage_e_state.md`, below): 512³ runs on one node, bitwise identical to the 2-node host-state run; PR #32 (Stage E1 + the klone runs) and PR #33 (Stage E2) merged into `main`. Also 2026-10-13: OTVET closures merged (PR #35); faster OTVET tensor (branch `otvet-fft-speed`); OTVET closures implemented behind flags (`otvet_closure`, `otvet_split`) and validated at 256³ and 512³: the split and the cone remove OTVET's after-overlap P_Γ excess, and the cone also matches the rays' overlap era best; 512³ runs done (branch `otvet-closure`, PR #35, below, `docs/otvet_closure.md`). Also 2026-10-13: Stage E3, the state on the levels, `amrex_state = 1` (branch `stage-e-state`, `docs/stage_e_state.md`, below): 512³ runs on one node; PR #32 (Stage E1 + the klone runs) and PR #33 (Stage E2) merged into `main`. Before that, 2026-10-12 (evening): Stage E2, the PM gravity on AMReX behind `pm_backend = amrex` (branch `stage-e-pm`, below, `docs/stage_e_pm.md`); Stage E prerequisites on klone, the AMReX backend built, tested (81/81) and timed at 256³ and 512³ on 1–4 nodes, and the multi-node hydro slowdown found to be the UCX transport (`UCX_RNDV_THRESH=8m UCX_ZCOPY_THRESH=inf` in `env.sh`, also 10–15 % off the RT), box size 32³ (branch `claude/clever-fermi-aa4km4`, `docs/stage_d.md` §4.4, `docs/stage_e_hydro.md` §4.1/§5, below); Stage E1, the unsplit hydro on AMReX, `hydro_backend = amrex`, bitwise identical to the serial step (`docs/stage_e_hydro.md`); M1's neutral source cells, `moment_inject` (branch `m1-clumps`, below); what's next (Stage E, MPI, then AMR), the production default back to case B, the Hyak module-load fix (branch `claude/clever-fermi-aa4km4`, below); `pm_refine` (PM mesh finer than the gas grid), FoF cadence option and the Sheth–Tormen abundance matching (branch `pm-refine`, below); the nightly workflow fixed (branch `claude/new-session-knktw3`, below). Also 2026-10-12: rays vs M1 vs OTVET at 40 Mpc/h, 512³ with case A + recombination radiation, and the Γ_HI comparison (branch `rt-methods-512`, `docs/rt_methods_512.md`). Also 2026-10-12: the stored RT references that differ on klone are skipped there (label `platform_ref`); OTVET kept as implemented. Also 2026-10-12: rays crossing k cells per substep, `rt_cells_per_substep` with `photon_conserve` (B17) and `ray_deposit = exposure` (branch `rt-multicell`, PR #27, `docs/rt_multicell.md`, merged into `main`). Before that, 2026-10-11: production runs use `hydro_scheme = unsplit` and `redshift_per_distance = 1` (user decisions, now the `make_production.py` defaults); Stage D, the ray-tracing RT on AMReX (branch `stage-d-amrex`, PR #24, `docs/stage_d.md`, merged into `main`); the 256³ production run (branch `production-256`, PR #23, below) and slab-only movie frames `movie_slab`, the movie-reader speed fix and `POST=sbatch` (branch `movie-slab`, merged into `main`). Before that, 2026-10-10: `redshift_per_distance` (branch `redshift-per-distance`, merged); IGM diagnostics (branch `igm-diagnostics`, merged); recombination radiation with the moment RT and helium lines (branch `recomb-moments`, merged into `main`); status assessment and the Hyak production and Stage D prompts ("Threads to launch"); B16 fix `ray_rotate` merged into `main` (branch `claude/exciting-clarke-zn62ih`; production uses `ray_rotate = 3`). The same day: the framework-spike Hyak CPU and GPU benchmarks (PR #19, branch `spike-hyak-bench`: AMReX approved, no ACCESS proposal for now), case A recombination and recombination radiation (branch `recomb-radiation`), and moment RT (M1, OTVET) with its 256³ klone comparison (branch `claude/elegant-bell-rqd3l1`). Before that, 2026-10-09: the survey (PR #16), `hyak-setup` (PR #17), `movies` (PR #12) and `production-run` (PR #7).*
+*Last updated: 2026-12-17: density levels inside a zoom, `zoom_density_level`, and their measured cost: one level 1.5×, two 2× the zoom-only run, almost all of it RT, with the level-3 vorticity unchanged within 10 % (branch `zoom-amr-cost`, below). Before that, 2026-12-13: several zoom regions per level (branch `zoom-multi`): patch tree in the zoom ICs, tags per region, a level solve per connected region, per-region diagnostics; the MUSIC IC route not built yet. Before that, 2026-12-12: several disjoint deep sub-regions under one level-1 region tested with `rt_level_cells_max` (test `amrex_rt_disjoint_levels`; the per-region nesting warning; the per-level ray pool couples the regions, open for the user; branch `zoom-rt-deep`, below). Also 2026-12-12: the extra photons in flight of the sub-cycled RT levels explained, the lagged-τ error of today's transport, not a conservation bug (photon budget `RADRAY_RT_BUDGET`, test `amrex_rt_budget`; branch `zoom-rt-deep`). Before that, 2026-12-11: the ray RT on six levels and more, `rt_level_cells_max` (sub-cycling of the deep RT levels; branch `zoom-rt-deep`, below). Before that, 2026-12-12: `hydro_recon = ppm`, the PPM reconstruction in the unsplit hydro behind a flag, and the dissipation scale of the schemes on decaying turbulence (branch `hydro-ppm`, below). Before that, 2026-12-10: the HEALPix cap of the rays as a parameter, `ray_lside_max` (WP4 of the zoom plan, branch `zoom-healpix`, below). Before that, 2026-12-10: static zoom levels, WP2 of the zoom programme, behind `zoom_levels = 1` (multi-mass dark matter on the AMReX PM, tags by particle mass class, the levels' gas from the level files, the contamination diagnostic, a mass-weighted FoF, checkpoint version 11; T2 passes on klone; branch `zoom-levels`, below). Before that, 2026-12-01: why second-order M1 raised the small-scale power of Γ in the full runs: around isolated sources it collects the radiation into beams along the grid axes (`docs/rt_moments.md` §10.5; no solver change; the 256³ and 512³ runs of that request still need klone). Before that, 2026-11-30: the first-cell injection threaded on the serial solver, bit for bit the previous result (`docs/rt_moments.md` §10.4). Before that, 2026-11-29: the late-end 512³ suite's M1 and OTVET rerun with `moment_inject = 2` on klone, with 256³ siblings (`docs/rt_moments.md` §10.3, branch `inject2-suite-runs`, below); the second-order transport with the first-cell injection in the uniform mean free path test (§10.2, branch `claude/great-hypatia-stoo2m`, below). Before that, 2026-11-28: the sources' first cell of travel, `moment_inject = 2`, on the serial solver and on `rt_backend = amrex` (§10, §10.1). Before that, 2026-11-23: the assessment follow-up on klone (the disk, why the 512³ convergence runs stopped, analyses A1–A4 of the late-end suite, small runs B1–B4 under way; `docs/rt_moments.md` §8.6–8.11, below). Before that, 2026-11-21: second-order moment transport `moment_order = 2` (`docs/rt_moments.md` §9). Before that, 2026-11-20: the M1/OTVET check against Gnedin 2025 (constant-opacity transfer function, `docs/rt_moments.md` §7). Before that, 2026-11-15: the near-vacuum blowups of the refined late-end 512³ pair and their safeguards (`sf_max_fraction`, `floor_rho_reset`, `T_max` on the AMReX levels with a refusal below z = 4, the runaway-substep stop, the `RADRAY_HYDRO_SCAN` diagnostic), the moment levels' `PhysCtx` fix and the `add_stars` hand-off (branch `moment-amr-physctx`, below). Before that, 2026-11-10: `moment_inject = 1` the default (user decision); the rays of the moment-RT comparison (`docs/rt_moments.md` §4) rerun with the frame rotation `ray_rotate = 3`, the numbers refreshed for B17, P11 and the new injection default, and why the moment fronts run ahead early (branch `claude/trusting-feynman-2w7i8q`, below). Before that, 2026-11-09: repository cleanup (reading guides at the top of the RT sources, comments in the under-documented files, `docs/REVIEW_GUIDE.md`, the CMake configure without FFTW fixed, the stray klone build logs untracked; branch `claude/kind-cerf-9y6xp2`, below). Before that, 2026-11-08: `otvet_background = ga01`, the isotropic background of Gnedin & Abel 2001 as a second moment field, implemented and validated at 256³: thin OTVET bit for bit before overlap, then it removes thin OTVET's P_Γ excess, but only by z ≈ 4.9, about 1 in z later than the split and the cone (`docs/otvet_background.md` §9, branch `otvet-background`, below). Before that, 2026-11-07: the design and the implementation. Before that, 2026-11-06: why the closures do not change the mean Γ_HI after overlap: the photon sink by density of the 512³ suite, the single-absorber test (M1 2×, the cone 1.4× the rays' recombinations in a resolved absorber) and the 256³ P11 on/off set (P11 a 10–25 % effect on the IGM for every method, the closure difference 2–3 %) (`docs/absorbers_closures.md`, branch `absorbers-wu21`, PRs #27 and #29, below). Also 2026-11-06: the τ_eff distribution over 50 Mpc/h in every run (against z, λ_mfp, raw and normalised to the mean flux) and 21cmFAST's excursion set against the RT methods, the paper's Figures 7 and 8 (`docs/taueff_21cmfast.md`, branch `taueff-21cmfast`, PR #28, below). Before that, 2026-11-02: the user's decisions on `pm_level_subcycle` (4 FFTs, no corrector until Z1) and the corrector diagnostic. Also 2026-10-31: the AMReX RT across levels rank-independent through a regrid that rechops a refined level (branch `claude/elegant-volta-wekhho`, on `stage-g-subcycle`, below). 2026-10-31: Stage G follow-up, the refined levels' gravity on their own timescale, `pm_level_subcycle` (branch `stage-g-subcycle`, `docs/stage_g.md` §6, below); the user's decision of rectangular zoom levels (`docs/PLAN.md`). Before that, 2026-10-29: the AMReX RT's checkpoints with a partial refined region made rank-independent and its restarts through an RT step bit-identical (the refined levels' ray order, `dr`, the uninitialised `TF`; checkpoint version 9; branch `claude/modest-mendel-8k29sb`, below); the user's zoom decisions (about 10 rays per fine cell; fine-level gravity on its own timescale, `docs/PLAN.md`). Also 2026-10-29: linear growth of DM and gas from MUSIC ICs against CAMB, and `recfast_table` (branch `music-linear-growth`, below). Also 2026-10-28: `photon_consume_dense` (P11) part of `legacy_physics = 0` (branch `photon-consume-legacy`, below). Also 2026-10-28: the plane-parallel turn-on step, `plane_turnon_cfl` (branch `plane-turnon-step`, below). Also 2026-10-29: rank 0 without the full grid copy under `amrex_state = 1` (branch `rank0-no-mirror`, below). Before that, 2026-10-29: the plane-parallel problems' floor 0.1 K (below); the preheating floor `T_min`/`z_floor` extended to the hydro (below); `photon_consume_dense = 1` confirmed for the plane-parallel problems; PR #9 merged; the runtime cosmology, z_init and the preheating floor (PR #8, branch `claude/vibrant-albattani-8xnpwa`, below) merged with `main`. Before that, 2026-10-27: the unsplit hydro's over-cooling of the cold IGM found and fixed behind `dual_e_self` (U7, branch `claude/beautiful-dirac-8omh78`, below); the plane-parallel RT-domain mode (rays and the sweep transport), its tests, the T4 step caps and the C1 ladder scripts (branch `claude/eager-sagan-h6a0tu`, below). Before that, 2026-10-26: `thermal_init = recfast` and `thermal_floor` (below); the thermal history before heating checked against RECFAST (T1, below); X-ray preheating behind `xray_heating` (branch `xray-preheating`, below); `gammaHI_avg` for the moment RT on `rt_backend = amrex` (branch `gamma-avg-amrex`, below); the Fortran split for a public repository (below). Before that, 2026-10-22/24: Stage G, the level Poisson solve on the hierarchy, `pm_level_solve` (branch `claude/modest-mendel-8k29sb`, `docs/stage_g.md`, below; the klone profile 2026-10-24). Before that, 2026-10-23: zoom ICs from MUSIC, thread D (branch `zoom-ics`, below); MUSIC installed on klone (below). Before that, 2026-10-22: the uniform 512³ suite of every RT method run and reported (`docs/rt_suite_512.md`; the Sheth–Tormen sources, f6 = 0.11, the continuous ĉ schedule `c_reduced_schedule_interp`; branch `rt-suite-512`, below). Before that, 2026-10-22: the refined 512³ run against its control (branch `amr512-analysis`, below); the zoom-in turbulence plan and a PR audit (below). Before that, 2026-10-18: the substep-averaged Γ_HI (`gammaHI_avg`), the launch script of the uniform 512³ suite (`tools/hyak/rt_suite512.sh`) and the suite's decisions; before that the assessment and plan for the unified RT-methods suite (`docs/PLAN.md`, "Unified RT-methods suite", with the thread prompts; branch `claude/sleepy-feynman-dx6ic2`, below). Before that, 2026-10-17: ĉ by ionisation state, `c_reduced_schedule` (branch `c-schedule`, below); a falling escape fraction (branch `fesc-evolution`, PR #45, below). Before that, 2026-10-14 (evening): Stage F3, the 8 sources of `uniform_8src` with one and two refined levels, three fixes of the RT across levels (branch `stage-f3-8src`, below). Before that, 2026-10-15: Stage F3, the RT across refinement levels (branch `stage-f3`, below). Before that, 2026-10-14: Stage F decisions, B17 under `legacy_physics = 0`, Stage F1 (the gas hierarchy) and F2 (refined hydro validated, `cool_suppress_overdensity`, the star-formation sink), `srun --mpi=pmix` (branch `stage-f-decisions`, PR #40, below). Also 2026-10-13: Stage E2 on klone, the PM backend validated and scaled (PR #38, below). Before that, 2026-10-13: Stage E4, load balancing (`amrex_balance = 1`) and production runs on the backend (`make_production.py --backend amrex`, `reion_production.slurm` over several nodes), 512³ on 5 nodes, the SIGTERM backtraces (branch `stage-e-balance`, PR #37, below); Stage E3, the state on the levels, `amrex_state = 1` (PR #34 merged, `docs/stage_e_state.md`, below): 512³ runs on one node, bitwise identical to the 2-node host-state run; PR #32 (Stage E1 + the klone runs) and PR #33 (Stage E2) merged into `main`. Also 2026-10-13: OTVET closures merged (PR #35); faster OTVET tensor (branch `otvet-fft-speed`); OTVET closures implemented behind flags (`otvet_closure`, `otvet_split`) and validated at 256³ and 512³: the split and the cone remove OTVET's after-overlap P_Γ excess, and the cone also matches the rays' overlap era best; 512³ runs done (branch `otvet-closure`, PR #35, below, `docs/otvet_closure.md`). Also 2026-10-13: Stage E3, the state on the levels, `amrex_state = 1` (branch `stage-e-state`, `docs/stage_e_state.md`, below): 512³ runs on one node; PR #32 (Stage E1 + the klone runs) and PR #33 (Stage E2) merged into `main`. Before that, 2026-10-12 (evening): Stage E2, the PM gravity on AMReX behind `pm_backend = amrex` (branch `stage-e-pm`, below, `docs/stage_e_pm.md`); Stage E prerequisites on klone, the AMReX backend built, tested (81/81) and timed at 256³ and 512³ on 1–4 nodes, and the multi-node hydro slowdown found to be the UCX transport (`UCX_RNDV_THRESH=8m UCX_ZCOPY_THRESH=inf` in `env.sh`, also 10–15 % off the RT), box size 32³ (branch `claude/clever-fermi-aa4km4`, `docs/stage_d.md` §4.4, `docs/stage_e_hydro.md` §4.1/§5, below); Stage E1, the unsplit hydro on AMReX, `hydro_backend = amrex`, bitwise identical to the serial step (`docs/stage_e_hydro.md`); M1's neutral source cells, `moment_inject` (branch `m1-clumps`, below); what's next (Stage E, MPI, then AMR), the production default back to case B, the Hyak module-load fix (branch `claude/clever-fermi-aa4km4`, below); `pm_refine` (PM mesh finer than the gas grid), FoF cadence option and the Sheth–Tormen abundance matching (branch `pm-refine`, below); the nightly workflow fixed (branch `claude/new-session-knktw3`, below). Also 2026-10-12: rays vs M1 vs OTVET at 40 Mpc/h, 512³ with case A + recombination radiation, and the Γ_HI comparison (branch `rt-methods-512`, `docs/rt_methods_512.md`). Also 2026-10-12: the stored RT references that differ on klone are skipped there (label `platform_ref`); OTVET kept as implemented. Also 2026-10-12: rays crossing k cells per substep, `rt_cells_per_substep` with `photon_conserve` (B17) and `ray_deposit = exposure` (branch `rt-multicell`, PR #27, `docs/rt_multicell.md`, merged into `main`). Before that, 2026-10-11: production runs use `hydro_scheme = unsplit` and `redshift_per_distance = 1` (user decisions, now the `make_production.py` defaults); Stage D, the ray-tracing RT on AMReX (branch `stage-d-amrex`, PR #24, `docs/stage_d.md`, merged into `main`); the 256³ production run (branch `production-256`, PR #23, below) and slab-only movie frames `movie_slab`, the movie-reader speed fix and `POST=sbatch` (branch `movie-slab`, merged into `main`). Before that, 2026-10-10: `redshift_per_distance` (branch `redshift-per-distance`, merged); IGM diagnostics (branch `igm-diagnostics`, merged); recombination radiation with the moment RT and helium lines (branch `recomb-moments`, merged into `main`); status assessment and the Hyak production and Stage D prompts ("Threads to launch"); B16 fix `ray_rotate` merged into `main` (branch `claude/exciting-clarke-zn62ih`; production uses `ray_rotate = 3`). The same day: the framework-spike Hyak CPU and GPU benchmarks (PR #19, branch `spike-hyak-bench`: AMReX approved, no ACCESS proposal for now), case A recombination and recombination radiation (branch `recomb-radiation`), and moment RT (M1, OTVET) with its 256³ klone comparison (branch `claude/elegant-bell-rqd3l1`). Before that, 2026-10-09: the survey (PR #16), `hyak-setup` (PR #17), `movies` (PR #12) and `production-run` (PR #7).*
 
 ## Index by topic (the sections below, newest first within a topic)
 
 The sections are in the order they were written. By topic:
 
-- **RT methods and closures (the paper):** second-order M1 at 512³ in the paper's box (2026-12-07, `m1-o2-beams`); second-order M1 and grid-axis beams at 256³ (2026-12-03, `m1-o2-beams`); second-order M1 around isolated sources, beams along the grid axes (2026-12-01, `claude/great-hypatia-stoo2m`); the late-end suite with `moment_inject = 2` on klone (2026-11-29, `inject2-suite-runs`); τ_eff and 21cmFAST (2026-11-06, `taueff-21cmfast`, PR #28); the photon sink by density, the single absorber, P11 on/off (2026-11-06, `absorbers-wu21`, PR #29); the uniform 512³ suite (2026-10-22, `rt-suite-512`); `gammaHI_avg` and the suite's launch script (2026-10-18); the unified suite assessed (2026-10-17); the reduced speed of light by ionisation state (2026-10-17, `c-schedule`); a falling escape fraction (2026-10-17, `fesc-evolution`); a better Eddington tensor for OTVET (2026-10-13, `otvet-closure`, PR #35); the moment RT on AMReX (2026-10-14, `moments-amrex`); M1's neutral source cells (2026-10-12, `m1-clumps`); rays, M1 and OTVET at 40 Mpc/h (2026-10-12, `rt-methods-512`); rays crossing k cells per substep (2026-10-12, `rt-multicell`, PR #27); recombination radiation with the moments and helium lines, case A recombination (2026-10-10, `recomb-moments`, `recomb-radiation`); the moment RT itself (2026-10-10, `claude/elegant-bell-rqd3l1`); `gammaHI_avg` for the moments on `rt_backend = amrex` (2026-10-26). OTVET with the isotropic background of Gnedin & Abel 2001, `otvet_background = ga01` (2026-11-08, `otvet-background`, PR #32); the moment RT on the refined levels (2026-11-06/07, `moment-amr`, PR #31, merged 2026-11-09).
+- **RT methods and closures (the paper):** second-order M1 at 512³ in the paper's box (2026-12-07, `m1-o2-beams`); second-order M1 and grid-axis beams at 256³ (2026-12-03, `m1-o2-beams`); the ray pool at 512³, `reion512late` with `nray_max_factor = 64` (2026-12-03, `ray-link64`); second-order M1 around isolated sources, beams along the grid axes (2026-12-01, `claude/great-hypatia-stoo2m`); the late-end suite with `moment_inject = 2` on klone (2026-11-29 and 11-30, `inject2-suite-runs`, `inject2-screen-cone`); τ_eff and 21cmFAST (2026-11-06, `taueff-21cmfast`, PR #28); the photon sink by density, the single absorber, P11 on/off (2026-11-06, `absorbers-wu21`, PR #29); the uniform 512³ suite (2026-10-22, `rt-suite-512`); `gammaHI_avg` and the suite's launch script (2026-10-18); the unified suite assessed (2026-10-17); the reduced speed of light by ionisation state (2026-10-17, `c-schedule`); a falling escape fraction (2026-10-17, `fesc-evolution`); a better Eddington tensor for OTVET (2026-10-13, `otvet-closure`, PR #35); the moment RT on AMReX (2026-10-14, `moments-amrex`); M1's neutral source cells (2026-10-12, `m1-clumps`); rays, M1 and OTVET at 40 Mpc/h (2026-10-12, `rt-methods-512`); rays crossing k cells per substep (2026-10-12, `rt-multicell`, PR #27); recombination radiation with the moments and helium lines, case A recombination (2026-10-10, `recomb-moments`, `recomb-radiation`); the moment RT itself (2026-10-10, `claude/elegant-bell-rqd3l1`); `gammaHI_avg` for the moments on `rt_backend = amrex` (2026-10-26). OTVET with the isotropic background of Gnedin & Abel 2001, `otvet_background = ga01` (2026-11-08, `otvet-background`, PR #32); the moment RT on the refined levels (2026-11-06/07, `moment-amr`, PR #31, merged 2026-11-09).
 - **AMReX backends and AMR (Stages D to G):** the refined late-end pair's near-vacuum blowups and safeguards (2026-11-15, `moment-amr-physctx`); the RT levels through a rechopping regrid (2026-10-31); the refined levels' gravity on their own timescale (2026-10-31, `stage-g-subcycle`); rank 0 without the full grid copy (2026-10-29); the AMReX RT's checkpoints with a partial refined region (2026-10-29); Stage G, the level Poisson solve (2026-10-22); two refined levels rank-independent (2026-10-22); `fesc512_b2.5_amr` against its control (2026-10-22); rays at the refinement boundaries (2026-10-21); refined-run crash fix, `fields_levels` (2026-10-16); Stage F3 with 8 sources (2026-10-14) and Stage F3 (2026-10-15); Stage F decisions, F1 and F2 (2026-10-14, PR #40); Stage E2 on klone (2026-10-13, PR #38); Stage E4, load balancing (2026-10-13, PR #37); Stage E3, the state on the levels (2026-10-13, PR #34); Stage E2, the PM gravity on AMReX (2026-10-12); Stage E prerequisites and Stage E1, the unsplit hydro on AMReX (2026-10-12); Stage D, the ray-tracing RT on AMReX (2026-10-11, PR #24); the framework spike (Stage C, PR #11).
 - **Hydro and thermal physics:** the unsplit hydro's over-cooled cells, `dual_e_self` (2026-10-27); the preheating floor `T_min`/`z_floor` in the hydro (2026-10-29, PR #12); `thermal_init = recfast`, `thermal_floor`, the thermal history before heating, X-ray preheating (2026-10-26, `xray-preheating`); `land_outputs = 1` (2026-10-30, PR #19); dense gas consumes photons, P11 (2026-10-28, `photon-consume-legacy`).
 - **Plane-parallel RT-domain mode (the C1 ladder):** the turn-on step (2026-10-28, `plane-turnon-step`); the problems' floor 0.1 K (2026-10-29); the mode itself, rays and the sweep transport (2026-10-26, `claude/eager-sagan-h6a0tu`). the sweep's packets rescaled when dt_rt changes (2026-11-05, `claude/plane-packet-rescale`, PR #26, merged 2026-11-09); the C1 ladder from C26's ICs (`claude/wizardly-allen-b2oci5`, PR #18, merged 2026-11-09).
+- **Zoom runs (`docs/zoom_turbulence.md`):** density levels inside a zoom and their cost (2026-12-17, `zoom-amr-cost`); several regions per level (2026-12-13, `zoom-multi`); `rt_level_cells_max`, the deep RT levels (2026-12-11, `zoom-rt-deep`); `ray_lside_max`, the HEALPix cap as a parameter (2026-12-10, `zoom-healpix`).
 - **Initial conditions and gravity:** linear growth from MUSIC ICs (2026-10-29, `music-linear-growth`); zoom ICs from MUSIC (2026-10-23, `zoom-ics`); MUSIC on klone (2026-10-23); the zoom-in turbulence plan and a PR audit (2026-10-22); `pm_refine` (2026-10-11/12).
 - **Production runs, movies, diagnostics:** the 256³ production run (2026-10-10, `production-256`); `movie_slab` (2026-10-11); `redshift_per_distance` (2026-10-10); IGM diagnostics (2026-10-10); `fesc-z` (2026-10-11); measured production costs (PR #10); the nightly workflow (2026-10-12).
 - **Repository:** the Fortran split for a public repository (2026-10-26, `fortran-split`); branches and PRs merged on 2026-10-09; "Threads to launch"; Next; Open questions for the user; Known limits.
 
+## 2026-12-17: density levels inside a zoom and their cost (branch `zoom-amr-cost`)
+
+Details: `docs/zoom_turbulence.md` §4.2 ("Density levels inside the
+zoom") and §7 (the measurement). Runs and analysis are in
+`radhydro/runs/zoom_amr_cost`.
+
+The code change:
+- `zoom_density_level` (default 0: unchanged): with
+  `zoom_density_tag = 1`, the density criterion acts only on the
+  levels ≥ this one.
+- A value > 0 also confines the density tags to the zoom's tag box, less
+  a margin, so the density levels do not grow the zoom levels through
+  proper nesting. Test: `tests/zoom_levels_check.py` section 3d.
+- Refused with several zoom regions (main's `zoom-multi`), which have no
+  single tag box.
+
+The measurement: three runs, z = 270 → 6, 20 Mpc/h, 128³ base, zoom
+levels 1–3 on 2.5 Mpc/h:
+- A: no density levels;
+- B: + level 4 at 8 ρ̄;
+- C: + level 5 at 64 ρ̄.
+
+Results:
+- **Cost:** B costs 1.5× A and C 2.0× A. RT is 95–97 % of the time.
+  Rays grow 21–27 %, but the cost per ray-substep grows 1.35× and 1.8×.
+- **Turbulence:** the rms vorticity at level 3 agrees within 10 %.
+- **Clumping:** total C_ρ rises from 9.1 to 13, but below 100 ρ̄ it is
+  4.2–4.7.
+- **Conclusion:** leave density levels off for the turbulence runs.
+
+Two caveats: the B and C runs stalled for three days on pre-emption with
+`restart_every = 10` (fixed by checkpointing every step), and the per-step
+times carry node-to-node scatter.
+
+## 2026-12-13: several zoom regions per level (branch `zoom-multi`, merged 2026-12-14, PR #61)
+
+Details: `docs/zoom_turbulence.md` §4.2, "Several disjoint regions per
+level"; the choices in `docs/PLAN.md` (reviewed with the user
+2026-12-13: patch tree, tags per patch and `pm_level_regions` confirmed;
+two changes on the user's word, below). Runs and logs in
+`radhydro/runs/zoom_multi`.
+- A zoom set may hold several patches per level (`[level l patch q]`,
+  `parent = p`). The run tags one box per IC patch, merged by an explicit
+  rule; solves each connected region of a level on its own
+  (`pm_level_regions`, −1 = on iff several patches); reports contamination
+  per finest region. Checkpoint
+  version 13 only with patches. Single-region zooms and every other run
+  take the old paths.
+- Changes after the review (user, 2026-12-13): boxes that only touch are
+  not merged unless AMReX's efficiency test holds (a touching pair is
+  reported once); the gas slices are the user's nested design, per leaf
+  region one plane on every level from its own to the base, each level's
+  region at its own resolution with the finer ones binned
+  (`zoom_gas_slice.r<k>.L<l>.bin`; `zoom_slice_stack = 1` for a
+  single-region zoom). The test checks the binned cells' alignment.
+- **Production decision (user, 2026-12-13): the deep regions run as
+  separate single-region zooms for the time being**; the multi-region
+  path stays in, unused, the MUSIC IC route deferred.
+- `zoom_from_uniform.py` cuts several regions (`--region` repeated, `@L`
+  per region) from a uniform field: the test ICs.
+- Tests: `zoom_regions_unit`, `amrex_zoom_regions` (+ `_ranks`,
+  `_threads`, `_restart`), label `zoom`. Two regions at level 2 under a
+  shared level 1: per-region solve = one solve to 2.4e-7 in the gas, 8
+  instead of 12 V-cycles on level 2.
+- **Not done (deferred):** the MUSIC route for production ICs (a `ref_level_grid`
+  patch, per-region runs, the superposition merge, the cross term). Until
+  then no multi-region production set can be generated.
+- `pm_refine = 2` for zooms was started and dropped on the user's decision
+  of the same day; nothing of it is on the branch.
+
+## 2026-12-12: disjoint deep sub-regions (branch `zoom-rt-deep`)
+
+Details: `docs/zoom_turbulence.md` §4.4, "Several disjoint boxes at one
+level". Runs and logs are in `radhydro/runs/zoom_rtdisj`.
+- `amrex_refine_box_fine` takes `;`-separated chains (a test key). Tested
+  with 2 and 3 chains under one level-1 region: 5 levels at K = 2 and 4,
+  6 levels at K = 2. One region per chain at every level ≥ 2, and on 3
+  ranks the chains sit on different ranks. Byte-identical on 1/2/3 ranks,
+  on 1/2 threads and through a restart. Fast test
+  `amrex_rt_disjoint_levels`.
+- **Restart bug fixed** (sub-cycling, any number of boxes). With K ≥ 4,
+  or a thin margin, a ray entering a finer group could already lie inside
+  a still finer level. It waited a substep on the coarser one, and was
+  split on entry at the next step's sync. A restart skipped that split, so
+  the restarted step differed at 1e-8. Now `migrate_group` moves such rays
+  on down at once.
+- `check_nesting` now warns per connected region and names the short
+  one; one region prints the old message. `RADRAY_RT_GRIDS` prints the
+  levels' grids and ranks.
+- AMReX's clustering joins sub-regions closer than about their own size
+  at `amrex_grid_eff` ≤ 0.9; the test uses 0.95.
+- **Open for the user:** the faint-ray threshold and pool are per level,
+  so when the pool binds, a level's disjoint regions share one budget.
+  Here a source-free region C changed region B's level-5 x_HII by 20 %.
+  With an ample pool (`nray_max_factor = 256`) the regions agree with
+  each other to |ΔfHI| ≤ 3e-6. Per-region pools would be a flag.
+- What remains against the same region run alone is the upstream
+  resolution along the light path: the front arrives about one step
+  apart, then agrees to 0.5 %. The photon budget closes as for one box
+  (|loss − absray|/loss ≤ 7e-4 per step).
+- Reported, not changed:
+  - the zoom gas slice's window and plane assume one finest box;
+  - `zoom.txt` gives bounding boxes;
+  - the static zoom tagging (`zoom_boxes`) makes one rectangle per level
+    and cannot produce disjoint deep boxes without 3-D components and
+    multi-region ICs.
+- AMReX subset (`ray_cap|ifront|amr|zoom|restart|deep|budget`, without
+  long/nightly/platform_ref) at the final head on klone: 393 of 396 passed
+  and none failed. The node was heavily loaded and the allocation was
+  ending, so 3 were stopped unfinished: `amrex_moment_amr_ranks_smoke_cone`
+  (stopped after ~35 min), `amrex_pm_full_ranks_smoke` and
+  `amrex_pm_thread_smoke`.
+- `docs/PLAN.md`: the deep-RT design choices were confirmed by the user
+  on 2026-12-12. The K = 1 reference bullet stays unconfirmed.
+
+## 2026-12-11: the ray RT on deep levels, `rt_level_cells_max` (branch `zoom-rt-deep`)
+
+WP4's transport for six to eight levels (`docs/zoom_turbulence.md` §4.4,
+"Deep levels", which has the numbers; PLAN entry with the choices to
+confirm). On klone. Not pushed, no PR: for the user's review.
+
+- **The limit was the substep.** Level l moves `rt_cells_per_substep << l`
+  of its cells per coarse substep, and the path arrays hold 16. So with
+  k = 1 the deepest level is 4; Z2 (level 5) and Z3 (level 7) are
+  refused. ĉ does not change this.
+- **Built.** `rt_level_cells_max` = K (0 default: today's transport and
+  its refusal; else a power of 2 up to 16; rays only). Levels with more
+  than K cells per coarse substep sub-cycle in substeps of K cells:
+  - exact int64 sharing of the parent's deposits;
+  - the child's outside deposits and fgam returned to the parent once per
+    parent substep;
+  - leaving rays parked until the parent's migration (≤ K/2 parent cells
+    late);
+  - a nesting-margin warning.
+  Also `amrex_refine_box_fine` (test-only): boxes nested in the previous
+  level's cells.
+- **Verified.**
+  - Six levels run with K = 2, five with K = 2 and 4. The deepest level
+    ionises, and the photons and x_HII,V agree to 0.1 % with the
+    four-level runs.
+  - On 2–3 levels, K = 1/2 against today's transport: fronts within
+    0.02 base cells and x_HII,V within 0.4 % (`ifront_multi.py --check`
+    passes on 2 levels).
+  - K ≥ the deepest level's cells is byte-identical to K = 0.
+  - Defaults byte-identical.
+    - `ctest --test-dir build-amrex -R "ray_cap|ifront|amr|zoom|restart|deep" -LE "long|nightly|platform_ref"`:
+      392/393 pass. The one failure was the new `amrex_rt_deep_levels`:
+      its rank-count-dependent checkpoint statistic is fixed in b4f5cfe5
+      and passes since.
+    - Serial fast suite: 182/182.
+    - Before/after cmp against the pre-branch binary on 2 levels: 18/18
+      step files identical.
+  - Ranks, threads and restart identity, run with the fixed binary
+    through `tests/rt_deep_levels_check.py`: 1/2/3 ranks, 1/2 threads and
+    the restart are byte-identical, checkpoints included.
+    - `amrex_rt_deep_levels` (5 levels, 4 steps): 49 files.
+    - `amrex_rt_deep_levels6` (6 levels, 7 steps, nightly): 91 files.
+  - The tightened nightly `amrex_ray_cap_full_amr` passes.
+  - Not rerun under ctest after the fix: the allocation was preempted.
+- **The extra photons in flight, explained (2026-12-12).** The 2–4 %
+  more photons in flight with the sub-cycling are K = 0's lagged-τ error,
+  not a conservation bug.
+  - A per-level photon budget (`RADRAY_RT_BUDGET`) closes in every run:
+    rays' loss = cells' absorption to ≤ 7e-5. The photons entering the
+    rays are the same with and without the sub-cycling to ≤ 1.1e-6.
+  - On a uniform grid, halving the cells per substep raises the photons
+    in flight by 4–19 % with x_HII,V nearly unchanged.
+  - Against K = 1 (every level at one cell per substep), K = 2 is within
+    0.19 % (3 levels) and 0.50 % (2 levels); K = 0 is 3.3 % and 2.9 %
+    off.
+  - The 3-level ifront check now uses the K = 1 reference and passes with
+    the default tolerances (`--gtol 0.05` if K = 0 is the reference).
+  - New fast test `amrex_rt_budget`. Details in `docs/zoom_turbulence.md`
+    §4.4, "The photons in flight".
+- **Open.**
+  - Not run: disjoint boxes at a deep level; a production-like ray load
+    per fine cell (the test levels hold ≪ 1 ray per cell).
+- **Found on the way.**
+  - The two-level cap puzzle is explained: r is the split radius,
+    reset by the base level's merges, not the distance.
+    `ray_cap_full_check.py --amr` now checks this.
+  - Today's transport loses deposits where a level's ghost region
+    (cells + 1) reaches past its parent's grids. That needs a margin of
+    ceil((cells+1)/2) parent cells, 9 at level 4. Seen in the deep test,
+    where level 4 stalls without the flag.
+- **Cost.**
+  - Measured: K = 2 is +11 % (4 levels) and +57 % (2 levels) wall time.
+    The fixed cost is 1.3 core-µs per cell-substep.
+  - Extrapolated at 10 rays per fine cell: Z2 ≈ 30–90 and Z3 ≈ 100–290
+    core-h per coarse substep, which is 1e5–1e6 core-h for z = 12 → 5.
+    The ray crossings, not the sub-cycling, dominate. The user needs to
+    decide the deep RT window or the ray budget before Z2.
+
+## 2026-12-10: `ray_lside_max`, the HEALPix cap of the rays as a parameter (branch `zoom-healpix`)
+
+WP4's first step (`docs/zoom_turbulence.md` §4.4, which has the numbers),
+on klone. Not pushed, no PR: for the user's review.
+
+- **Built.** `ray_lside_max` = 13 (default, the original) to 17. The
+  64-bit pixel index is packed into the ray record's two int32 words
+  (`rrk::RayP`: `nside()`, `ipix()`, `set_pix()`), so the record stays 80
+  bytes and the default is the original bit for bit everywhere (payload,
+  checkpoints, `Ray/` files, MPI buffers, particle components). 64-bit
+  NESTED routines in `healpix_hd.hpp`. Checkpoint version 11 and the wide
+  ray-dump record only when the cap is raised. `ray_encoding = rstruct`
+  and `ray_quant_*` refuse a cap above 13. The AMReX RT refuses a level
+  that would move rays more than 16 cells per substep (no check before)
+  and prints a per-level ray census when the cap is raised.
+- **The default is unchanged:** fast suite 190/190 on the serial build
+  with the live Fortran comparisons, AMReX suite 355/355 (`-L "amrex|amrex_pm"`, 334 in the session's allocation and the 21 it cut off in a batch job); RT time and
+  bytes per ray at the default the same before and after within the
+  scatter.
+- **Tests:** `healpix_deep`, `healpix_vs_healpy` (levels 12–17),
+  `ray_cap`, `amrex_ray_cap`, `amrex_ray_cap_full` (fast); `ray_cap_threads`,
+  `amrex_ray_cap_full_amr` (nightly). In a periodic 8³ box the original
+  cap has deleted 34 % of the photons after 9776 cells of travel,
+  `ray_lside_max = 17` loses < 0.9 %; byte-identical on 1–3 ranks, 1–2
+  threads and through a restart.
+- **Open.** (1) With two refined levels the rays on the levels do not
+  reach the nside of their distance in level cells and the original cap
+  deletes far fewer photons than expected (1.5 %): not understood, to be
+  looked at before Z1. (2) Six to eight levels are out of reach of the RT
+  levels as built whatever the cap (ghost width 2^l + 1, 16 cells per
+  substep in the kernels): transport sub-cycling in the zoom or beams.
+  (3) run in part (`tools/hyak/rt_amr_ifront8.slurm` with
+  `LEVELS=3`): the three-level run of `uniform_8src` passes the F3 checks
+  against uniform 256³ on steps 3–6 (x_HII,V to 0.22), which is as far as
+  the 256³ reference got before the allocation ended; steps 7–10 need a
+  256³ run of a few hours on 32 cores. (4) The design choices in `docs/PLAN.md` are the
+  agent's and wait for the user. (5) WP2's branch may also bump the
+  checkpoint version.
+- **Initial conditions and gravity:** static zoom levels, WP2 (2026-12-10, `zoom-levels`); linear growth from MUSIC ICs (2026-10-29, `music-linear-growth`); zoom ICs from MUSIC (2026-10-23, `zoom-ics`); MUSIC on klone (2026-10-23); the zoom-in turbulence plan and a PR audit (2026-10-22); `pm_refine` (2026-10-11/12).
+- **Production runs, movies, diagnostics:** the 256³ production run (2026-10-10, `production-256`); `movie_slab` (2026-10-11); `redshift_per_distance` (2026-10-10); IGM diagnostics (2026-10-10); `fesc-z` (2026-10-11); measured production costs (PR #10); the nightly workflow (2026-10-12).
+- **Repository:** the Fortran split for a public repository (2026-10-26, `fortran-split`); branches and PRs merged on 2026-10-09; "Threads to launch"; Next; Open questions for the user; Known limits.
+
+## 2026-12-12: PPM reconstruction in the unsplit hydro, `hydro_recon = ppm` (branch `hydro-ppm`, PR #60)
+
+- **2026-12-13, user decision:** `ppm` is merged as a documented,
+  flag-only option on the uniform grid. It is not ported to the refined
+  levels; C26-class turbulence plans on level 7 instead. The
+  extremum-preserving limiter (`ppm_ep`) was tried and is left out:
+  1.45–1.49× in η_eff against plm (ppm 1.38–1.41×) at the same cost as
+  ppm, with new failures (sound order, the N = 64 box at `max_steps`,
+  pancake symmetry). The code is at the tag `archive/hydro-ppm-ep`;
+  `docs/hydro_unsplit.md` §11 has the numbers.
+
+Asked by the user (plan approved 2026-12-12, `docs/PLAN.md`): measure the
+unsplit scheme's dissipation scale on turbulence, add PPM behind a flag,
+judge it by the same measure.
+
+- **Result: the acceptance criterion is not met as stated.** Effective
+  Kolmogorov scale η_eff: plm 0.34–0.37 cells, ppm 0.24–0.27 cells, a
+  ratio of 1.40 at 64³ and 128³ (asked: 1.5); effective viscosity 1.5–1.6×
+  lower; legacy scheme 0.74–0.94 cells. Cost 2.0–2.1× per cell-substep.
+  About half a refinement level, not one or two.
+- **Regressions with ppm:** the 123 problem at N = 64 (L1 u 0.033 against
+  0.023), the pancake's infall entropy at N = 64 (5×10⁻⁴ against 1×10⁻⁴)
+  and its z = 0 shock position at N = 64 (one cell). Better on Sod, the
+  strong shock, Galilean, Sedov, sound waves, KH.
+- **Default unchanged**, byte for byte (872 files compared against the
+  pre-branch binary); fast suite 184/184.
+- **Not done:** the AMReX backend (refused; needs 3 ghost layers), the
+  refined levels, the C1 ladder comparison. (The extremum-preserving
+  limiter was tried on 2026-12-13 and not kept, as above.) The PPM formulas were written from memory and are validated
+  numerically only.
+- Docs: `docs/hydro_unsplit.md` §11, `docs/hydro_tests.md` §13. Runs:
+  `/gscratch/astro/mcquinn/radhydro/runs/hydro_ppm/`.
+
+## 2026-12-10: static zoom levels, WP2 (branch `zoom-levels`, on klone)
+
+Asked by the user: WP2 of `docs/zoom_turbulence.md` §4.2. Everything is
+behind `zoom_levels = 1` (default 0); the status paragraph of §4.2 has the
+parameters, `docs/PLAN.md` ("Static zoom levels, WP2") the design choices
+that were the implementing agent's and are open for the user.
+
+- **Implemented:** the reader of the zoom set (`src/zoom_levels.cpp`);
+  multi-mass dark matter on the AMReX PM (class weight in the container's
+  mass component; deposits, momentum check and level solve weighted; host
+  mirror, snapshots, summaries on all particles; checkpoint version 11
+  with the class table, version 10 unchanged for every other run); tags by
+  particle mass class as one periodic box per level (`zoom_tag`,
+  `zoom_density_tag`); the levels' gas from `u_gas.init.L<l>` at the first
+  regrid with all levels made at once and averaged down (`zoom_gas_ics`);
+  the contamination diagnostic and a gas slice of the levels per step
+  (`step_NNNN/zoom.txt`, `zoom_gas_slice.bin`); the FoF for several masses
+  (the smaller linking length of a pair, mass-weighted properties,
+  `fof_min_mass`; `find_halos --zoom`); refusals (serial PM, `pm_refine` >
+  1, `Ndm` ≠ `N`, `amrex_pk = level`, a zoom checkpoint in a non-zoom run
+  and the reverse).
+- **Sources (item 5): checked, no code change.** The source model uses the
+  catalogue's masses only; with the default floor (`fof_min_npart` base
+  particle masses when `fof_min_mass = 0`) a zoom's catalogue has the base
+  run's mass floor.
+- **Fast-suite tests** (label `zoom`, on the committed MUSIC zoom, 32³
+  base with two levels, 42 974 particles in three classes):
+  `amrex_zoom_levels` (the classes tile the box; no base-class particle in
+  the finest level and every finest-class particle in it at step 1; the
+  tag boxes are the initial conditions' levels to a cell; after one step
+  the finest level's gas density differs from its file by 1.6 × 10⁻³ rms
+  where the file differs from its parent by 1.35 × 10⁻², and by 1.43 × 10⁻²
+  with `zoom_gas_ics = 0`; the refusals; `find_halos --zoom`);
+  `amrex_zoom_levels_ranks`: **1, 2 and 3 ranks byte-identical** (hydro,
+  the sink, the level solve sub-cycled; checkpoints, `zoom.txt` and the
+  gas slices included); `amrex_zoom_levels_restart`: **bit-identical
+  restart** from the version-11 checkpoint. `halos` (unit test): the
+  class FoF equals the sum over every pair with the smaller linking length
+  (7450 particles in three classes, 0 labelled differently), one class
+  equals `fof_partition`, the weighted mass and the floor.
+- **T2** (`tests/zoom_t2_check.py`, nightly `amrex_zoom_t2`; run by hand on
+  klone, 4 ranks × 2 threads): 10 Mpc/h, z = 100 to 5, 32³ base with
+  levels 1 and 2 over the central eighth (the zoom set made by
+  `tools/ics/zoom_from_uniform.py` from the uniform 128³ initial
+  conditions; 24 768 + 31 232 + 262 144 particles), hydro, the sink
+  (`sf_overdensity = 50`), the level solve sub-cycled, against the uniform
+  128³ run. **Passes.** Inside the region at the end:
+  - particles of the finest class against the same particles of the
+    uniform run: 0.076 fine cells rms in the inner half (0.06 at the
+    centre, 0.17 in the outer quarter), 0.18 over all, 1.8 maximum;
+  - gas on the fine plane through the centre: mass ratio 0.998, rms
+    log₁₀(ρ_Z/ρ_A) 0.024 per fine cell (0.010 in 4-cell blocks; the
+    field's own rms is 0.27), cells above overdensity 1 / 10: 5.52 % /
+    0.12 % against 5.54 % / 0.10 %, maximum 23.2 against 23.3; the
+    mass-weighted specific thermal energy within 2 % (ratio 1.02), per
+    cell 0.29 dex rms (the shocks' positions);
+  - halos with ≥ 128 fine particles: 21 of 21 matched within 2 fine cells,
+    all within 40 % in mass; the zoom's FoF masses are 6 % higher in the
+    median (ratios 0.95 to 1.35);
+  - the sink: 148 stars with 45.9 (fine cells of mean matter density)
+    against 281 stars with 34.3 in the uniform run, a ratio 1.34 in mass;
+  - contamination: no coarse particle in the inner half of the region;
+    1856 coarse-class particles in its outer quarter (6 % of the region's
+    dark matter); the finest level, grown by then (below), holds 3044
+    base-class and 30 421 class-1 particles.
+  - cost: 60 s against 130 s for the uniform run (27 and 31 steps).
+- **Findings for the zoom runs** (§4.2): the bounding box of a class is
+  set by its stray particles, so the levels grew (level 2 from 512 000 to
+  743 424 cells, level 1 to the whole box along two axes) and "coarse
+  particles inside the finest level" was 31 228 from the first step (the
+  level's outer cells); a region across the periodic boundary gives two
+  rectangles per level.
+- **Added the same evening (user decisions):** `zoom_tag_trim` (default
+  0.01: the box of each level holds 99 % of its tagging particles per
+  axis), with which T2's level 2 stays at 512 000 cells to z = 5 and the
+  comparison with the uniform run is unchanged; a zoom region across the
+  periodic boundary is refused (`docs/zoom_turbulence.md` §4.2). Both
+  checked by `amrex_zoom_levels`; the three `zoom` tests pass on klone.
+  The fast suites were not rerun after these two changes.
+- **Not done / not verified:** no mass-weighted P(k) (the outputs are
+  skipped in a zoom run); the RT in a zoom run was not exercised (T3 is
+  WP4's); the FoF's per-class grid was not timed beyond these sizes; MUSIC
+  initial conditions were run for 3 to 4 steps only (the fast test), T2
+  uses the coarsened uniform set; levels made after the first regrid are
+  interpolated from the parent, not read from the files. A quirk met on the
+  way, not changed: `fields_levels`' `levels_slice.bin` differs after a
+  restart taken before the RT starts (the RT hierarchy is built at the
+  first RT step in an uninterrupted run and at once after a restart).
+- **Fast suite** (`-LE "long|nightly|platform_ref"`, klone, gcc 13, fresh
+  build directories; the Fortran submodule is not checked out in this
+  worktree, so the live Fortran comparisons were not built): serial build
+  180 of 180 passed; AMReX build 528 of 528 passed (514 in the first pass
+  and the last 14 in a second job after the allocation's time ran out;
+  one of them, `thread_full_legacy_hydro_pm`, had been killed by hand
+  while blocked in a filesystem read and passed when rerun). The suite's
+  outputs (42 GB in the AMReX build tree) and T2's (1 GB) were deleted;
+  the logs are in `runs/zoom_wp2`.
 ## Done 2026-12-07: second-order M1 at 512³ in the paper's box (branch `m1-o2-beams`)
 
 The run the user asked for on 2026-12-03: `reion512late_m1_fc_o2` =
@@ -148,6 +514,47 @@ paper's tools (label `M1_o2`, Step 3 of §10.6) and the beam measures of
   `Luv` from the other runs' and r = 0.66–0.70 with the rays at
   k = 10–16; not looked into. PR #49's §10.4 has the same number
   as `main`'s §10.4 and needs a new one when it merges.
+
+## Done 2026-12-03: the ray pool in the paper's box, `reion512late_f64` (branch `ray-link64`, PR #51)
+
+Asked by the user on 2026-12-01: rerun the paper's Rays reference
+`$RUNS/reion512late` (pool of 15 rays per cell) with
+`nray_max_factor = 64` and nothing else changed, and compare, to test the
+paper's footnote that the pool matters only after overlap (from the 256³
+study, `docs/rt_moments.md` §8.1). All numbers: **`docs/rt_moments.md`
+§8.12**; data `docs/figures/ray_pool_f64_512.txt`; scripts, logs and
+frozen binaries in `$RUNS/rayf64/`.
+
+- **Result: the pool does not matter in the paper's box.** Pool of 64
+  against pool of 15: P_Γ within 4 % and r(k) ≥ 0.988 at all four epochs
+  (k = 0.16–10 h/Mpc); the history shifts by Δz = −0.001; the median Γ of
+  the ionised cells within 2 %; the mean free path within 2.5 % before
+  overlap, 3–4 % longer after; the 84–16 % width of τ_eff within 1 %; the
+  low tail of the Γ PDF at z = 4.99 within 1 %. The closures' differences
+  from the Rays are several to a hundred times larger, except in the mean
+  free path after overlap, where M1's is as small (4 %).
+- **The footnote.** "Within 10 % at k ≥ 0.5 h/Mpc" holds (within 4 %).
+  "20 % more power at the box scale after overlap" is not seen: the pool
+  of 15 has 0.98–0.99 of the pool of 64's power at k = 0.16–0.3 h/Mpc.
+  "Only after overlap": the largest systematic difference is before
+  overlap (4 % at k ≥ 1 h/Mpc at x_V = 0.54). The footnote describes the
+  256³ test in a 20 Mpc/h box and overstates the effect for the paper's
+  run. **The paper was not changed; whether to reword it is the user's
+  decision.**
+- **The run.** Job 43686338, 45:33 h on one cpu-g2 node, peak RSS
+  735 GB, 3.9 · 10⁹ live rays at the end (0.45 of the pool), pool guard
+  never reached; the feasibility estimates held.
+- **The code.** PR #51: build option `RADRAY_RAY_LINK64` (default off,
+  nothing changes; on: int64 links, 96 B per ray); checkpoint version 14,
+  written only by such a build, records the link width (`docs/parallel.md`
+  §4.1; version 11 on the branch before main's zoom versions 11–13 were
+  merged in on 2026-12-17).
+- **Not done.** No pool of 120 at 512³ (the footnote's "eight times
+  larger"). Why the 256³ test shows 13–20 % at its fundamental mode and
+  this box does not is not established. The checkpoints of the f = 64
+  run on scrubbed and its 102 GB of outputs were left in place.
+
+Do not touch `$RUNS/reion512late` (the paper's reference).
 
 ## 2026-12-01: second-order M1 around isolated sources (branch `claude/great-hypatia-stoo2m`)
 
@@ -4220,6 +4627,27 @@ tables and two figures.
   `rt_driver` on `lognormal_16src` with the screen and the cone, Γ in the
   brightest cells over the rays' 1.60 → 1.06–1.07, as with the thin
   tensor. The code's default is unchanged.
+- **The screen and the cone, done 2026-11-30 (`docs/rt_moments.md`
+  §10.10, branch `inject2-screen-cone`):** both runs finished (12:36 h and
+  12:19 h). Against injection 1: P_Γ over the rays' at k = 5–8 h/Mpc falls
+  by 7–17 % (screen 2.9–3.5 → 2.6–3.0 at z ≥ 5.7, cone 2.0–2.3 → 1.9), so
+  most of the thin-tensor excess there is not the source cells' own light;
+  k ≤ 2 is unchanged within 5 %. The history moves by at most 0.009 in z
+  and 0.0035 in x_HII,V, towards the rays; median Γ, λ_mfp and the τ_eff
+  width change by a few per cent. The median source cell is within 9 % of
+  the rays' (8–29 % high with injection 1); the source cells are about
+  40 % more neutral than with injection 1, as for M1 and OTVET.
+- **The paper's tests with injection 2 (§10.10):** the uniform test at
+  32³–256³ (the injection-1 and -0 columns reproduce the paper's tables
+  exactly; T at the grid scale 1.10–1.18 times exact against 1.71–1.85),
+  the second-order transport with it at 32³–128³ (equal to §10.2), the
+  I-front (M1 +4.9 % and OTVET +3.7 % at ĉt = 10 cells, against +3.0 and
+  +1.6 %) and the shadow test (unchanged within 0.005).
+- **Staged, not in the paper:** every figure and data file of the paper
+  with the four fixed-mesh moment runs at injection 2, in
+  `$R/inj2_suite/ana/paper_inj2/stage`.
+- **Open:** the split run still has injection 1; the schedule broadcast
+  defect (§10.3) is not fixed; the code's default is unchanged.
 
 ## Done 2026-11-30: the first-cell injection threaded on the serial solver (branch `claude/great-hypatia-stoo2m`, restarted from `main` after PR #48)
 

@@ -60,8 +60,8 @@ struct FloatEnc {
   template <class PTD>
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static rrk::RayP load(PTD const& p, int n, const Ctx&) {
     rrk::RayP r;
-    r.nside = p.m_idata[0][n];
-    r.ipix = p.m_idata[1][n];
+    r.nside_pk = p.m_idata[0][n];  // the two words as stored (rrk::RayP)
+    r.ipix_lo = p.m_idata[1][n];
     r.r = p.m_rdata[kR][n];
     r.dr = p.m_rdata[kDR][n];
     for (int d = 0; d < 3; ++d) {
@@ -76,8 +76,8 @@ struct FloatEnc {
   }
   template <class PTD>
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static void store(PTD const& p, int n, const rrk::RayP& r, const Ctx&) {
-    p.m_idata[0][n] = r.nside;
-    p.m_idata[1][n] = r.ipix;
+    p.m_idata[0][n] = r.nside_pk;
+    p.m_idata[1][n] = r.ipix_lo;
     p.m_rdata[kR][n] = r.r;
     p.m_rdata[kDR][n] = r.dr;
     for (int d = 0; d < 3; ++d) {
@@ -175,13 +175,15 @@ struct RStructEnc {
     w[1] = q[2] | (qr << 16);
     // HEALPix id and the direction offset
     double cen[3];
-    rrhp::pix2vec_nest(r.nside, r.ipix, cen);
+    // (nside <= 8192: ray_lside_max > 13 is refused with this encoding)
+    const std::int32_t r_nside = r.nside(), r_ipix = static_cast<std::int32_t>(r.ipix());
+    rrhp::pix2vec_nest(r_nside, r_ipix, cen);
     bool on_centre = true;
     for (int d = 0; d < 3; ++d)
       if (std::fabs(static_cast<double>(r.dx[d]) - static_cast<double>(static_cast<float>(cen[d]))) > kOnCentre)
         on_centre = false;
-    const std::uint32_t id = static_cast<std::uint32_t>(4 * r.nside) * static_cast<std::uint32_t>(r.nside) +
-                             static_cast<std::uint32_t>(r.ipix);
+    const std::uint32_t id = static_cast<std::uint32_t>(4 * r_nside) * static_cast<std::uint32_t>(r_nside) +
+                             static_cast<std::uint32_t>(r_ipix);
     w[2] = id | (on_centre ? (1u << 30) : 0u);
     std::uint32_t qt = 128, qp = 128;
     if (!on_centre) {
@@ -192,7 +194,7 @@ struct RStructEnc {
         t += (static_cast<double>(r.dx[d]) - cen[d]) * et[d];
         f += (static_cast<double>(r.dx[d]) - cen[d]) * ep[d];
       }
-      const double sc = kDirQ / pixel_radius(r.nside);
+      const double sc = kDirQ / pixel_radius(r_nside);
       qt = static_cast<std::uint32_t>(clampi(round_dither(t * sc, dither_u(key, 4)) + 128, 1, 255));
       qp = static_cast<std::uint32_t>(clampi(round_dither(f * sc, dither_u(key, 5)) + 128, 1, 255));
     }
@@ -247,15 +249,15 @@ struct RStructEnc {
     const bool on_centre = (w[2] >> 30) & 1u;
     int nside = rayp::nside_min;
     while (static_cast<std::uint32_t>(16) * nside * nside <= id) nside *= 2;
-    r.nside = nside;
-    r.ipix = static_cast<std::int32_t>(id - static_cast<std::uint32_t>(4 * nside) * nside);
+    const std::int32_t ipix = static_cast<std::int32_t>(id - static_cast<std::uint32_t>(4 * nside) * nside);
+    r.set_pix(nside, ipix);
     // r, dr
     const double rr = (w[1] >> 16) / kRQ;
     r.r = static_cast<float>(rr);
     r.dr = static_cast<float>(rrk::rmax_from_nside(nside) - rr);
     // direction
     double cen[3];
-    rrhp::pix2vec_nest(nside, r.ipix, cen);
+    rrhp::pix2vec_nest(nside, ipix, cen);
     if (on_centre) {
       for (int d = 0; d < 3; ++d) r.dx[d] = static_cast<float>(cen[d]);
     } else {

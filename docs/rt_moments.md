@@ -1427,6 +1427,219 @@ nodes of different types and with restarts, so that is not a timing
 comparison. As run here, `nside_merge = 4` buys no accuracy, costs memory
 and changes the after-overlap large-scale Γ by 10–40 %.
 
+### 8.12 The ray pool in the paper's box: `reion512late` with `nray_max_factor = 64`
+
+*Asked by the user on 2026-12-01. The paper's Rays reference,
+`$RUNS/reion512late` (512³, 40 Mpc/h, case B, f6 = 0.10, binary
+`$RUNS/rt_late512_bin2` of 6658086), has a pool of 15 rays per cell; the
+original code's is 64. §8.1 found, at 256³ in a 20 Mpc/h box, that the
+pool matters only after overlap (1.20 of the reference P_Γ at
+k = 0.3 h/Mpc for f = 15, within 10 % at k ≥ 0.5). This subsection tests
+that in the paper's own box: the same run with `nray_max_factor = 64` and
+nothing else changed. Scripts, logs and frozen binaries:
+`$RUNS/rayf64/`. **State: done 2026-12-03.** Data:
+`docs/figures/ray_pool_f64_512.txt`.*
+
+**Result.** In the paper's box the pool does not matter at the level of
+anything the paper compares. With 64 rays per cell instead of 15:
+
+- the history moves by Δz = −0.001 at every x_V from 0.1 to 0.999 (the
+  closures: +0.01 to +0.13), max |Δx_V| = 0.0005;
+- P_Γ is within 4 % and r(k) ≥ 0.988 at all four epochs for k = 0.16–10
+  h/Mpc (the closures: 0.12–7.4 times the Rays' power);
+- the median Γ of the ionised cells is within 2 %, the mean free path
+  within 2.5 % before overlap and 3–4 % longer after it, the 84–16 %
+  width of τ_eff within 1 %, the low tail of the Γ PDF at z = 4.99 within
+  1 % and the neutral volume fraction there within 3 %.
+
+**The paper's footnote** ("it affects the Γ_HI power spectrum only after
+overlap, where our pool gives 20 % more power than a pool eight times
+larger at the box scale and agrees to within 10 % at k ≥ 0.5 h/Mpc")
+describes the 256³ test in the 20 Mpc/h box (§8.1), and against this run:
+
+- *"within 10 % at k ≥ 0.5"* holds with room: within 4 % at every epoch.
+- *"20 % more power at the box scale after overlap"* is not seen in the
+  paper's box. After overlap the pool of 15 has 0.98–0.99 of the power of
+  the pool of 64 at k = 0.16–0.3 h/Mpc. The 256³ test gives 1.20 / 1.06 =
+  1.13 for the same pair of pools at k = 0.3, which is the fundamental
+  mode of that box.
+- *"only after overlap"*: no epoch stands out. The largest systematic
+  difference is before overlap, at x_V = 0.54: the pool of 15 has 4 %
+  more power at k ≥ 1 h/Mpc (1 % at x_V = 0.80 and 0.96, 1–2 % after
+  overlap).
+
+So the footnote overstates the pool's effect on the paper's own run; a
+statement that fits this test is "a pool four times larger changes the
+Γ_HI power spectrum by at most 4 % at any epoch". The paper is not
+changed (the user's instruction); this is for the user to decide.
+Not tested: a pool of 120 at 512³ (the footnote's "eight times larger");
+at 256³ going from 64 to 120 moved P_Γ by 6 % at k = 0.3 after overlap.
+
+**Ray statistics of both runs** (from `run/Log/ray.log` by
+`$RUNS/rayf64/ana/raystats.py`, the Slurm logs and `sacct`):
+
+| | `reion512late`, f = 15 | `reion512late_f64`, f = 64 |
+|---|---|---|
+| pool, `Nray_max` = f · 512³ | 2.013 · 10⁹ | 8.590 · 10⁹ |
+| live rays, high-water (at the end, z = 4.99) | 1.536 · 10⁹ = 0.763 of the pool | 3.910 · 10⁹ = 0.455 of the pool |
+| live rays per cell at z = 9, 7, 6, 5 | 6.5, 9.0, 10.3, 11.4 | 21.1, 24.0, 26.5, 29.1 |
+| pool half full | z = 7.95 (x_V = 0.22) | never |
+| first merge | z = 11.8 (RT substep 356 of 4751) | z = 11.0 (substep 478 of 4750) |
+| substeps with merging | 92 % | 90 % |
+| casts, merges, splits (totals) | 5.72 · 10¹², 7.44 · 10¹¹, 6.31 · 10¹¹ | 1.51 · 10¹³, 1.60 · 10¹², 1.90 · 10¹² |
+| pool guard (F3): split limited, merging forced | 0, 0 substeps | 0, 0 substeps |
+| peak RSS | 498 GB | 735 GB |
+| wall time, one cpu-g2 node, 192 threads | 20:59 h (RT 14.2 h, output 4.1 h) | 45:33 h (RT 32.0 h, output 10.8 h) |
+
+The pool of 64 carries 2.5–3.3 times the rays of the pool of 15 and
+traces 2.6 times the ray segments. The feasibility estimates below held
+(live rays 3.9 · 10⁹ against 4.0 · 10⁹ estimated, 735 GB against 750,
+45.6 h against 46–48). Neither run reached the pool guard. Merging does not wait for a full
+pool: the merge and split thresholds are quantiles of the pool (rays
+outside the brightest quarter of the pool merge, only the brightest half
+may split; §8, `calc_ngam_ray`), so the pool size sets how hard the rays
+are merged from z = 11.8 on.
+
+**The code.** A pool of 64 · 512³ = 8.59 · 10⁹ rays is above the 2³¹ of
+the serial solver's int32 links. The build option `RADRAY_RAY_LINK64`
+(PR #51, `docs/parallel.md` §4.1) makes the links int64 (96 B per ray
+instead of 88); the default build is unchanged. Both builds reproduce
+`reion512late` bit for bit over its first 36 steps (to z = 10.12, merging
+since step 30; `$RUNS/rayf64/check15_build{,64}/`). The f = 64 run uses
+the frozen 64-bit binary `$RUNS/rayf64/bin_build64/radhydro` (2456dcc,
+the build settings of `rt_late512_bin2`).
+
+**Feasibility** (estimated before submitting):
+
+| | estimate | from |
+|---|---|---|
+| live rays at the end | 4.0 · 10⁹ (0.47 of the pool); at most 5.2 · 10⁹ | the 256³ runs of §8.1: 10.1, 17.5, 26.5, 41.3 live rays per cell at the end for f = 15, 32, 64, 120; the f = 15 run here has 11.4 |
+| peak RSS | 750 GB (715–855); 1190 GB with the pool full | 363 GB without rays (498 GB − 1.536 · 10⁹ × 88 B) + 96 B per ray; the nodes have 1.5 TB; requested 1200 GB |
+| wall time | 46–48 h | the 256³ f = 64 run took 2.0× the f = 15 one in total; RT 14.2 h × 2.6 + the rest |
+| checkpoint | 460 GB at the end, two while one is written | 70 GB + 96 B per ray |
+| outputs | 102 GB | as `reion512late` |
+| disk (2026-12-01 17:00) | `/gscratch/astro` 1.2 TB free (97 %), `/gscratch/scrubbed` 4.9 TB free (97 %) | `df`, `hyakstorage` |
+
+f = 64 fits in one node's memory and in about two days. The checkpoints
+do not fit safely on `/gscratch/astro` (two of them would take the group
+to 99.5 %), so they go to
+`/gscratch/scrubbed/mcquinn/reion512late_f64/restart` through the
+`run/restart` symlink, as `reion512late`'s did. They are needed only
+while the run lasts. Nothing was deleted.
+
+**The run.** `$RUNS/reion512late_f64`: `params.txt` is `reion512late`'s
+with the one line `nray_max_factor = 64` (`diff` shows only that line),
+`ics` is the same symlink (`hmf512_40mpc_r2/ics`). The output schedule is
+therefore the original's: `zdata1 = 15 7 6.5 6.25 6 5.75 5.5 5.25 5` with
+`fields_at_data1 = 1`, which gave `reion512late` its cubes at steps 23,
+62, 69, 74, 79, 84 (z = 5.695, the `zdata1 = 5.75` output), 88, 93 and 99.
+Made and submitted by `$RUNS/rayf64/make_run.sh submit` (from the worktree
+`ray-link64`, `tools/hyak/reion_production.slurm`, `--exclusive -c 192
+--mem=1200G --time=4-00:00:00`): job 43686338, submitted 2026-12-01 17:00.
+The job resumes from the newest checkpoint when resubmitted with the same
+command; klone has a maintenance on 2026-12-08 09:00.
+
+Job 43686338 ended 2026-12-03 14:40 with exit 0 and all nine cube steps.
+Its checkpoints on scrubbed are no longer needed.
+
+**The comparison** (`$RUNS/rayf64/ana/regen_f64.sh`, job 43781684: the
+commands that make the paper's data, with `rays_f64` appended to the run
+list; outputs under `$RUNS/rayf64/ana/`, nothing written into the run
+directories or the paper's repository). "f64 / f15" is the pool of 64
+over the paper's Rays; the closure columns are the same quantity for the
+paper's runs, over the same reference.
+
+*History.* z at which x_V first reaches a value, difference from the
+paper's Rays:
+
+| x_V | 0.10 | 0.25 | 0.50 | 0.75 | 0.90 | 0.95 | 0.99 | 0.999 |
+|---|---|---|---|---|---|---|---|---|
+| Rays (f = 15), z | 10.023 | 7.744 | 6.619 | 5.844 | 5.440 | 5.289 | 5.105 | 4.992 |
+| f = 64 − f = 15 | −0.001 | −0.001 | −0.001 | −0.001 | −0.001 | −0.001 | −0.001 | −0.001 |
+| M1 − Rays | +0.013 | +0.008 | +0.012 | +0.032 | +0.038 | +0.049 | +0.090 | +0.131 |
+| OTVET − Rays | −0.007 | −0.015 | +0.001 | +0.020 | +0.033 | +0.046 | +0.060 | +0.070 |
+| Screen − Rays | +0.001 | +0.001 | +0.023 | +0.050 | +0.063 | +0.076 | +0.098 | +0.111 |
+| Cone − Rays | −0.004 | −0.003 | +0.009 | +0.027 | +0.034 | +0.037 | +0.036 | +0.022 |
+| Rays case A + RR − Rays | +0.053 | +0.041 | +0.028 | +0.029 | +0.021 | +0.019 | +0.017 | +0.014 |
+
+Over the snapshots max |Δx_V| = 0.0005 and max |Δx_M| = 0.0004 (the
+closures: 0.013–0.024 and 0.011–0.021).
+
+*Median Γ_HI of the ionised cells (x_HI < 0.01) and mean free path*
+(1/e distance from ionised starting points), f64 / f15:
+
+| z (x_V) | 6.93 (0.42) | 6.48 (0.54) | 6.23 (0.62) | 5.97 (0.71) | 5.70 (0.80) | 5.48 (0.88) | 5.24 (0.96) | 4.99 (1.00) |
+|---|---|---|---|---|---|---|---|---|
+| median Γ, f = 15 [10⁻¹³ s⁻¹] | 0.823 | 0.844 | 0.825 | 0.823 | 0.874 | 1.122 | 1.638 | 2.873 |
+| median Γ, f64 / f15 | 0.995 | 1.021 | 0.983 | 0.986 | 1.002 | 1.002 | 1.001 | 0.996 |
+| λ_mfp, f = 15 [pMpc] | 0.554 | 0.846 | 1.04 | 1.35 | 1.95 | 3.08 | 6.36 | 17.6 |
+| λ_mfp, f64 / f15 | 0.988 | 0.979 | 1.006 | 1.010 | 0.989 | 1.003 | 1.009 | 1.043 |
+| λ_mfp, closures / Rays | 1.00–1.07 | 0.99–1.05 | 0.98–1.08 | 0.97–1.06 | 0.96–1.07 | 1.02–1.07 | 1.07–1.27 | 1.04–1.21 |
+
+The closures' median Γ is 0.73–1.01 of the Rays' before overlap and
+0.93–1.03 at z = 4.99 (`igm_stats.py` rows of the data file).
+
+*P(k) of δ_Γ: ratio to the paper's Rays and r(k) with it:*
+
+| epoch | | k = 0.3 | 0.5 | 1 | 2 | 5 | 8 h/Mpc | min r(k), k ≤ 8 |
+|---|---|---|---|---|---|---|---|---|
+| x_V = 0.54 (z = 6.48) | f64 / f15 | 1.00 | 0.99 | 0.97 | 0.96 | 0.96 | 0.96 | 0.999 |
+| | closures | 0.64–0.95 | 0.63–1.10 | 0.75–1.53 | 0.75–2.13 | 0.86–2.59 | 0.87–2.73 | 0.68–0.98 |
+| x_V = 0.80 (z = 5.70) | f64 / f15 | 1.00 | 0.99 | 0.99 | 0.99 | 0.99 | 0.99 | 0.997 |
+| | closures | 0.90–1.10 | 0.66–1.28 | 0.85–2.16 | 0.79–2.63 | 0.98–2.89 | 0.99–2.95 | 0.60–0.97 |
+| x_V = 0.96 (z = 5.24) | f64 / f15 | 1.01 | 0.98 | 0.99 | 0.99 | 0.99 | 0.99 | 0.995 |
+| | closures | 0.30–1.36 | 0.44–1.22 | 0.50–1.78 | 0.50–2.11 | 0.83–2.25 | 0.88–2.26 | 0.34–0.95 |
+| after overlap (z = 4.99) | f64 / f15 | 1.01 | 0.96 | 0.99 | 0.98 | 0.99 | 0.99 | 0.988 |
+| | closures | 0.52–7.4 | 0.28–3.6 | 0.12–3.9 | 0.18–3.8 | 0.57–3.4 | 0.70–3.1 | 0.34–0.93 |
+
+("closures": M1, OTVET, Screen and Cone; the last column is each run's
+own minimum over the six k.) Over all bins to k = 10 h/Mpc the f64 / f15
+ratio spans 0.958–1.005, 0.986–1.003, 0.977–1.010 and 0.959–1.036 at the
+four epochs. At the two box-scale bins, k = 0.16 and 0.22 h/Mpc, it is
+1.00–1.02 at every epoch. The 4 % at x_V = 0.54 is a smooth deficit of
+the larger pool at k ≥ 1; the ±4 % after overlap are single bins at
+k = 0.3–0.5. Case A with recombination radiation, for scale, has
+0.87–0.96 of the Rays' power.
+
+*P(k) of x_HII*, f64 / f15: 1.00 at k ≤ 1 and 1.01–1.02 at k = 2–8 h/Mpc
+at x_V = 0.54, 0.80 and 0.96, with r ≥ 0.976 (the closures: 0.34–1.16,
+r down to 0.09). After overlap, where x_HII's power is that of the last
+neutral gas: 1.04–1.05 at k < 0.5, 1.03–1.04 at k = 0.5–2, r ≥ 0.981.
+
+*Γ PDF after overlap (z = 4.99), volume fractions:*
+
+| | Γ/⟨Γ⟩ < 0.1 | < 0.32 | < 0.5 | > 2 | > 3.2 | neutral volume, 1 − x_V |
+|---|---|---|---|---|---|---|
+| Rays, f = 15 | 1.19 · 10⁻³ | 2.07 · 10⁻³ | 3.26 · 10⁻³ | 2.66 · 10⁻³ | 5.3 · 10⁻⁴ | 7.8 · 10⁻⁴ |
+| Rays, f = 64 | 1.20 · 10⁻³ | 2.08 · 10⁻³ | 3.28 · 10⁻³ | 2.51 · 10⁻³ | 5.2 · 10⁻⁴ | 7.9 · 10⁻⁴ |
+| Cone | 6.3 · 10⁻⁴ | 1.37 · 10⁻³ | 2.55 · 10⁻³ | 3.57 · 10⁻³ | 7.8 · 10⁻⁴ | 2.8 · 10⁻⁴ |
+| M1 | 4 · 10⁻⁵ | 5 · 10⁻⁵ | 5 · 10⁻⁵ | 5.9 · 10⁻⁴ | 2.4 · 10⁻⁴ | 4 · 10⁻⁵ |
+| OTVET | 1 · 10⁻⁵ | 1 · 10⁻⁵ | 1 · 10⁻⁵ | 1.61 · 10⁻² | 2.4 · 10⁻³ | 3 · 10⁻⁵ |
+| Screen | 1 · 10⁻⁵ | 1 · 10⁻⁵ | 1 · 10⁻⁵ | 5.0 · 10⁻³ | 9.8 · 10⁻⁴ | 3 · 10⁻⁵ |
+
+The low tail, which is where the Rays differ most from the closures, is
+the same for the two pools to 1 %. The high tail (Γ > 2⟨Γ⟩) has 6 % less
+volume with the larger pool. The quantiles of log Γ/⟨Γ⟩ agree to 0.01
+dex.
+
+*84–16 % width of τ_eff over 50 Mpc/h* (τ rescaled to the observed mean
+flux; joined segments):
+
+| z | 5.97 | 5.70 | 5.48 | 5.24 | 4.99 |
+|---|---|---|---|---|---|
+| Rays, f = 15 | 2.83 | 1.68 | 1.09 | 0.69 | 0.65 |
+| f64 / f15 | 1.007 | 1.003 | 1.001 | 1.001 | 1.003 |
+| closures / Rays | 0.83–1.05 | 0.83–1.06 | 0.86–1.04 | 0.93–1.07 | 0.94–1.09 |
+
+The factor A that rescales τ to the observed mean flux is 0 to 4 % larger
+with the pool of 64 (0.494, 0.428, 0.421, 0.558, 1.002 against 0.494,
+0.422, 0.413, 0.544, 0.967): the larger pool transmits slightly more.
+
+**Not done:** nothing in the paper was changed; no run with a pool of 120
+at 512³; the 256³ result of §8.1 was not re-examined (its 20 % is at the
+fundamental mode of a 20 Mpc/h box, and why it differs from this box is
+not established).
+
 ## 9. Second-order transport (`moment_order = 2`)
 
 §7 found that M1's small-scale power is set by two numerical terms: the
@@ -1644,8 +1857,8 @@ steady stream's own cell averages.
 (the weights; one substep of one source), `thread_rt_{m1,otvet}_inject2_lognormal_16src`,
 `restart_smoke_{m1,otvet}_inject2`.
 
-**Not done:** (the reionization runs on klone are in §10.3;) the screen and cone closures
-beyond what the shared injection gives them; the recombination photons.
+**Not done:** (the reionization runs on klone are in §10.3, those of the screen and the
+cone in §10.10;) the recombination photons.
 The second-order transport with it is §10.2.
 
 ### 10.1 On `rt_backend = amrex`
@@ -3210,3 +3423,118 @@ substeps and source count).
 klone: `$RUNS/reion512late_m1_fc_o2` (the run), `$RUNS/m1o2/make_512.sh`
 (set up, submit, resubmit), `$RUNS/m1o2/ana512/regen_o2.sh` (the
 comparison job; outputs beside it).
+
+### 10.10 The screen and the cone with `moment_inject = 2`, and the paper's tests (klone)
+
+*2026-11-30 (numbered 10.10 when merged on 2026-12-17: §10.4–§10.9 were taken; it follows §10.3). After §10.3 the user decided that the paper's fixed-mesh moment
+runs use `moment_inject = 2` and asked for the screen and the cone with it
+(`docs/PLAN.md`). The refined pair keeps `moment_inject = 1`.*
+
+**Runs** (the serial solver, one cpu-g2 node, 192 threads, commit 6532483):
+
+| run | original (`moment_inject = 1`) | wall time |
+|---|---|---|
+| `reion512late_otvet_screen_fc` | `reion512late_otvet_screen` | 12:36 h |
+| `reion512late_otvet_conenb_fc` | `reion512late_otvet_conenb` (`otvet_cone_blend = 0`, the paper's cone) | 12:19 h |
+
+- Before the launch each original was reproduced for 30 steps with the new
+  binary: statistics and the step-23 cubes bit-identical.
+- A non-quiet start of each parameter file prints `moment_inject = 2` with
+  `otvet_closure = screen` and `cone (… blend 0)`.
+- Snapshots as the rays' (cubes at steps 62, 69, 74, 79, 84, 88, 93, 99), so
+  the comparison at z = 5.70 needs no `_z570` rerun.
+
+**P_Γ over the rays' at k = 5 and 8 h/Mpc** (injection 1 → 2; `tables.txt`):
+
+| z | screen k = 5 | screen k = 8 | cone k = 5 | cone k = 8 |
+|---|---|---|---|---|
+| 6.48 | 2.94 → 2.59 | 3.28 → 2.73 | 2.03 → 1.85 | 2.24 → 1.91 |
+| 5.70 | 3.24 → 2.89 | 3.52 → 2.95 | 2.13 → 1.93 | 2.27 → 1.93 |
+| 5.24 | 2.43 → 2.25 | 2.58 → 2.26 | 2.02 → 1.85 | 2.10 → 1.82 |
+| 4.99 | 2.08 → 1.91 | 2.17 → 1.89 | 1.93 → 1.77 | 2.00 → 1.73 |
+
+- At k ≤ 2 h/Mpc the ratios change by at most 5 %. r(k) with the rays is
+  equal within 0.001 or higher (by up to 0.014, at k = 8), except the
+  screen's k = 0.3 bin after overlap (0.904 → 0.881).
+- So the excess of the thin-tensor closures falls by 7–12 % at k = 5 and
+  12–17 % at k = 8 h/Mpc, and most of it remains: it is not the source
+  cells' own light.
+- P of x_HII: within 0.02 of injection 1 at z ≥ 5.7; at z = 5.24 the
+  screen's r at k = 1 goes from 0.63 to 0.69 and the cone's from 0.93 to
+  0.94 (both runs are 0.002 less ionised there, nearer the rays).
+
+**History, Γ, λ, τ_eff.**
+
+| | screen | cone |
+|---|---|---|
+| shift of z(x_HII,V) at 0.25–0.999 | −0.005 … −0.009 | −0.003 … −0.007 |
+| largest change of x_HII,V | 0.0035 (z = 5.54) | 0.0031 (z = 5.64) |
+| largest distance from the rays in x_HII,V | 0.027 → 0.024 | 0.016 → 0.013 |
+| median Γ of the ionised gas | −3.4 % … +1.2 % | −3.4 % … 0 |
+| λ_mfp (1/e, random starts), z ≤ 6 | −1.5 … −3.5 % | −1.2 … −2.9 % |
+| 84–16 % width of τ_eff (joined 50 Mpc/h, ⟨F⟩ matched) | +1.4 % … −0.4 % | +0.8 % … −0.5 % |
+
+The history, λ_mfp and the τ_eff widths move towards the rays, as for M1
+and OTVET; the median Γ falls by up to 3.4 %.
+
+**Source cells** (cells with `Luv` > 0; Γ over the rays' cell by cell;
+z = 6.48, 5.70, 5.24, 4.99; `src_cells_{screen,cone}.txt`):
+
+| | screen, 1 | screen, 2 | cone, 1 | cone, 2 |
+|---|---|---|---|---|
+| median Γ / rays | 1.25, 1.11, 1.08, 1.15 | 1.01, 0.97, 1.00, 1.09 | 1.29, 1.22, 1.17, 1.15 | 1.05, 1.07, 1.09, 1.09 |
+| ΣΓ / ΣΓ_rays | 1.43, 1.36, 1.33, 1.32 | 1.11, 1.07, 1.11, 1.15 | 1.47, 1.44, 1.38, 1.30 | 1.14, 1.14, 1.16, 1.13 |
+| mean x_HI, 10⁻² (rays 2.93, 1.48, 0.30, 0.045) | 2.58, 1.09, 0.097, 0.024 | 3.66, 1.54, 0.136, 0.026 | 2.63, 1.16, 0.166, 0.026 | 3.74, 1.64, 0.237, 0.028 |
+
+- With injection 2 the median source cell of the screen and of the cone is
+  within 9 % of the rays' at every epoch (OTVET with the thin tensor and
+  the ga01 background is 12–15 % low at z ≥ 5.7, §10.3: the screen and the
+  cone have a higher field around the sources).
+- The source cells are about 40 % more neutral than with injection 1
+  until overlap, as for M1 and OTVET, and 4–28 % above the rays' at
+  z ≥ 5.7 (injection 1 was 10–27 % below).
+
+**The four criteria of §10.3 for the screen and the cone:** Γ in the
+source cells within 10 %: yes for the median, the sums are 7–16 % high
+(30–47 % with injection 1). P_Γ at k = 5–8 closer with r no lower: yes.
+History within 0.05 in z: yes. Source cells no more neutral than with
+injection 1: no.
+
+**The paper's figures with the four runs at injection 2 (staged).**
+`$R/inj2_suite/ana/paper_inj2/regen_inj2.sh` repeats the paper's data job
+with M1, OTVET, the screen and the cone replaced by the `_fc` runs (the
+split run and the rays unchanged) and draws every figure with the paper's
+own scripts into `$R/inj2_suite/ana/paper_inj2/stage/{data,figures}`.
+Nothing is written into the paper's repository.
+
+**The appendix's tests with `moment_inject = 2`** (`$R/inj2_suite/unif`,
+`tests45`):
+
+- *Uniform mean free path test* (§7; first order, 32³–256³, λ = L/4 and
+  L): the same job's injection-1 and injection-0 columns equal the paper's
+  tables in every digit. The code is within 3 % of the linear solution of
+  the discrete scheme (0.971–1.014). At kΔx ≈ 2.8, T is 1.10–1.18 times
+  the exact solution (1.71–1.85 with injection 1). M1 crosses the exact
+  solution at kΔx = 2.24–2.32 (1.3). M1 over its continuum solution at
+  kλ = 10, λ = L/4 (log interpolation): 3.95, 3.05, 2.24, 1.66 at 32³ to
+  256³ (4.94, 3.65, 2.58, 1.84); OTVET 1.49, 1.43, 1.30, 1.17 (1.81, 1.62,
+  1.41, 1.22). The floor is 0.61–0.74 f in place of f for M1.
+- *Second order with it* (§10.2 on klone, 32³–128³, `moment_nsub = 6`):
+  the tables equal that section's digit for digit where both ran the same
+  number of substeps; at 128³, λ = L (20 λ substeps here, 8 λ there) 15 of
+  28 cells differ by one or two units in the fourth digit. Second order
+  lowers M1's T by factors of 1.07–2.39 at kΔx = 0.1–0.8 at 128³ and
+  leaves the grid-scale value (1.14–1.15 times exact).
+- *Sparse sources* (one cell in 512, the ray test's): T is within 6 % of
+  the every-cell result for M1 and 2 % for OTVET (4.5 % and 2 % with
+  injection 1, whose columns equal the earlier table).
+- *I-front* (§4; `rt_methods.py`, 32³): R/R_pred − 1 at ĉt = 2, 10, 30
+  cells: M1 +37.4, +4.9, +0.9 % (injection 1: +36.2, +3.0, +0.3; 0: +60.9,
+  +7.4, +1.7); OTVET +36.7, +3.7, +0.1 % (+35.5, +1.6, −0.6; +61.1, +6.0,
+  +0.8); rays +1.9, +1.7, +0.2 %.
+- *Shadow*: mean x_HII on the axis behind the clump: M1 0.039 (0.044 with
+  1, 0.054 with 0), OTVET 0.005 (0.004, 0.005), rays 0.000.
+
+**Not done:** the split run with injection 2 (not asked; the paper's
+split stays at 1); the refined pair (the user's decision); the second
+order at 256³; the code's default (`moment_inject = 1`, unchanged).
