@@ -6,7 +6,7 @@
 
 The sections are in the order they were written. By topic:
 
-- **RT methods and closures (the paper):** second-order M1 at 512³ in the paper's box (2026-12-07, `m1-o2-beams`); second-order M1 and grid-axis beams at 256³ (2026-12-03, `m1-o2-beams`); the ray pool at 512³, `reion512late` with `nray_max_factor = 64` (2026-12-03, `ray-link64`); second-order M1 around isolated sources, beams along the grid axes (2026-12-01, `claude/great-hypatia-stoo2m`); the late-end suite with `moment_inject = 2` on klone (2026-11-29 and 11-30, `inject2-suite-runs`, `inject2-screen-cone`); τ_eff and 21cmFAST (2026-11-06, `taueff-21cmfast`, PR #28); the photon sink by density, the single absorber, P11 on/off (2026-11-06, `absorbers-wu21`, PR #29); the uniform 512³ suite (2026-10-22, `rt-suite-512`); `gammaHI_avg` and the suite's launch script (2026-10-18); the unified suite assessed (2026-10-17); the reduced speed of light by ionisation state (2026-10-17, `c-schedule`); a falling escape fraction (2026-10-17, `fesc-evolution`); a better Eddington tensor for OTVET (2026-10-13, `otvet-closure`, PR #35); the moment RT on AMReX (2026-10-14, `moments-amrex`); M1's neutral source cells (2026-10-12, `m1-clumps`); rays, M1 and OTVET at 40 Mpc/h (2026-10-12, `rt-methods-512`); rays crossing k cells per substep (2026-10-12, `rt-multicell`, PR #27); recombination radiation with the moments and helium lines, case A recombination (2026-10-10, `recomb-moments`, `recomb-radiation`); the moment RT itself (2026-10-10, `claude/elegant-bell-rqd3l1`); `gammaHI_avg` for the moments on `rt_backend = amrex` (2026-10-26). OTVET with the isotropic background of Gnedin & Abel 2001, `otvet_background = ga01` (2026-11-08, `otvet-background`, PR #32); the moment RT on the refined levels (2026-11-06/07, `moment-amr`, PR #31, merged 2026-11-09).
+- **RT methods and closures (the paper):** 21cmFAST on a run's own sources, `run-src` (2026-12-04, `es-src-criterion`); second-order M1 at 512³ in the paper's box (2026-12-07, `m1-o2-beams`); second-order M1 and grid-axis beams at 256³ (2026-12-03, `m1-o2-beams`); the ray pool at 512³, `reion512late` with `nray_max_factor = 64` (2026-12-03, `ray-link64`); second-order M1 around isolated sources, beams along the grid axes (2026-12-01, `claude/great-hypatia-stoo2m`); the late-end suite with `moment_inject = 2` on klone (2026-11-29 and 11-30, `inject2-suite-runs`, `inject2-screen-cone`); τ_eff and 21cmFAST (2026-11-06, `taueff-21cmfast`, PR #28); the photon sink by density, the single absorber, P11 on/off (2026-11-06, `absorbers-wu21`, PR #29); the uniform 512³ suite (2026-10-22, `rt-suite-512`); `gammaHI_avg` and the suite's launch script (2026-10-18); the unified suite assessed (2026-10-17); the reduced speed of light by ionisation state (2026-10-17, `c-schedule`); a falling escape fraction (2026-10-17, `fesc-evolution`); a better Eddington tensor for OTVET (2026-10-13, `otvet-closure`, PR #35); the moment RT on AMReX (2026-10-14, `moments-amrex`); M1's neutral source cells (2026-10-12, `m1-clumps`); rays, M1 and OTVET at 40 Mpc/h (2026-10-12, `rt-methods-512`); rays crossing k cells per substep (2026-10-12, `rt-multicell`, PR #27); recombination radiation with the moments and helium lines, case A recombination (2026-10-10, `recomb-moments`, `recomb-radiation`); the moment RT itself (2026-10-10, `claude/elegant-bell-rqd3l1`); `gammaHI_avg` for the moments on `rt_backend = amrex` (2026-10-26). OTVET with the isotropic background of Gnedin & Abel 2001, `otvet_background = ga01` (2026-11-08, `otvet-background`, PR #32); the moment RT on the refined levels (2026-11-06/07, `moment-amr`, PR #31, merged 2026-11-09).
 - **AMReX backends and AMR (Stages D to G):** the refined late-end pair's near-vacuum blowups and safeguards (2026-11-15, `moment-amr-physctx`); the RT levels through a rechopping regrid (2026-10-31); the refined levels' gravity on their own timescale (2026-10-31, `stage-g-subcycle`); rank 0 without the full grid copy (2026-10-29); the AMReX RT's checkpoints with a partial refined region (2026-10-29); Stage G, the level Poisson solve (2026-10-22); two refined levels rank-independent (2026-10-22); `fesc512_b2.5_amr` against its control (2026-10-22); rays at the refinement boundaries (2026-10-21); refined-run crash fix, `fields_levels` (2026-10-16); Stage F3 with 8 sources (2026-10-14) and Stage F3 (2026-10-15); Stage F decisions, F1 and F2 (2026-10-14, PR #40); Stage E2 on klone (2026-10-13, PR #38); Stage E4, load balancing (2026-10-13, PR #37); Stage E3, the state on the levels (2026-10-13, PR #34); Stage E2, the PM gravity on AMReX (2026-10-12); Stage E prerequisites and Stage E1, the unsplit hydro on AMReX (2026-10-12); Stage D, the ray-tracing RT on AMReX (2026-10-11, PR #24); the framework spike (Stage C, PR #11).
 - **Hydro and thermal physics:** the unsplit hydro's over-cooled cells, `dual_e_self` (2026-10-27); the preheating floor `T_min`/`z_floor` in the hydro (2026-10-29, PR #12); `thermal_init = recfast`, `thermal_floor`, the thermal history before heating, X-ray preheating (2026-10-26, `xray-preheating`); `land_outputs = 1` (2026-10-30, PR #19); dense gas consumes photons, P11 (2026-10-28, `photon-consume-legacy`).
 - **Plane-parallel RT-domain mode (the C1 ladder):** the turn-on step (2026-10-28, `plane-turnon-step`); the problems' floor 0.1 K (2026-10-29); the mode itself, rays and the sweep transport (2026-10-26, `claude/eager-sagan-h6a0tu`). the sweep's packets rescaled when dt_rt changes (2026-11-05, `claude/plane-packet-rescale`, PR #26, merged 2026-11-09); the C1 ladder from C26's ICs (`claude/wizardly-allen-b2oci5`, PR #18, merged 2026-11-09).
@@ -413,6 +413,41 @@ the paper's M1 run `reion512late_m1_fc` with `moment_order = 2`,
   path and the timing.
 - **Left on klone.** The run's outputs and its step-99 checkpoint
   (70 GB, scrubbed); `$RUNS/m1o2/ana512/` (comparison outputs).
+
+## 2026-12-04: 21cmFAST on the simulation's own sources (branch `es-src-criterion`)
+
+* **The question** (user, 2026-12-03): the excursion-set criterion run on
+  the photons the Rays sources actually emitted, in place of 21cmFAST's
+  own source model. Then a check that our numpy criterion is what
+  21cmFAST itself computes.
+* **Tool:** `excursion_set.py run-src RUN --catalogs RUN/run/halos`. It
+  reads the `write_catalogs` halo files, sums each source's photons over
+  the steps up to the snapshot into its cell, and applies the criterion
+  with the run's own hydrogen density. ζ is fit to the run's x_V.
+  `--p21` also runs 21cmFAST 4.3.1's `compute_ionization_field` on the
+  same photons, through `EmissivityFields` and the L-INTEGRAL source
+  model, and writes its fHI.
+* **21cmFAST quirks matched:**
+  * For discrete sources 21cmFAST raises R_min to one cell when the cell
+    is smaller than 1 Mpc (`rmin_src`).
+  * `R_BUBBLE_MAX` must be the requested R_max (15 Mpc), not the top
+    radius of the list (14.4 Mpc). Otherwise the rounding in
+    `setup_radii` drops that radius.
+* **Result** (512³ late-end suite at x_V 0.20/0.54/0.80):
+  * 21cmFAST and run-src differ in 7, 16 and 17 cells of 134 M, with
+    identical x_V.
+  * Against Rays, r(k≈1 h/Mpc) is 0.96/0.76/0.44 (21cmFAST's own source
+    model 0.62/0.35/0.12; Cone 0.997/0.994/0.98).
+  * Large-scale power is within 20%/50%/60% (own source model: 2–3×).
+  * The RT-closure paper now uses this comparison.
+  * Details are in `docs/taueff_21cmfast.md`. The outputs are in
+    `$RUNS/rt_closure_paper/xv02src`, and the catalogs come from the
+    bit-identical rerun `reion512late_src`.
+* **Tests:** the `excursion_set_selftest` ctest now also covers:
+  * a run-src point source;
+  * a catalog round trip;
+  * with py21cmfast importable, 21cmFAST's discrete-source path on 12
+    point sources against run-src.
 
 ## Done 2026-12-04: injection cannot make a one-cell source round at second order (branch `m1-o2-beams`)
 
