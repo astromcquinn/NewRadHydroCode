@@ -47,7 +47,45 @@ constexpr char kMagic[8] = {'R', 'A', 'D', 'R', 'A', 'Y', 'C', 'K'};
 // Version 10 (otvet_background = ga01, docs/otvet_background.md): the
 // background field of the moment RT (n, fx, fy, fz, e) and its cumulative
 // transfer after the star particles (empty when off).
-constexpr std::int32_t kVersion = 10;
+// Version 11 (zoom_levels = 1, docs/zoom_turbulence.md section 4.2): the mass
+// classes of the dark matter (ParticleClasses: first, weight) before the
+// particles, whose count is then the classes' total instead of Ndm^3. Only
+// a run with mass classes writes it; every other run still writes version
+// 10, byte for byte as before.
+// Version 12 (ray_lside_max > 13, docs/zoom_turbulence.md section 4.4):
+// ray_lside_max before the trailer; the rays (host and backend) may hold
+// nside > 8192 with the 64-bit pixel index packed into the two int32 words
+// of the same layout (rrk::RayP). The mass classes' block is always there
+// (two empty vectors in a run without classes). Written only by a run with
+// ray_lside_max > 13: a run with the original cap writes version 10 or 11
+// as before. A version-12 checkpoint needs ray_lside_max >= the stored value.
+// Version 13 (several zoom regions, docs/zoom_turbulence.md section 4.2,
+// "Several disjoint regions per level"): version 12's layout with the patch
+// table of the mass classes (ParticleClasses: pfirst, plevel, pparent) right
+// after the classes. Written only by a run whose initial conditions have
+// several patches on some level; every other run writes 10, 11 or 12 as
+// before.
+// Version 14 (RADRAY_RAY_LINK64, rays.hpp): version 13's layout (the mass
+// classes' block, the patch table and ray_lside_max always there, empty or
+// 13 in a run without them) with the bytes of a ray link (8, an int32)
+// before the rays; the rays' links, ray_index, the ifree lists and the free
+// pool have that width. Written only by a build with int64 links: a build
+// with int32 links writes versions 10 to 13 as before, byte for byte. A
+// build with int64 links reads the files with int32 links (versions <= 13),
+// which it widens; a build with int32 links refuses a file with int64
+// links.
+constexpr std::int32_t kVersion = 14;
+constexpr std::int32_t kVersionLink = 14;       // the link width before the rays (int64 links)
+constexpr std::int32_t kVersionRegions = 13;    // several zoom regions (the patch table)
+constexpr std::int32_t kVersionLside = 12;      // the raised HEALPix cap
+constexpr std::int32_t kVersionClasses = 11;    // mass classes, the original cap
+constexpr std::int32_t kVersionNoClasses = 10;  // neither
+inline std::int32_t version_to_write(const Config& c, bool classes, bool regions) {
+  if (sizeof(RayLink) == 8) return kVersionLink;
+  if (regions) return kVersionRegions;
+  if (c.ray_lside_max > rayp::lside_max) return kVersionLside;
+  return classes ? kVersionClasses : kVersionNoClasses;
+}
 
 // The ray layout of versions <= 4
 struct RayV4 {
@@ -57,7 +95,13 @@ struct RayV4 {
   float x[3], dx[3];
   float nu[kNfreq], ngam[kNfreq];
 };
-static_assert(sizeof(RayV4) == sizeof(Ray), "RayV4 layout");
+static_assert(sizeof(RayV4) == 88, "RayV4 layout");
+
+// A ray with int32 links (versions 5-13)
+struct RayL32 : rrk::RayP {
+  std::int32_t next, prev;
+};
+static_assert(sizeof(RayL32) == 88, "RayL32 layout");
 
 struct Out {
   std::ofstream f;
@@ -152,8 +196,19 @@ void stream_grids_a(Simulation& s, Out* o) {
 // gas.e (after the hydro scalars)
 void stream_grids_b(Simulation& s, Out* o) { stream_vec_gas(s, o, kStreamGasE, 1); }
 
+// A vector of ray slots whose elements have `link` bytes in the file
+void links_in(In& in, std::vector<RayLink>& v, int link) {
+  if (link == static_cast<int>(sizeof(RayLink))) {
+    in.vec(v);
+    return;
+  }
+  std::vector<std::int32_t> t;  // an int32 file in an int64 build
+  in.vec(t);
+  v.assign(t.begin(), t.end());
+}
+
 template <class IO, class RS>
-void ray_stat_io(IO& io, RS& r) {
+void ray_stat_pods(IO& io, RS& r) {
   io.pod(r.ncst1);
   io.pod(r.ncst2);
   io.pod(r.nmrg1);
@@ -162,7 +217,14 @@ void ray_stat_io(IO& io, RS& r) {
   io.pod(r.nspl2);
   io.pod(r.ndel1);
   io.pod(r.nfree);
-  io.vec(r.ifree);
+}
+void ray_stat_io(Out& o, const RayStat& r) {
+  ray_stat_pods(o, r);
+  o.vec(r.ifree);
+}
+void ray_stat_io(In& in, RayStat& r, int link) {
+  ray_stat_pods(in, r);
+  links_in(in, r.ifree, link);
 }
 
 }  // namespace
@@ -195,7 +257,8 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     o.f.open(tmp, std::ios::binary);
     if (!o.f) throw std::runtime_error("cannot write " + tmp);
     o.f.write(kMagic, 8);
-    o.pod(kVersion);
+    const std::int32_t wver = version_to_write(s.cfg, !pm.classes.weight.empty(), pm.classes.regions());
+    o.pod(wver);
     o.pod(s.cfg.Ngas);
     o.pod(s.cfg.Ndm);
     o.pod(s.cfg.Nray_max);
@@ -226,6 +289,7 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     o.pod(hs.ucounters);
     // rays: storage up to the high-water mark, pool and thresholds
     const RayState& R = s.rays;
+    if (wver >= kVersionLink) o.pod(static_cast<std::int32_t>(sizeof(RayLink)));
     o.pod(R.Nray);
     o.pod(R.Nrbuf);
     const std::int64_t hwm = R.hwm();
@@ -234,13 +298,13 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
       o.f.write(reinterpret_cast<const char*>(&R.ray[1]),
                 static_cast<std::streamsize>(hwm * sizeof(Ray)));
     o.vec(R.ray_index_);
-    ray_stat_io(o, const_cast<RayStat&>(R.stat));
-    ray_stat_io(o, const_cast<RayStat&>(R.save));
+    ray_stat_io(o, R.stat);
+    ray_stat_io(o, R.save);
     o.pod(R.ngam_ray);
     o.pod(R.npool_limited);
     o.pod(R.npool_forced);
     // deterministic_parallel pool: all free slots in one list
-    std::vector<std::int32_t> freel = R.pool_free;
+    std::vector<RayLink> freel = R.pool_free;
     for (const ThreadRays& t : R.tl) freel.insert(freel.end(), t.free.begin(), t.free.end());
     o.vec(freel);
     o.pod(R.next_fresh);
@@ -248,7 +312,16 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     o.pod(s.rt_stat);
     o.pod(s.rt_save);
     o.pod(s.Nsource);
-    // particles
+    // particles (version 11: their mass classes first)
+    if (wver >= 11) {
+      o.vec(pm.classes.first);
+      o.vec(pm.classes.weight);
+    }
+    if (wver >= 13) {  // the patch table (several zoom regions)
+      o.vec(pm.classes.pfirst);
+      o.vec(pm.classes.plevel);
+      o.vec(pm.classes.pparent);
+    }
     o.vec(pm.xv);
     o.pod(pm.dm_cpu);
     // driver
@@ -341,6 +414,11 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
       const double moved = M ? M->bg_moved : 0;
       o.pod(moved);
     }
+    // ray_lside_max (version 12)
+    if (wver >= 12) {
+      const std::int32_t lmax = s.cfg.ray_lside_max;
+      o.pod(lmax);
+    }
     o.f.write(kMagic, 8);
     if (!o.f) throw std::runtime_error("error writing " + tmp);
   }
@@ -414,6 +492,15 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
     hs.ucounters = UnsplitCounters{};
   }
   RayState& R = s.rays;
+  // the bytes of a ray link in the file (version 14; int32 before)
+  std::int32_t link = 4;
+  if (ver >= kVersionLink) in.pod(link);
+  if (link != 4 && link != 8) throw std::runtime_error("checkpoint: bad ray link width: " + path);
+  if (link > static_cast<std::int32_t>(sizeof(RayLink)))
+    throw std::runtime_error("checkpoint has int64 ray links (a RADRAY_RAY_LINK64 build wrote it); "
+                             "this build has int32 links: " + path);
+  const bool widen = link < static_cast<std::int32_t>(sizeof(RayLink));
+  const std::int64_t ray_bytes = 80 + 2 * static_cast<std::int64_t>(link);
   in.pod(R.Nray);
   in.pod(R.Nrbuf);
   std::int64_t hwm = 0;
@@ -423,8 +510,44 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
   // level through rank 0); the other ranks skip them
   const bool skip_rays = use_amrex(s.cfg) && !io_rank();
   if (hwm > 0 && skip_rays) {
-    in.f.seekg(static_cast<std::streamoff>(hwm * static_cast<std::int64_t>(sizeof(Ray))), std::ios::cur);
+    in.f.seekg(static_cast<std::streamoff>(hwm * ray_bytes), std::ios::cur);
     if (!in.f) throw std::runtime_error("checkpoint truncated: " + path);
+  } else if (hwm > 0 && widen) {
+    // int32 links in the file, int64 in this build: read in chunks and widen
+    constexpr std::int64_t kChunk = std::int64_t(1) << 20;
+    std::vector<char> buf(static_cast<std::size_t>(std::min(hwm, kChunk) * 88));
+    for (std::int64_t done = 0; done < hwm;) {
+      const std::int64_t m = std::min(kChunk, hwm - done);
+      in.f.read(buf.data(), static_cast<std::streamsize>(m * 88));
+      if (!in.f) throw std::runtime_error("checkpoint truncated: " + path);
+      for (std::int64_t q = 0; q < m; ++q) {
+        Ray& r = R.ray[1 + done + q];
+        if (ver <= 4) {
+          RayV4 o;
+          std::memcpy(&o, buf.data() + q * 88, sizeof o);
+          r.set_pix(o.nside, o.ipix);
+          r.next = o.next;
+          r.prev = o.prev;
+          r.r = o.r;
+          r.dr = o.dr;
+          for (int d = 0; d < 3; ++d) {
+            r.x[d] = o.x[d];
+            r.dx[d] = o.dx[d];
+          }
+          for (int n = 0; n < kNfreq; ++n) {
+            r.nu[n] = o.nu[n];
+            r.ngam[n] = o.ngam[n];
+          }
+        } else {
+          RayL32 o;
+          std::memcpy(static_cast<void*>(&o), buf.data() + q * 88, sizeof o);
+          static_cast<rrk::RayP&>(r) = o;
+          r.next = o.next;
+          r.prev = o.prev;
+        }
+      }
+      done += m;
+    }
   } else if (hwm > 0) {
     in.f.read(reinterpret_cast<char*>(&R.ray[1]), static_cast<std::streamsize>(hwm * sizeof(Ray)));
     if (!in.f) throw std::runtime_error("checkpoint truncated: " + path);
@@ -434,8 +557,7 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
         RayV4 o;
         std::memcpy(&o, &R.ray[ir], sizeof o);
         Ray& r = R.ray[ir];
-        r.nside = o.nside;
-        r.ipix = o.ipix;
+        r.set_pix(o.nside, o.ipix);
         r.next = o.next;
         r.prev = o.prev;
         r.r = o.r;
@@ -452,18 +574,38 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
     }
   }
   R.det_set_hwm(hwm);
-  in.vec(R.ray_index_);
-  ray_stat_io(in, R.stat);
-  ray_stat_io(in, R.save);
+  links_in(in, R.ray_index_, link);
+  ray_stat_io(in, R.stat, link);
+  ray_stat_io(in, R.save, link);
   in.pod(R.ngam_ray);
   in.pod(R.npool_limited);
   in.pod(R.npool_forced);
-  in.vec(R.pool_free);
+  links_in(in, R.pool_free, link);
   for (ThreadRays& t : R.tl) t.free.clear();
   in.pod(R.next_fresh);
   in.pod(s.rt_stat);
   in.pod(s.rt_save);
   in.pod(s.Nsource);
+  if (ver >= 11) {  // the mass classes (every rank: the level's particles take their weights from them)
+    ParticleClasses pcl;
+    in.vec(pcl.first);
+    in.vec(pcl.weight);
+    if (ver >= 13) {  // the patch table of several zoom regions
+      in.vec(pcl.pfirst);
+      in.vec(pcl.plevel);
+      in.vec(pcl.pparent);
+    }
+    // (version 12 holds the block without classes too: two empty vectors)
+    if (pcl.weight.empty()) {
+      if (s.cfg.zoom_levels) throw std::runtime_error("zoom_levels = 1, but the checkpoint has no mass classes: " + path);
+    } else {
+      if (!s.cfg.zoom_levels)
+        throw std::runtime_error("checkpoint of a zoom_levels = 1 run (mass classes), this run has zoom_levels = 0: " + path);
+      pm::set_particle_classes(pm, pcl);
+    }
+  } else if (s.cfg.zoom_levels) {
+    throw std::runtime_error("zoom_levels = 1, but the checkpoint has no mass classes: " + path);
+  }
   if (skip_parts)
     in.skip_vec<float>();  // the particles are rank 0's
   else
@@ -696,6 +838,14 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
       }
       M.bg_moved = moved;
     }
+  }
+  if (ver >= 12) {
+    std::int32_t lmax = 0;
+    in.pod(lmax);
+    if (lmax > s.cfg.ray_lside_max)
+      throw std::runtime_error("checkpoint was written with ray_lside_max = " + std::to_string(lmax) +
+                               " (its rays may have nside up to 2^" + std::to_string(lmax) +
+                               "); this run has ray_lside_max = " + std::to_string(s.cfg.ray_lside_max) + ": " + path);
   }
   in.f.read(m, 8);
   if (!in.f || std::memcmp(m, kMagic, 8) != 0)

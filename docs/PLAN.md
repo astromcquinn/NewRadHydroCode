@@ -2211,3 +2211,309 @@ Thread prompt of 2026-11-23:
   free path test with `moment_inject = 2` at 32³–256³ (run on klone,
   `runs/inj2_suite/unif`), and the ionization-front and shadow tests
   redone with it.
+
+## The 512³ M1 run with second-order transport is made (2026-12-03)
+
+* The 256³ test of `docs/rt_moments.md` §10.6 put every epoch in the
+  grid-axis beam regime, for which the request said not to run 512³.
+* **User decision**, after seeing that result and the Γ power spectra of
+  the 256³ runs: "could we start the M1 512^3 2nd order transport". The
+  run is `reion512late_m1_fc_o2`: `reion512late_m1_fc` with
+  `moment_order = 2` and `moment_nsub = 6`, nothing else changed.
+* **Not decided:** whether second order enters the paper.
+
+## `ray_lside_max`: the HEALPix cap as a parameter (2026-12-10, branch `zoom-healpix`)
+
+WP4's first step (`docs/zoom_turbulence.md` §4.4), started on the user's
+approval of 2026-12-10. **The choices below are the implementing agent's
+(Claude), not the user's: open for the user to confirm or change.**
+
+* **Name and range.** `ray_lside_max`, 13 (default, the original) to 17
+  (nside 131072; 12 nside² needs 38 bits). 18 and more would need another
+  word in the ray record (below).
+* **The 64-bit pixel index is packed into the two int32 words the ray
+  already has**, instead of widening the record: the first word holds
+  nside in its low 20 bits and the pixel index's bits 32 and above over
+  them, the second the low 32 bits. With nside ≤ 8192 both words are the
+  original `nside` and `ipix` bit for bit, so the default needs no second
+  layout: the 80-byte payload, the checkpoints, the `Ray/` files, the MPI
+  buffers and the particle components are unchanged, there is no memory
+  growth at any cap, and the cost at the default is one mask and one test
+  per use. The alternative (an int64 `ipix`, 88-byte payload, a layout
+  switch for the default) was not taken. The record's fields were renamed
+  (`nside_pk`, `ipix_lo`) so that code reading them raw does not compile;
+  the access is `nside()`, `ipix()`, `set_pix()`.
+* **What the cap does is unchanged: a ray that reaches nside = 2^cap is
+  deleted** (the original's rule at 8192, `rrk::classify`). So the cap is
+  a horizon, r_max(2^(cap−1)) cells of the level the ray is on (4003 at
+  13, 64 000 at 17), not a resolution floor: beyond it the photons are
+  lost, they do not travel on under-resolved. A cap that stops the
+  splitting and keeps the ray instead would be a different rule and a
+  flag of its own; not built.
+* **Checkpoints: version 11 only when the cap is raised.** A run with the
+  default writes version 10 byte for byte as before; `ray_lside_max` > 13
+  writes version 11 (the cap appended), and a run refuses a checkpoint
+  written with a larger cap than its own. (WP2's branch may also bump the
+  version: to be reconciled at the merge.)
+* **Ray dumps:** the record gets an 8-byte `ipix` only when the cap is
+  raised (the default's dump is unchanged).
+* **Refused above 13:** `ray_encoding = rstruct` (its packed
+  nside/ipix field has no room; it needs a wider word, which changes its
+  bytes per ray) and the research-only `ray_quant_*` encodings. Both stop
+  with a message.
+* **Tests in a periodic box instead of a deep hierarchy.** A test that
+  needs nside > 8192 needs photons more than 4003 cells from their source:
+  either a grid of ≳ 9000 cells across at the finest level, which the
+  AMReX levels cannot hold in the fast suite (next point), or photons
+  that circle a small periodic box. The tests use the second (8³ cells,
+  ionised in a few substeps, `nside_merge = 1` to keep ~25 rays per
+  cell), plus a nightly one with two refined levels, where the rays that
+  crossed level 2 carry 4 times the nside of their base distance.
+* **Found on the way, not changed (for the user and WP2/WP4's next
+  step):** the RT levels' ghost region is the cells crossed per coarse
+  substep plus one, 2^l + 1 cells on level l on every box, the kernels'
+  path arrays hold 16 cells per substep (`kMaxCellsPerSubstep`; a level
+  above 4 with `rt_cells_per_substep = 1` had no check against that and
+  now stops with a message), and a level must be nested by more than its
+  ghost width. Six to eight levels (Z2, Z3) are therefore not reachable
+  with the Stage F rule (one coarse substep on every level) whatever the
+  HEALPix cap: they need the transport sub-cycled in the zoom levels or
+  the beams of §4.4. T3 (3 levels) and Z1 (4 levels) fit.
+## Static zoom levels, WP2 (2026-12-10, branch `zoom-levels`)
+
+* **Decisions (user, 2026-12-10, after the first report):**
+  - **A zoom region across the periodic boundary is refused**; the box is
+    shifted at IC time so that the region lies in its interior (the
+    comparison with the base run applies the shift).
+  - **The levels follow the particles with a trimmed box**,
+    `zoom_tag_trim`, default 0.01 (99 % of the tagging particles per axis;
+    the user chose 99 % over 99.9 %). The user's zooms are large regions
+    with turbulent subregions, not halos; a static box stays possible
+    (`zoom_tag = 0` with `amrex_refine_box`), but the region's bulk flow
+    argues for following it.
+  - **The base gas under the zoom is the average of the finer level files**
+    (choice 6 below, accepted).
+  - **The base run is 20 Mpc/h with 512³ gas and 512³ particles** (the
+    particle mass of the 40 Mpc/h, 1024³-particle paper runs, one level
+    fewer to 0.3 kpc/h), from MUSIC with the ladder's seeds: the zoom code
+    needs Ndm = N and `pm_refine = 1`. The 40 Mpc/h base with 1024³
+    particles needs code first and may follow.
+  - **ACCESS:** the supplement was awarded (1.5 million core-hours); the
+    zoom runs beyond Z1 go to Expanse.
+
+* **Request (user, 2026-12-10):** WP2 of `docs/zoom_turbulence.md` §4.2:
+  the per-level initial conditions, multi-mass dark matter on the AMReX
+  PM, tagging by particle mass class with one box per level, the
+  contamination diagnostic, the sources' mass floor checked, tests (a tiny
+  zoom in the fast suite from the committed MUSIC data, T2 nightly).
+* Everything is behind `zoom_levels = 1` (default 0: no change to any
+  existing run or stored reference).
+* **Design choices made by the implementing agent, open for the user**
+  (none was a user decision; each is the conservative option, and each is
+  one place in the code to change):
+  1. **Particle order.** The dark matter of a zoom run is the base
+     particles whose lattice cell is not under level 1, in lattice order,
+     then class 1, class 2, ... in the files' order. The class of a
+     particle follows from its index, so nothing but the class table
+     (first index and weight per class) is stored; the container's mass
+     component carries the class weight (mass / base particle mass, 8⁻ˡ
+     for MUSIC's levels) and stays 0 in a single-mass run, whose
+     arithmetic is untouched.
+  2. **`Npart` in the units stays Ndm³** (the base particle's mass sets
+     `mp_unit`); only the PM's particle count becomes the classes' total.
+  3. **Requirements, refused otherwise:** `pm_backend = amrex`,
+     `amrex_state = 1`, `pm_refine = 1`, `Ndm = N`. The serial PM stays
+     single-mass. `amrex_pk = level` is refused and the P(k) outputs at
+     `zdata1` are skipped in a zoom run (the host's P(k) deposit is
+     single-mass); a mass-weighted P(k) is not written yet.
+  4. **Tags.** Before every hydro call the PM finds, per level l and per
+     axis, the shortest periodic arc holding every cell with a particle of
+     class > l; the hydro tags that box. `amrex_n_error_buf` and AMReX's
+     proper nesting add the shells. A region across the periodic boundary
+     is one arc for the tags, but AMReX then makes two rectangles of it
+     (the domain is not shifted): a zoom region should not straddle the
+     box boundary if the level solve is to see one rectangle. **Open:**
+     shift the box at IC time (the converter could do it), or leave it.
+  5. **Density tagging inside a zoom is off** with `zoom_tag = 1` unless
+     `zoom_density_tag = 1`; `amrex_refine_box` always acts.
+  6. **The levels' gas.** A run from initial conditions builds all its
+     levels at the first regrid (the passes repeat while they add a level;
+     otherwise a level is added per regrid), then sets every refined cell
+     from `u_gas.init.L<l>` where the file covers it, and averages the
+     levels down onto their parents, level 0 included: the base level's
+     gas under the zoom becomes the average of the finer files, not
+     `u_gas.init`'s values there (they agree to MUSIC's restriction for
+     the velocity; the densities differ at the per cent level of the fine
+     modes). `zoom_gas_ics = 0` keeps the parent's interpolation. Levels
+     made later (the region moved) are interpolated from the parent, as
+     before.
+  7. **FoF with several masses.** Two particles are friends when they are
+     closer than b times the mean spacing of the *finer* of their two
+     classes (the smaller linking length). The fine groups are then those
+     of a uniform run at the fine resolution; a coarse particle joins a
+     fine group only when it comes within the fine linking length of a
+     member. The alternative (the larger length, or the pair's mean)
+     bridges fine groups at the coarse length. Centre, velocity, mass and
+     the SO profile are weighted by the class mass.
+  8. **Minimum halo mass.** A halo needs `fof_min_npart` members and, new,
+     a mass of at least `fof_min_mass` (M☉). With mass classes and
+     `fof_min_mass = 0` the floor is `fof_min_npart` *base* particle
+     masses, so a zoom's catalogue has the base run's mass floor and the
+     source model sees no halo the base run could not have (item 5 of the
+     request). Halos of the zoom below that mass need `fof_min_mass` set
+     explicitly. `tvir_min`, `m_min` and the abundance-matching range are
+     unchanged.
+  9. **Checkpoint version 11** only for runs with mass classes (the class
+     table before the particles); every other run still writes version 10
+     byte for byte. A zoom checkpoint is refused by a non-zoom run and the
+     reverse.
+  10. **The contamination diagnostic** goes to `step_NNNN/zoom.txt` and one
+      log line per step, not into `stats.txt` (whose format the stored
+      references fix).
+  11. **T2's initial conditions** are not MUSIC's: `tools/ics/zoom_from_uniform.py`
+      coarsens the uniform 128³ `make_ics.py` set into a zoom set (block
+      means of particles and gas), so the zoom starts from exactly the
+      reference's field in the region and the comparison isolates the
+      code. MUSIC's own multi-scale noise is exercised by the fast test.
+
+## Deep RT levels, `rt_level_cells_max` (2026-12-11, branch `zoom-rt-deep`)
+
+WP4's transport for six to eight levels (`docs/zoom_turbulence.md` §4.4,
+"Deep levels"). **The choices below are the implementing agent's
+(Claude); the user confirmed them on 2026-12-12** (design (c), K = 2–4
+for production, parking without a catch-up cast, rates averaged over
+substeps, a warning for a short nesting margin, the test-only
+`amrex_refine_box_fine`), except the last bullet, which is still the
+agent's and unconfirmed. The
+time sub-cycling reverses the Stage F decision (no RT sub-cycling,
+2026-10-14), and only when the flag is on.
+
+* **Design (c): sub-cycle only the levels that are too deep.** The
+  levels with `rt_cells_per_substep << l` ≤ K keep today's substep bit for
+  bit. Deeper ones take substeps of K cells. Rejected: (b), more cells per
+  substep, because of the ghost width, the nesting margin and the lagged
+  τ.
+* **The parameter.** `rt_level_cells_max` = 0 (default: today's
+  transport and its refusal beyond 16 cells) or a power of 2 up to 16;
+  rays only. **Recommended K = 2 to 4** for production, not 16: accuracy
+  as k = K on a uniform grid (rt_multicell: k ≥ 4 fails light-limited
+  fronts at 0.1c), and a nesting margin of only ceil((K+1)/2) parent
+  cells.
+* **Parked rays without a catch-up cast.** A ray leaving a sub-cycled
+  level waits for its parent's migration, lagging by ≤ K/2 parent cells.
+* **Statistics.** Counts are summed over a level's substeps; the
+  live-ray count is the last substep's; Γ and the cell rates are averaged.
+* **Short nesting margin: a warning, not a refusal** (`check_nesting`,
+  only with the flag on). Today's transport is not checked (that would
+  print for existing runs).
+* **`amrex_refine_box_fine`**, a test-only key: the boxes of
+  `amrex_refine_box` in the previous level's cells, up to 8 boxes (16 was a slip; since 2026-12-12 also up to 4 disjoint chains separated by `;`).
+* **Cost.** The flag does not change the ray crossings. Z2/Z3 at 10 rays
+  per fine cell extrapolate to 1e5–1e6 core-h for z = 12 → 5. Before Z2,
+  the user needs to decide the deep levels' RT window or the ray budget.
+* **Unconfirmed (the agent's, not put to the user): the reference of a
+  sub-cycled run's accuracy check is K = 1, not K = 0** (2026-12-12). Every level at one cell per substep is the limit
+  that K = 0 and K > 0 converge to. Against K = 0, the photons in flight
+  differ by K = 0's own lagged-τ error: measured 2.8–3.3 % on 3 levels,
+  so `--gtol 0.05` there. `RADRAY_RT_BUDGET` is kept as a diagnostic (an
+  environment variable, like `RADRAY_RT_DEBUG`, not a parameter), and
+  `amrex_rt_budget` as a fast test.
+
+## Several zoom regions per level (2026-12-13, branch `zoom-multi`)
+
+The user's target geometry (2026-12-11): a 20 Mpc/h base, one ~5 Mpc/h
+region to about level 4, 2–4 separate deep sub-regions of 0.5–1.25 Mpc/h
+at levels 6–7, uniform at the finest level. Design and status:
+`docs/zoom_turbulence.md` §4.2, "Several disjoint regions per level".
+**The choices below are the implementing agent's (Claude); the user
+confirmed the first three on 2026-12-13 (the merging rule with the change
+noted there) and designed the gas slices. **Production decision (user,
+2026-12-13): the deep regions run as separate single-region zooms for the
+time being** (each from the same base ICs, plain MUSIC; the shared region
+repeated in each run, est. ~3 % of a run's cell-substeps; the sources,
+Tvir floor ~1e8 Msun, are resolved by ~1e5 particles already at level 4, so
+the other regions' emissivity is the same as in a joint run). The
+superposition IC route below is deferred, possibly added later; the
+multi-region code stays in, off unless the ICs have several patches.** (`pm_refine = 2` for zooms was considered on 2026-12-13 and
+dropped by the user the same day: zooms keep `pm_refine = 1`.)
+
+* **A patch tree in `ics_levels.txt`** (confirmed, user 2026-12-13). `[level l patch q]` blocks with
+  `parent = p`; files `.p<q>` when a level has several patches; the mass
+  class stays the level. The patch table enters `ParticleClasses` and the
+  checkpoint (version 13) only when some level has several patches, so
+  every existing set and run is byte-identical.
+* **Tags per IC patch, not per connected component** of the occupancy
+  (confirmed, user 2026-12-13): one box per patch (its subtree's
+  particles, trimmed arcs), cut to the parent region's box. **Merging
+  rule:** two boxes of a level merge when, grown by `amrex_n_error_buf` and
+  rounded to `amrex_blocking_factor / 2`, they overlap, or their union
+  fills `amrex_grid_eff` of the bounding box; to a fixed point. Boxes that
+  only touch stay separate (the user's change, 2026-12-13: as first built,
+  touching merged at any cost, and two regions meeting at a corner would
+  become a bounding box several times their volume); radhydro reports a
+  touching pair once. The user plans to space the regions so that they
+  never touch. A region box across the periodic boundary is
+  refused (as for one region).
+* **`pm_level_regions`** (confirmed, user 2026-12-13; −1 default: on iff the ICs have several patches;
+  0/1 force): one MLMG solve per connected component of a level (boxes
+  grown by one cell, periodic images). Padding a level to its bounding box
+  is rejected.
+* **Contamination per finest region** (`leaf` lines in `zoom.txt`): per
+  class, inside the hierarchy's region and inside the patch's tag box.
+* **Gas slices: the user's design (2026-12-13).** Per leaf region, one
+  plane through its middle, written on every level from the leaf's down to
+  the base (`zoom_gas_slice.r<k>.L<l>.bin`): the bounding box of that
+  level's region holding the leaf at that level's resolution, the finer
+  regions binned to it (the conservative average-down). Replaces the first
+  build's one slice per region over the whole level-1 region at the finest
+  resolution (7.5 GB per region per output in the target geometry).
+  `zoom_slice_stack = 1` gives a single-region zoom the same (default 0:
+  the one file of before). PR #58's movie plane has the same default-plane
+  problem; not changed here.
+* **ICs (not built yet; deferred by the user 2026-12-13):** a `ref_level_grid` patch to our own MUSIC copy,
+  run 0 plus one run per sub-region with the same seeds and shared grids,
+  merged by superposition in the raw fields, the cross term measured.
+  Rejected: one MUSIC run over the bounding box, our own nested generator,
+  MUSIC's `region = multibox`. For tests, `zoom_from_uniform.py` takes
+  several `--region`s.
+
+## PPM reconstruction in the unsplit hydro (2026-12-12, branch `hydro-ppm`)
+
+* **Decision (user, 2026-12-12):** the science goal is turbulence driven
+  by ionization fronts in refined zoom regions; a refinement level costs
+  about 16× per unit volume. Plan: (1) measure the dissipation scale of
+  `hydro_scheme = unsplit` on turbulence; (2) add a PPM reconstruction to
+  the unsplit solver behind a flag, default unchanged; (3) judge it by the
+  same measurement. Aim: replace one or two refinement levels.
+  Acceptance: dissipation scale at least 1.5× shorter than plm, no
+  regression on the shock and pancake tests.
+* **Outcome:** not met as stated (η_eff 1.40× shorter, ν_eff 1.5–1.6×
+  lower; small regressions on the 123 problem at N = 64 and the pancake;
+  cost 2×). `docs/hydro_unsplit.md` §11.
+* **Decision (user, 2026-12-13):**
+  * Try an extremum-preserving limiter; it was tried, with the results in
+    §11.
+  * Leave the limiter out of the merge. The code is kept at the tag
+    `archive/hydro-ppm-ep`.
+  * Merge `ppm` as a documented, flag-only option.
+  * Following the recommendation, do not port it to the refined levels,
+    and plan on level 7 for the C26-class turbulence.
+* **Design choices made by the implementing agent, not confirmed by the
+  user:**
+  1. The key is `hydro_recon = plm | ppm`.
+  2. Characteristic tracing in the face-normal direction with the Hancock
+     transverse terms, not a method of lines.
+  3. All three waves are traced (not CW84's reference state), because the
+     Riemann solver is HLLC.
+  4. CW84's original limiter; no steepening, no flattening (one was tried
+     and removed), no artificial viscosity.
+  5. The species and the `dual_e_self` internal energy keep the MC
+     reconstruction.
+  6. ppm is refused on the AMReX backend (needs 3 ghost layers there).
+  7. The dissipation scale quoted is η_eff = (ν_eff³/ε)^{1/4} with
+     ν_eff = ε/(2Ω), because it is the one measure that came out the same
+     in cells at 64³ and 128³; the spectral scales are reported beside it.
+  8. The turbulence and shear problems use `z_init = 10⁶`
+     (`docs/hydro_tests.md` §13, note).
+  9. One tube limit is widened for ppm (123 at N = 64) in `tolerances.py`;
+     no pancake limit was changed.

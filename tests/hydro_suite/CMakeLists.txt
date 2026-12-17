@@ -36,4 +36,21 @@ if(Python3_Interpreter_FOUND)
                      --results ${CMAKE_CURRENT_BINARY_DIR}/results_full)
     set_tests_properties(hydro_suite_full_unsplit_${sec} PROPERTIES TIMEOUT 14400 LABELS nightly)
   endforeach()
+  # hydro_recon = ppm (docs/hydro_unsplit.md section 11): the tubes and the
+  # sound waves (damping and its order) of the quick tier with the unsplit
+  # limits (its own where tolerances.py has them), and the dissipation
+  # measure: 64^3 decaying turbulence and two advected shear waves, plm
+  # against ppm (turbulence.py check)
+  foreach(sec tubes sound)
+    add_test(NAME hydro_suite_ppm_${sec}
+             COMMAND ${HS_RUN} ${sec} --tier quick --scheme unsplit --set hydro_recon=ppm --check --jobs 2
+                     --driver $<TARGET_FILE:hydro_suite_driver>
+                     --rundir ${CMAKE_CURRENT_BINARY_DIR}/runs_quick_ppm)
+    set_tests_properties(hydro_suite_ppm_${sec} PROPERTIES TIMEOUT 1800 LABELS hydro_suite)
+  endforeach()
+  add_test(NAME hydro_suite_ppm_turbulence
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/turbulence.py check
+                   --driver $<TARGET_FILE:hydro_suite_driver>
+                   --rundir ${CMAKE_CURRENT_BINARY_DIR}/runs_turbulence)
+  set_tests_properties(hydro_suite_ppm_turbulence PROPERTIES TIMEOUT 1800 LABELS hydro_suite)
 endif()
