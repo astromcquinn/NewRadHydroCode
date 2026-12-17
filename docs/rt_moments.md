@@ -1645,7 +1645,7 @@ steady stream's own cell averages.
 `restart_smoke_{m1,otvet}_inject2`.
 
 **Not done:** (the reionization runs on klone are in §10.3, those of the screen and the
-cone in §10.4;) the recombination photons.
+cone in §10.10;) the recombination photons.
 The second-order transport with it is §10.2.
 
 ### 10.1 On `rt_backend = amrex`
