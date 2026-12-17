@@ -6,7 +6,7 @@
 
 The sections are in the order they were written. By topic:
 
-- **RT methods and closures (the paper):** the ray pool at 512³, `reion512late` with `nray_max_factor = 64` (2026-12-03, `ray-link64`); second-order M1 around isolated sources, beams along the grid axes (2026-12-01, `claude/great-hypatia-stoo2m`); the late-end suite with `moment_inject = 2` on klone (2026-11-29 and 11-30, `inject2-suite-runs`, `inject2-screen-cone`); τ_eff and 21cmFAST (2026-11-06, `taueff-21cmfast`, PR #28); the photon sink by density, the single absorber, P11 on/off (2026-11-06, `absorbers-wu21`, PR #29); the uniform 512³ suite (2026-10-22, `rt-suite-512`); `gammaHI_avg` and the suite's launch script (2026-10-18); the unified suite assessed (2026-10-17); the reduced speed of light by ionisation state (2026-10-17, `c-schedule`); a falling escape fraction (2026-10-17, `fesc-evolution`); a better Eddington tensor for OTVET (2026-10-13, `otvet-closure`, PR #35); the moment RT on AMReX (2026-10-14, `moments-amrex`); M1's neutral source cells (2026-10-12, `m1-clumps`); rays, M1 and OTVET at 40 Mpc/h (2026-10-12, `rt-methods-512`); rays crossing k cells per substep (2026-10-12, `rt-multicell`, PR #27); recombination radiation with the moments and helium lines, case A recombination (2026-10-10, `recomb-moments`, `recomb-radiation`); the moment RT itself (2026-10-10, `claude/elegant-bell-rqd3l1`); `gammaHI_avg` for the moments on `rt_backend = amrex` (2026-10-26). OTVET with the isotropic background of Gnedin & Abel 2001, `otvet_background = ga01` (2026-11-08, `otvet-background`, PR #32); the moment RT on the refined levels (2026-11-06/07, `moment-amr`, PR #31, merged 2026-11-09).
+- **RT methods and closures (the paper):** second-order M1 at 512³ in the paper's box (2026-12-07, `m1-o2-beams`); second-order M1 and grid-axis beams at 256³ (2026-12-03, `m1-o2-beams`); the ray pool at 512³, `reion512late` with `nray_max_factor = 64` (2026-12-03, `ray-link64`); second-order M1 around isolated sources, beams along the grid axes (2026-12-01, `claude/great-hypatia-stoo2m`); the late-end suite with `moment_inject = 2` on klone (2026-11-29 and 11-30, `inject2-suite-runs`, `inject2-screen-cone`); τ_eff and 21cmFAST (2026-11-06, `taueff-21cmfast`, PR #28); the photon sink by density, the single absorber, P11 on/off (2026-11-06, `absorbers-wu21`, PR #29); the uniform 512³ suite (2026-10-22, `rt-suite-512`); `gammaHI_avg` and the suite's launch script (2026-10-18); the unified suite assessed (2026-10-17); the reduced speed of light by ionisation state (2026-10-17, `c-schedule`); a falling escape fraction (2026-10-17, `fesc-evolution`); a better Eddington tensor for OTVET (2026-10-13, `otvet-closure`, PR #35); the moment RT on AMReX (2026-10-14, `moments-amrex`); M1's neutral source cells (2026-10-12, `m1-clumps`); rays, M1 and OTVET at 40 Mpc/h (2026-10-12, `rt-methods-512`); rays crossing k cells per substep (2026-10-12, `rt-multicell`, PR #27); recombination radiation with the moments and helium lines, case A recombination (2026-10-10, `recomb-moments`, `recomb-radiation`); the moment RT itself (2026-10-10, `claude/elegant-bell-rqd3l1`); `gammaHI_avg` for the moments on `rt_backend = amrex` (2026-10-26). OTVET with the isotropic background of Gnedin & Abel 2001, `otvet_background = ga01` (2026-11-08, `otvet-background`, PR #32); the moment RT on the refined levels (2026-11-06/07, `moment-amr`, PR #31, merged 2026-11-09).
 - **AMReX backends and AMR (Stages D to G):** the refined late-end pair's near-vacuum blowups and safeguards (2026-11-15, `moment-amr-physctx`); the RT levels through a rechopping regrid (2026-10-31); the refined levels' gravity on their own timescale (2026-10-31, `stage-g-subcycle`); rank 0 without the full grid copy (2026-10-29); the AMReX RT's checkpoints with a partial refined region (2026-10-29); Stage G, the level Poisson solve (2026-10-22); two refined levels rank-independent (2026-10-22); `fesc512_b2.5_amr` against its control (2026-10-22); rays at the refinement boundaries (2026-10-21); refined-run crash fix, `fields_levels` (2026-10-16); Stage F3 with 8 sources (2026-10-14) and Stage F3 (2026-10-15); Stage F decisions, F1 and F2 (2026-10-14, PR #40); Stage E2 on klone (2026-10-13, PR #38); Stage E4, load balancing (2026-10-13, PR #37); Stage E3, the state on the levels (2026-10-13, PR #34); Stage E2, the PM gravity on AMReX (2026-10-12); Stage E prerequisites and Stage E1, the unsplit hydro on AMReX (2026-10-12); Stage D, the ray-tracing RT on AMReX (2026-10-11, PR #24); the framework spike (Stage C, PR #11).
 - **Hydro and thermal physics:** the unsplit hydro's over-cooled cells, `dual_e_self` (2026-10-27); the preheating floor `T_min`/`z_floor` in the hydro (2026-10-29, PR #12); `thermal_init = recfast`, `thermal_floor`, the thermal history before heating, X-ray preheating (2026-10-26, `xray-preheating`); `land_outputs = 1` (2026-10-30, PR #19); dense gas consumes photons, P11 (2026-10-28, `photon-consume-legacy`).
 - **Plane-parallel RT-domain mode (the C1 ladder):** the turn-on step (2026-10-28, `plane-turnon-step`); the problems' floor 0.1 K (2026-10-29); the mode itself, rays and the sweep transport (2026-10-26, `claude/eager-sagan-h6a0tu`). the sweep's packets rescaled when dt_rt changes (2026-11-05, `claude/plane-packet-rescale`, PR #26, merged 2026-11-09); the C1 ladder from C26's ICs (`claude/wizardly-allen-b2oci5`, PR #18, merged 2026-11-09).
@@ -380,6 +380,141 @@ that were the implementing agent's and are open for the user.
   while blocked in a filesystem read and passed when rerun). The suite's
   outputs (42 GB in the AMReX build tree) and T2's (1 GB) were deleted;
   the logs are in `runs/zoom_wp2`.
+## Done 2026-12-07: second-order M1 at 512³ in the paper's box (branch `m1-o2-beams`)
+
+The run the user asked for on 2026-12-03: `reion512late_m1_fc_o2` =
+the paper's M1 run `reion512late_m1_fc` with `moment_order = 2`,
+`moment_nsub = 6`. Everything is in `docs/rt_moments.md` §10.9.
+
+- **Result.** The 256³ result (§10.6) holds, a little stronger. At all
+  four epochs of the paper second-order M1 has 1.5–1.8 times first-order
+  M1's P_Γ at k = 2–10 h/Mpc (256³: 1.4–1.6), which puts it 20–70 % above
+  the rays before overlap where first order is 0–20 % below; r with the
+  rays is lower by 0.1–0.17 at k = 2–6. The excess is in and near the
+  coordinate planes of k space at all eight snapshots (plane-mode share
+  1.4–2.2 times the rays'; first order within 5 %); away from the planes
+  second order has 5–33 % less power than first order at k = 3–6. Around
+  the 100 brightest sources Γ on the grid axes is 2.0–2.4 times Γ on the
+  face diagonals at 8 cells (first order 1.0).
+- **Other measures.** Reionization is earlier than first order's by
+  Δz = 0.04–0.05 up to x_V = 0.75; the mean free path before overlap is
+  7–20 % shorter and the same after; median Γ is 4–7 % lower before
+  overlap and equal after; the τ_eff width
+  moves 0.5–3 % towards the rays; the ionization field has more
+  small-scale power and a lower r with the rays.
+- **Cost.** 96.7 h on one cpu-g2 node (first order 12.2 h), 10.5 times
+  the RT. The first job was cancelled after its step-90 checkpoint, since
+  the remaining work did not fit its limit, and the run resumed from it.
+- **Not done.** The paper was not changed here (the paragraph written for
+  it on 2026-12-04 at the user's request, RT_closure PR 12, quotes the
+  256³ numbers). The 21cmFAST, temperature and map figures of the paper's
+  regeneration script were not made with the extra run. Nothing separates
+  the effect of the beams from that of lower diffusion on the mean free
+  path and the timing.
+- **Left on klone.** The run's outputs and its step-99 checkpoint
+  (70 GB, scrubbed); `$RUNS/m1o2/ana512/` (comparison outputs).
+
+## Done 2026-12-04: injection cannot make a one-cell source round at second order (branch `m1-o2-beams`)
+
+Asked by the user: can the fluxes be seeded so the emission is isotropic,
+does the injection help, is first order boxy too, and what do published
+codes do. `docs/rt_moments.md` §10.8. No solver change; the test driver
+`tools/analysis/moment_transfer.cpp` gained `ball` and `ballflux`.
+
+- **Flux seeding does not help.** Photons injected as a point source's
+  over a sphere of 1 to 4 cells, with the outward flux or without: the
+  flux changes the anisotropy at 16 cells by 13–24 %, in either
+  direction (rms/mean 1.53, 0.90, 0.57, 0.41 with it; 1.30, 1.04, 0.68,
+  0.33 without). The rms radius of the injection region sets it, as for
+  the Gaussian sources of §10.7.
+- **First order is round** with the same injections (2–3 %) and with a
+  one-cell source (1–2 % from 12 to 48 cells). The square outline of its
+  field is the periodic box: it moves from 27 to 57 cells when the box
+  is doubled.
+- **Published codes:** RAMSES-RT reports the axis preference for
+  first-order HLL and uses GLF (this solver's first-order scheme); the
+  second-order codes read (AREPO-RT, Athena) spread their sources over
+  several cells. Not all read verbatim; marked in §10.8.
+- **Not done:** flux on a Gaussian profile, a shell without the central
+  cusp, any solver change.
+
+## Done 2026-12-03: the grid-axis beams of second-order M1 are not a coding error (branch `m1-o2-beams`)
+
+Asked by the user: why the beams, are they spurious, run a resolved
+source, implement another second-order method. `docs/rt_moments.md`
+§10.7, data `docs/figures/moment_order2_resolved_source.{txt,png}`.
+
+- **A resolved source is round.** With a Gaussian source of rms width σ
+  cells the rms of N over the exact field at 16 cells is 1.53, 0.71,
+  0.11, 0.02, 0.01 for σ = 0 (one cell), 1, 2, 3, 4 (first order: 0.01).
+  The beams are set in cells from the source, not by the mean free path.
+- **An independent solver** (`tools/analysis/m1_order2_check.py`, numpy)
+  reproduces the solver's second-order field (same shell statistics, rms
+  difference 3 · 10⁻⁵) and its first-order field to 7 · 10⁻⁷.
+- **Other schemes make beams too:** without any realizability clamp (3.9
+  times the exact field on the axes against 5.4), with the update split
+  by axis (5.2), and with the HLL flux, which is anisotropic already at
+  first order (1.5) and worse at second (11).
+- **Not done:** no other code run; no change to the solver. Spreading
+  the sources over a few cells would remove the beams but changes what a
+  run means; not proposed without the user.
+
+## Done 2026-12-03: second-order M1 is in the grid-axis beam regime at every epoch of a 256³ reionization run; no 512³ run (branch `m1-o2-beams`)
+
+Asked by the user: is a reionization run with `moment_order = 2` in the
+beam regime of `docs/rt_moments.md` §10.5? Decide from 256³
+runs whether to make the 512³ run `reion512late_m1_fc_o2`. Everything is
+in `docs/rt_moments.md` §10.6.
+
+**Done 2026-12-07 (section above; what follows is the plan as written
+on 2026-12-03):** after seeing the result the user asked
+for the 512³ run anyway. `reion512late_m1_fc_o2` (`reion512late_m1_fc`
+with `moment_order = 2`, `moment_nsub = 6`) is klone job 43753435 on one
+cpu-g2 node. Measured on steps 24–27 it costs 17 times the first-order
+run per RT substep, which projects to about 4.5 days, more than the job's
+4-day limit (ends 2026-12-07 07:45; maintenance 2026-12-08 09:00). Plan:
+cancel and resubmit right after the checkpoint of step 90
+(`TIME=… runs/m1o2/make_512.sh submit` resumes from the newest
+checkpoint). Still to do when it ends: the comparison with the
+paper's tools (label `M1_o2`, Step 3 of §10.6) and the beam measures of
+§10.6 at 512³.
+
+- **Result.** Four 256³ runs with `moment_inject = 2`
+  (`$RUNS/rtconv_N256_beam_{rays,m1,m1_n6,m1_o2}`). At all twelve
+  snapshots, x_HII,V = 0.12 to z = 4.69, second-order M1's P_Γ has
+  1.3–2 times the rays' share of power in the coordinate planes at
+  k = 4–10 h/Mpc; first order is within 6 %. Around the 100 brightest
+  sources Γ along the axes is 1.25–1.5 times Γ along the face diagonals
+  at 8 cells until z = 4.96. The substep control (`moment_nsub = 6` at
+  first order) matches first order.
+- **The 512³ run was not made** (the user's rule: beams after overlap
+  too). It would have cost 2.6–3.4 days on one node.
+- **Many sources per mean free path volume do not remove the beams from
+  P_Γ:** after overlap there are at least 10⁴ per λ³ and the anisotropy
+  is as large.
+- **All of second order's extra small-scale power is beams.** More than
+  17° from the coordinate planes it has less P_Γ than first order before
+  overlap and the same after. §8.3's unexplained extra power of the
+  older second-order run is this.
+- **By-products:** the threaded injection (§10.4) makes the 256³ M1
+  run's RT 1.33 times faster; the reruns reproduce
+  `rtconv_N256_rays` and `rtconv_N256_rays_m1_inj2` byte for byte in
+  the shared cubes; `main` 8248903 passes the fast suite on klone (188
+  of 188).
+- **Code:** `tools/hyak/rt_convergence.sh beam`,
+  `tools/analysis/gamma_beams.py` (`aniso`, `stacks`, `slices`,
+  `nsrc`). No solver change.
+- **Not done:** Step 3 of the prompt (the paper tools with `M1_o2` at
+  512³), the 30-step reproduction of `reion512late_m1_fc` and the
+  late-switch restart test, since all need the 512³ run. The paper is
+  unchanged. Its appendix statement that a converged M1 would have less
+  small-scale power is neither supported nor tested by these runs
+  (§10.6, (c)).
+- **Open:** first-order M1's last snapshot (z = 4.69) has a different
+  `Luv` from the other runs' and r = 0.66–0.70 with the rays at
+  k = 10–16; not looked into. PR #49's §10.4 has the same number
+  as `main`'s §10.4 and needs a new one when it merges.
+
 ## Done 2026-12-03: the ray pool in the paper's box, `reion512late_f64` (branch `ray-link64`, PR #51)
 
 Asked by the user on 2026-12-01: rerun the paper's Rays reference

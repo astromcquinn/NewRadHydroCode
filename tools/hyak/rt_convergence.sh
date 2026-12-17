@@ -52,6 +52,14 @@
 #                                       # moment_inject = 0, OTVET with moment_inject = 0
 #   tools/hyak/rt_convergence.sh merge4 # the rays with nside_merge = 4 at N = 256
 #                                       # (RAYN), f = 15 and 64 (MERGEF): rtconv_N256_rays_f<f>_m4
+#   tools/hyak/rt_convergence.sh beam   # second-order M1 with the first-cell injection (2026-12-02,
+#                                       # docs/rt_moments.md 10.6: beams along the grid axes?), siblings of
+#                                       # rtconv_N<N>_rays with moment_inject = 2, Luv among the fields, no
+#                                       # movie and more snapshots (BEAMZ: x_V ~ 0.1, 0.3, 0.5 and z = 4.75
+#                                       # beside the series' own): rtconv_N<N>_beam_<r> for r in BEAMRUNS
+#                                       # (default "rays m1 m1_n6 m1_o2": the rays, first-order M1, M1 with
+#                                       # moment_nsub = 6, M1 with moment_order = 2 and moment_nsub = 6).
+#                                       # Use RES=256.
 #   tools/hyak/rt_convergence.sh post   # gamma_power.py on every set ->
 #                                       # $RUNS/rtconv_post/{N<N>,rays}/gamma_pk*.txt
 # Environment: RUNS (default /gscratch/astro/$USER/radhydro/runs), RES
@@ -85,7 +93,7 @@ SCRATCH="${SCRATCH:-none}"
 NDM=512; BOX=20
 export EXE THREADS
 phase="${1:-}"
-case "$phase" in all|ics|res|rays|inj0|otvet|cone|screen|m1o2i0|otvi0|merge4|post) ;; *) sed -n 2,55p "$0"; exit 2 ;; esac
+case "$phase" in all|ics|res|rays|inj0|otvet|cone|screen|m1o2i0|otvi0|merge4|beam|post) ;; *) sed -n 2,63p "$0"; exit 2 ;; esac
 declare -A ICSJOB=()   # N -> the job making its ICs (phase all)
 RUNJOBS=""             # the run jobs submitted, for the analysis' dependency
 [ -x "$EXE" ] || { echo "$EXE missing: run tools/hyak/build_hyak.sh first"; exit 1; }
@@ -318,6 +326,28 @@ merge4)
   for f in ${MERGEF:-15 64}; do
     b=rays_f$f; [ "$f" = 15 ] && b=rays
     make_sib "$n" "$b" "rays_f${f}_m4" nside_merge=4
+  done
+  ;;
+beam)
+  # the output redshifts: the series' own plus 9.15, 7.4, 6.6 (steps 26, 32, 36 of the 256^3 runs: the rays'
+  # x_V = 0.12, 0.31, 0.52) and 4.75 (a second snapshot after overlap). Outputs do not change a run
+  # (land_outputs = 0), so the steps shared with rtconv_N<N>_rays are the same.
+  BZ="zdata1=${BEAMZ:-15 9.15 7.4 7 6.6 6.5 6.25 6 5.75 5.5 5.25 5 4.75}"
+  BF="fields=fHI,fHeI,fHeII,temp,rhog,gammaHI,gammaHI_avg,Luv"
+  BM1="rt_method=m1 moment_inject=2"
+  dirs=(); for n in $RES; do for r in ${BEAMRUNS:-rays m1 m1_n6 m1_o2}; do dirs+=("$RUNS/rtconv_N${n}_beam_$r"); done; done
+  clear_dirs "${dirs[@]}"
+  for n in $RES; do
+    need_ics "$n"
+    for r in ${BEAMRUNS:-rays m1 m1_n6 m1_o2}; do
+      case "$r" in
+      rays) make_sib "$n" rays beam_rays "$BZ" "$BF" movie_dz=0 ;;
+      m1) make_sib "$n" rays beam_m1 "$BZ" "$BF" movie_dz=0 $BM1 ;;
+      m1_n6) make_sib "$n" rays beam_m1_n6 "$BZ" "$BF" movie_dz=0 $BM1 moment_nsub=6 ;;
+      m1_o2) make_sib "$n" rays beam_m1_o2 "$BZ" "$BF" movie_dz=0 $BM1 moment_order=2 moment_nsub=6 ;;
+      *) echo "BEAMRUNS: unknown run $r"; exit 2 ;;
+      esac
+    done
   done
   ;;
 post) do_post ;;
