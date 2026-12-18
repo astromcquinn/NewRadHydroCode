@@ -216,6 +216,23 @@ void det_check_reach(const Simulation& s, int i, int j, int k) {
   }
 }
 
+// Software prefetch of a ray slot (88 B, or 96 B with RADRAY_RAY_LINK64:
+// two cache lines at most), for writing: the chain walks of
+// ray_tracing_1/3 jump to `next`, which sits anywhere in the pool
+// (docs/cache_locality.md). A prefetch only moves data into the cache; it
+// changes no result.
+inline void prefetch_ray(const RayState& R, std::int64_t ir) {
+  if (ir <= 0) return;
+  const char* p = reinterpret_cast<const char*>(&R.at(ir));
+  __builtin_prefetch(p, 1, 3);
+  __builtin_prefetch(p + sizeof(Ray) - 1, 1, 3);
+}
+// ... and the head ray of the next cell of the sweep (same i-row of the box)
+inline void prefetch_next_head(const RTGrid& G, const RayState& R, std::int64_t c, int irt,
+                               int ilast) {
+  if (irt < ilast) prefetch_ray(R, G.htoc_ray(1, c + 1));
+}
+
 inline double sum_ngam_r4(const Ray& r) {
   // sum(ray(ir)%ngam): real(4) sum, then widened
   return rrk::sum_ngam(r);
@@ -353,6 +370,7 @@ void ray_tracing_1(Simulation& s, const std::array<int, 6>& box) {
     for (int jrt = box[2]; jrt <= box[3]; ++jrt) {
       for (int irt = box[0]; irt <= box[1]; ++irt) {
         const std::int64_t c = G.cell(irt, jrt, krt);
+        prefetch_next_head(G, R, c, irt, box[1]);
         if (!(G.htoc_ray(1, c) > 0 ||
               static_cast<double>(G.sfr[c]) > u.sfr_min || (rec_emit && rec_emit[c])))
           continue;
@@ -392,6 +410,7 @@ void ray_tracing_1(Simulation& s, const std::array<int, 6>& box) {
           if (ir == tail) loop = false;
 
           const std::int64_t next = R.at(ir).next;
+          prefetch_ray(R, next);
 
           const Ray& ry = R.at(ir);
           // classify: cast / split / merge / remove (last match wins)
@@ -659,6 +678,7 @@ void ray_tracing_3(Simulation& s, const std::array<int, 6>& box) {
     for (int jrt = box[2]; jrt <= box[3]; ++jrt) {
       for (int irt = box[0]; irt <= box[1]; ++irt) {
         const std::int64_t c = G.cell(irt, jrt, krt);
+        prefetch_next_head(G, R, c, irt, box[1]);
         if (!(G.htoc_ray(1, c) > 0 ||
               static_cast<double>(G.sfr[c]) > u.sfr_min))
           continue;
@@ -674,6 +694,7 @@ void ray_tracing_3(Simulation& s, const std::array<int, 6>& box) {
             throw std::runtime_error("ray_tracing_3: broken ray chain");
           if (ir == tail) loop = false;
           const std::int64_t next = R.at(ir).next;
+          prefetch_ray(R, next);
           ray_cast_3(s, ir, irt, jrt, krt);
           ir = next;
         }
