@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tables of tools/hyak/cache_locality.slurm (docs/cache_locality.md).
 
-    cache_locality_table.py OUT [--ref main]
+    cache_locality_table.py OUT [--ref main] [--bins main,c1a,...]
 
 Reads OUT/<case>/<bin>/r<rep>/t<threads>/timing.txt (repeats r1, r2, ...;
 r0 is the sampled probe and is left out) and prints, per case and thread
@@ -66,17 +66,20 @@ def read_vm(base):
 
 
 def read_mem(path):
-    """last r0 sample: AnonHugePages and Rss [GB], pages per node."""
+    """the r0 samples [(Rss GB, AnonHugePages GB, N0 pages, N1 pages)], the
+    last one left out (taken after the step, while the output is written or
+    the process exits)."""
     try:
         lines = [l.split() for l in open(path) if l.strip()]
     except OSError:
         return None
-    best = None
+    out = []
     for f in lines:
         d = {f[i].rstrip(":"): f[i + 1] for i in range(1, len(f) - 1, 2)}
-        if "N0" in d:
-            best = d
-    return best
+        if "N0" in d and "Rss" in d:
+            out.append((int(d["Rss"]) / 2**20, int(d.get("AnonHugePages", 0)) / 2**20,
+                        int(d["N0"]), int(d.get("N1", 0))))
+    return out[:-1] if len(out) > 1 else out
 
 
 def med(v):
@@ -87,12 +90,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("--ref", default="main")
+    ap.add_argument("--bins", default="", help="column order, e.g. main,c1a,c3 (default: ref first, then sorted)")
     a = ap.parse_args()
     for case in sorted(os.listdir(a.out)):
         cdir = os.path.join(a.out, case)
         if not os.path.isdir(cdir):
             continue
         bins = sorted(os.listdir(cdir), key=lambda b: (b != a.ref, b))
+        if a.bins:
+            order = a.bins.split(",")
+            bins = [b for b in order if b in bins] + [b for b in bins if b not in order]
         threads = sorted({int(os.path.basename(p)[1:]) for p in glob.glob(f"{cdir}/*/r*/t*")
                           if os.path.isdir(p)})
         for t in threads:
@@ -114,7 +121,7 @@ def main():
             r0 = ref[0]
             print(f"\n### {case}, {t} threads: step to z = {r0['z']:.4f}, {r0['nstep_rt']} RT substeps, "
                   f"{r0['nray'] / 1e6:.2f} M live rays; {len(ref)} repeats\n")
-            keys = RT_KEYS + ["rt", "total"]
+            keys = RT_KEYS + ["rt", "io", "total"]
             hdr = "| phase | " + " | ".join(f"{b} min / med [s]" for b in data) + \
                   f" | {a.ref} spread [%] | " + " | ".join(f"{b} vs {a.ref} [%]" for b in data if b != a.ref) + " |"
             print(hdr)
@@ -132,7 +139,7 @@ def main():
                         continue
                     v = [x[k] for x in data[b] if k in x]
                     ch.append(f"{100 * (med(v) / med(rv) - 1):+.1f}" if v and med(rv) > 0 else "")
-                name = {"rt": "RT total", "total": "step"}.get(k, k)
+                name = {"rt": "RT total", "io": "io (step output)", "total": "step"}.get(k, k)
                 print(f"| {name} | " + " | ".join(cells) + f" | {spread:.1f} | " + " | ".join(ch) + " |")
             print("\nNode counters per run (median of the repeats, /proc/vmstat deltas):\n")
             # numa_hint_faults_local / numa_hint_faults: the local share of the
@@ -150,16 +157,24 @@ def main():
                 print(f"| {b} | " + " | ".join(row) + (f" | {med(fr):.3f} |" if fr else " | |"))
             probes = {b: read_mem(f"{cdir}/{b}/r0/t{t}.mem") for b in data}
             if any(probes.values()):
-                print("\nProbe run r0, last sample: resident, anonymous huge pages, pages per NUMA node:\n")
-                print("| binary | Rss [GB] | AnonHugePages [GB] | N0 pages | N1 pages | N1 share |")
-                print("|---|---|---|---|---|---|")
-                for b, d in probes.items():
-                    if not d:
+                # after load: the first sample at 90 % of the largest Rss (the
+                # checkpoint read in place); during the step: the median of the
+                # samples from there on
+                print("\nProbe run r0, samples every 10 s (the last, after the step, left out): Rss and "
+                      "anonymous huge pages (median), the share of the pages on NUMA node 1 after the "
+                      "checkpoint read and during the step:\n")
+                print("| binary | samples | Rss [GB] | AnonHugePages [GB] | huge-page share | "
+                      "N1 share after load | N1 share during the step (median) |")
+                print("|---|---|---|---|---|---|---|")
+                for b, smp in probes.items():
+                    if not smp:
                         continue
-                    n0, n1 = int(d.get("N0", 0)), int(d.get("N1", 0))
-                    print(f"| {b} | {int(d.get('Rss', 0)) / 2**20:.1f} | {int(d.get('AnonHugePages', 0)) / 2**20:.1f} "
-                          f"| {n0} | {n1} | {n1 / max(n0 + n1, 1):.2f} |")
-
+                    rmax = max(x[0] for x in smp)
+                    i0 = next(i for i, x in enumerate(smp) if x[0] >= 0.9 * rmax)
+                    sh = [x[3] / max(x[2] + x[3], 1) for x in smp[i0:]]
+                    print(f"| {b} | {len(smp)} | {med([x[0] for x in smp[i0:]]):.1f} | "
+                          f"{med([x[1] for x in smp[i0:]]):.1f} | "
+                          f"{med([x[1] / x[0] for x in smp[i0:] if x[0] > 0]):.2f} | {sh[0]:.2f} | {med(sh):.2f} |")
 
 if __name__ == "__main__":
     main()

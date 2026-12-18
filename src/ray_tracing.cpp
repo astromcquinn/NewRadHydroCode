@@ -216,10 +216,11 @@ void det_check_reach(const Simulation& s, int i, int j, int k) {
   }
 }
 
-// Software prefetch of a ray slot (88 B: one or two cache lines), for
-// writing: the chain walks of ray_tracing_1/3 jump to `next`, which sits
-// anywhere in the pool (docs/cache_locality.md). A prefetch only moves data
-// into the cache; it changes no result.
+// Software prefetch of a ray slot (88 B, or 96 B with RADRAY_RAY_LINK64:
+// two cache lines at most), for writing: the chain walks of
+// ray_tracing_1/3 jump to `next`, which sits anywhere in the pool
+// (docs/cache_locality.md). A prefetch only moves data into the cache; it
+// changes no result.
 inline void prefetch_ray(const RayState& R, std::int64_t ir) {
   if (ir <= 0) return;
   const char* p = reinterpret_cast<const char*>(&R.at(ir));
