@@ -2,7 +2,6 @@
 #include "radray/checkpoint.hpp"
 
 #include "radray/amrex_state.hpp"
-#include "radray/first_touch.hpp"
 #include "radray/recomb_rad.hpp"
 #include "radray/rt.hpp"
 #include "radray/rt_backend.hpp"
@@ -468,9 +467,6 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
     in.f.seekg(static_cast<std::streamoff>(hwm * static_cast<std::int64_t>(sizeof(Ray))), std::ios::cur);
     if (!in.f) throw std::runtime_error("checkpoint truncated: " + path);
   } else if (hwm > 0) {
-    // the pool's pages spread over the NUMA nodes before the serial read
-    // fills them (par::first_touch_overwrite, docs/cache_locality.md)
-    par::first_touch_overwrite(&R.ray[1], hwm);
     in.f.read(reinterpret_cast<char*>(&R.ray[1]), static_cast<std::streamsize>(hwm * sizeof(Ray)));
     if (!in.f) throw std::runtime_error("checkpoint truncated: " + path);
     if (ver <= 4) {
