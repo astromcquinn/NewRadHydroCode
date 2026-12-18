@@ -132,6 +132,11 @@ bool set_pm_backend_param(Config& c, const std::string& key, const std::string& 
      : key == "zoom_density_tag" ? c.zoom_density_tag : c.zoom_gas_ics) = v;
     return true;
   }
+  if (key == "zoom_density_level") {
+    c.zoom_density_level = std::stoi(val);
+    if (c.zoom_density_level < 0) throw std::runtime_error("zoom_density_level must be >= 0");
+    return true;
+  }
   if (key == "zoom_tag_trim") {
     c.zoom_tag_trim = std::stod(val);
     if (!(c.zoom_tag_trim >= 0) || !(c.zoom_tag_trim < 0.5)) throw std::runtime_error("zoom_tag_trim must be in [0, 0.5)");
@@ -159,6 +164,7 @@ void copy_pm_backend_param(const Config& from, Config& to) {
   to.zoom_tag = from.zoom_tag;
   to.zoom_tag_trim = from.zoom_tag_trim;
   to.zoom_density_tag = from.zoom_density_tag;
+  to.zoom_density_level = from.zoom_density_level;
   to.zoom_gas_ics = from.zoom_gas_ics;
 }
 
@@ -175,7 +181,11 @@ std::string pm_backend_summary(const Config& c) {
                                   : std::string(", gas levels ") + (c.pm_gas_levels ? "on" : "off (level 0)"))
               : "") +
          ")" + (c.zoom_levels ? std::string(", zoom_levels = 1 (tag by class ") + (c.zoom_tag ? "on, trim " + std::to_string(c.zoom_tag_trim) : "off") +
-                                    (c.zoom_tag && c.zoom_density_tag ? " + density" : "") + ", level gas ICs " +
+                                    (c.zoom_tag && c.zoom_density_tag
+                                         ? " + density" + (c.zoom_density_level > 0
+                                                               ? " from level " + std::to_string(c.zoom_density_level)
+                                                               : std::string())
+                                         : "") + ", level gas ICs " +
                                     (c.zoom_gas_ics ? "on" : "off") + ")"
                               : std::string());
 }

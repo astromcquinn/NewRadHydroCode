@@ -5,13 +5,15 @@ RT-methods suite (B1 of docs/taueff_21cmfast.md).
     excursion_set.py run RUN --steps 61,69,74,78,84 --out DIR [--rmax 15]
                      [--rmax-mfp IGM.json] [--mmin 1.28e8] [--threads N]
     excursion_set.py run-mass RUN --steps ... --out DIR [--alpha-star A] [--pop2-start P]
+    excursion_set.py run-src RUN --catalogs HALODIR --steps ... --out DIR [--name src]
     excursion_set.py standalone RUN --steps ... --out DIR [--hii-dim 512] [--dim 1024]
     excursion_set.py figure DIR RUN:label [RUN:label ...] --outdir FIGDIR [--es NAME,...]
     excursion_set.py --selftest
 
 `run-mass` (B1m) uses 21cmFAST's mass-dependent sources (E-INTEGRAL) with
 the suite's abundance-matched slope, N_ion ~ M^a(z), and solves POP2_ION for
-x_V. `run` needs py21cmfast (tested with 4.3.1, the conda env of
+x_V. `run-src` applies the same criterion to the photons the simulation's
+own sources emitted (below). `run` needs py21cmfast (tested with 4.3.1, the conda env of
 docs/taueff_21cmfast.md); `figure` and the self-test need numpy and scipy only.
 
 The criterion, as 21cmFAST 4.3.1 applies it with SOURCE_MODEL = CONST-ION-EFF
@@ -51,6 +53,23 @@ Output: DIR/es_<variant>/{params.txt, run/step_NNNN/{fHI.bin, stats.txt}}
 (the ionised fraction as a neutral-fraction cube, readable like a run) and
 DIR/es_<variant>/zeta.txt.
 
+`run-src` keeps the criterion (real-space top hat, R from R_max = 15 Mpc
+down to R_min in factors of 1.1, R_min = max(0.095 Mpc, one cell) as
+21cmFAST's halo path sets it (rmin_src), central pixel, x_HII = the
+cell's own ratio below 1) but replaces the expected collapsed fraction at
+the smoothed density by the photons the run's sources actually emitted: the
+write_catalogs catalogs of the run (halo.z=<z at the end of the step>, one
+per step; the records with L > 0 are the RT's sources) give each source
+fResc sum(pop2_init) L photons/s (include/radray/constants.hpp: f_esc(z)
+xi_ion L_UV) over its step, deposited in its RT cell (halo_sources.cpp
+grid_index) and summed up to the snapshot. n_ion(R) = photons / H atoms
+inside R, H from the snapshot's gas density; one efficiency zeta scaling
+the photons is solved so that x_V = the reference's (it stands for the
+photons spent on recombinations, as POP2_ION does in run-mass). An isolated
+source ionises exactly zeta Q / n_H (to the 1.1 R grid); overlap loses
+photons as in 21cmFAST. The step redshifts come from the run.log next to
+the catalogs (--log), so the catalogs may come from a bit-identical rerun.
+
 `figure` compares every run (the first is the reference) and every es_*
 variant of DIR at the reference's steps: Delta^2 of x_HII, the ratio to the
 reference, r(k) with it, the fraction of cells whose x_HII differs from the
@@ -89,6 +108,13 @@ def radii_21cmfast(rmin, rmax, factor=1.1):
             break
         out.append(R)
     return np.array(out)
+
+
+def rmin_src(rmin, dx):
+    """R_min of 21cmFAST's Lagrangian-source (halo) path: IonisationBox.c setup_radii raises it to one
+    cell (not l_factor cells) when the cells are smaller than 1 Mpc and IONISE_ENTIRE_SPHERE is off
+    ("TODO: figure out why this is used in such a specific case"). dx and rmin in Mpc."""
+    return max(rmin, (1.0 if dx < 1.0 else L_FACTOR) * dx)
 
 
 def tophat_k(N, box, R):
@@ -396,6 +422,41 @@ def p21_inputs_mass(N, box_mpc, pop2, rmax, rmin, log10_mturn, alpha_star, threa
         HII_FILTER="spherical-tophat", IONISE_ENTIRE_SPHERE=False)
 
 
+def p21_inputs_src(N, box_mpc, rmax, rmin, log10_mturn, threads, cosmo, pop2=5000.0):
+    """run-mass's inputs with a Lagrangian source grid (SOURCE_MODEL = L-INTEGRAL): IonisationBox.c then
+    takes the ionising photons from EmissivityFields.n_ion instead of the collapsed fraction, the path
+    of 21cmFAST's halo-based models (lagrangian_source_grids: n_ion and the density filtered with the
+    same top hat, n_ion_R / (1 + delta_R) > 1, no mean fix). POP2_ION only enters the unconditional
+    N_ion, which must not be ~0 (the early exit) and is otherwise unused here."""
+    import py21cmfast as p21
+    inp = p21.InputParameters.from_template("const-zeta", random_seed=1)
+    return inp.evolve_input_structs(
+        HII_DIM=N, DIM=N, BOX_LEN=box_mpc, N_THREADS=threads,
+        OMm=cosmo["omegam"], OMb=cosmo["omegab"], hlittle=cosmo["hubble0"],
+        SIGMA_8=cosmo["sigma8"], POWER_INDEX=cosmo["ns"],
+        SOURCE_MODEL="L-INTEGRAL", POP2_ION=pop2, R_BUBBLE_MAX=rmax, R_BUBBLE_MIN=rmin,
+        M_MIN_in_Mass=True, M_TURN_STELLAR_FEEDBACK=log10_mturn,
+        HII_FILTER="spherical-tophat", IONISE_ENTIRE_SPHERE=False)
+
+
+def p21_ionize_src(delta, nion, z, inp):
+    """compute_ionization_field on our density with our ionising photons per mean H atom (n_ion of an
+    EmissivityFields set like the PerturbedField of p21_ionize); returns the IonizedBox."""
+    import py21cmfast as p21
+    pf = p21.PerturbedField.new(inputs=inp, redshift=z)
+    pf.set("density", np.ascontiguousarray(delta, dtype=np.float32))
+    pf.set("velocity_z", np.zeros(delta.shape, np.float32))
+    for k in ("density", "velocity_z"):
+        setattr(pf, k, pf.arrays[k].computed())
+    lm = inp.astro_params.M_TURN
+    ef = p21.EmissivityFields.new(inputs=inp, redshift=z, log10_mturn_acg_ave=lm, log10_mturn_mcg_ave=lm)
+    ef.set("n_ion", np.ascontiguousarray(nion, dtype=np.float32))
+    ef.n_ion = ef.arrays["n_ion"].computed()
+    ic = p21.InitialConditions.new(inputs=inp, dummy=True)
+    return p21.compute_ionization_field(perturbed_field=pf, initial_conditions=ic, inputs=inp,
+                                        emissivity_fields=ef)
+
+
 def cmd_run_mass(a):
     """B1 with the mass-dependent source model: ALPHA_STAR = a(z) - 1 from the
     suite's abundance matching (N_ion ~ M^a below the turnover M_p ~ 4e11),
@@ -447,6 +508,206 @@ def cmd_run_mass(a):
                     f"{st} {z:.4f} {target:.5f} {xv:.5f} {pop2:.5g} {alpha:.4f} {time.time() - t0:.0f}\n")
         print(f"step {st} z {z:.3f}: POP2_ION {pop2:.4g}, alpha_star {alpha:.3f}, x_V {xv:.4f} "
               f"target {target:.4f}", flush=True)
+
+
+# ---------------------------------------------------------------------------
+# run-src: the criterion on the photons of the simulation's own sources
+# ---------------------------------------------------------------------------
+
+MPC_CM, MP_G = 3.0856775814913673e24, 1.67262192e-24
+X_H = 0.76
+# photons/s per unit L of a source: fResc * sum(pop2_init) (include/radray/constants.hpp;
+# fResc is the float 0.2f there)
+NPHOT_PER_L = float(np.float32(0.2)) * 10 ** 25.2 * (0.4185 + 0.2942 + 0.2009 + 0.0811 + 0.0054)
+
+
+def step_redshifts(log):
+    """{step: z} of a run.log ('step   49  z =   8.14109 ...': z at the end of the step)."""
+    out = {}
+    for line in open(log):
+        t = line.split()
+        if len(t) > 4 and t[0] == "step" and t[2] == "z" and t[3] == "=":
+            out[int(t[1])] = float(t[4])
+    return out
+
+
+def cosmic_time_s(z, cosmo):
+    """Age of a flat LCDM universe at z [s] (radiation neglected)."""
+    from scipy.integrate import quad
+    H0 = 100.0 * cosmo["hubble0"] * 1e5 / MPC_CM
+    om = cosmo["omegam"]
+    return quad(lambda a: 1.0 / (a * H0 * math.sqrt(om / a ** 3 + 1.0 - om)), 1e-8,
+                1.0 / (1.0 + z), epsabs=0, epsrel=1e-10, limit=200)[0]
+
+
+HALO_DTYPE = np.dtype([("x", "<f4", 3), ("v", "<f4", 3), ("N", "<i4"), ("M", "<f4"), ("R", "<f4"),
+                       ("T", "<f4"), ("L", "<f4"), ("sfr", "<f4"), ("mstar", "<f4"), ("fgas", "<f4")])
+
+
+def read_halo_catalog(path):
+    """(x [Mpc/h] (n, 3), L) of the records with L > 0 of a write_catalogs file (write_halo_catalog:
+    int64 count, then 56-byte records x[3] v[3] float32, N int32, M R T L sfr mstar fgas float32)."""
+    with open(path, "rb") as f:
+        n = int(np.frombuffer(f.read(8), "<i8")[0])
+        rec = np.frombuffer(f.read(HALO_DTYPE.itemsize * n), dtype=HALO_DTYPE)
+    if len(rec) != n:
+        raise RuntimeError(f"{path}: {len(rec)} of {n} records")
+    s = rec["L"] > 0
+    return rec["x"][s], rec["L"][s].astype(np.float64)
+
+
+def source_photons(catdir, z_snap, zstep, cosmo, N, box_h):
+    """Photons emitted per RT cell ([k][j][i], float64) by the catalogs of catdir up to z_snap.
+    Catalog n (tagged with the z at the end of step n) emits from t(z_{n-1}) to t(z_n)."""
+    zs = sorted(zstep.values(), reverse=True)
+    cats = sorted(((float(os.path.basename(p)[len("halo.z="):]), p)
+                   for p in glob.glob(os.path.join(catdir, "halo.z=*"))), reverse=True)
+    cats = [(z, p) for z, p in cats if z >= z_snap - 5e-5]
+    if not cats:
+        raise RuntimeError(f"no catalog in {catdir} at z >= {z_snap}")
+    grid = np.zeros(N ** 3, np.float64)
+    cell = box_h / N
+    tot, nsrc = 0.0, 0
+    for z, p in cats:
+        n = int(np.argmin([abs(z - zz) for zz in zs]))
+        if abs(zs[n] - z) > 1e-4:
+            raise RuntimeError(f"catalog {p}: z {z} is no step's end redshift")
+        if n == 0:
+            raise RuntimeError(f"catalog {p} at the first step: no previous step")
+        dt = cosmic_time_s(zs[n], cosmo) - cosmic_time_s(zs[n - 1], cosmo)
+        x, L = read_halo_catalog(p)
+        ijk = np.floor(x.astype(np.float64) / cell).astype(np.int64) % N
+        w = L * NPHOT_PER_L * dt
+        grid += np.bincount(ijk[:, 0] + N * ijk[:, 1] + N * N * ijk[:, 2], weights=w, minlength=N ** 3)
+        tot += float(w.sum())
+        nsrc += len(L)
+    info = (f"{len(cats)} catalogs from z = {cats[0][0]:.4f} to {cats[-1][0]:.4f}, "
+            f"{nsrc} source-steps, {tot:.4e} photons")
+    return grid.reshape(N, N, N), tot, info
+
+
+def excursion_ratio(phot, hyd, box, radii, workers=1):
+    """Max over R of photons(<R) / H(<R) and the cell's own ratio (the smallest R unsmoothed),
+    as excursion() with n_ion = the source photons per H atom."""
+    import scipy.fft as sfft
+    N = phot.shape[0]
+    pk = sfft.rfftn(phot, workers=workers)
+    hk = sfft.rfftn(hyd, workers=workers)
+    floor = 1e-30 * float(hyd.mean())
+    gmax = np.zeros(phot.shape, np.float32)
+    g0 = None
+    for i in range(len(radii) - 1, -1, -1):
+        if i > 0:
+            W = tophat_k(N, box, radii[i])
+            pr = sfft.irfftn(pk * W, s=phot.shape, workers=workers)
+            hr = sfft.irfftn(hk * W, s=phot.shape, workers=workers)
+            del W
+        else:
+            pr, hr = phot, hyd
+        r = (np.maximum(pr, 0.0) / np.maximum(hr, floor)).astype(np.float32)
+        np.maximum(gmax, r, out=gmax)
+        if i == 0:
+            g0 = r
+        del pr, hr
+    return gmax, g0
+
+
+def p21_check_src(a, phot, hyd, zeta, x, z, st, box, box_h, radii, cosmo, threads, top):
+    """21cmFAST itself (p21_ionize_src) on the same photons (n_ion = zeta * photons per mean H atom of a
+    cell) and gas density, against run-src's x; writes OUT/es_<name>_p21/ as `run`."""
+    import time
+    t0 = time.time()
+    mean_h = float(hyd.mean())
+    delta = (hyd / mean_h - 1.0).astype(np.float32)
+    nion = (zeta * phot / mean_h).astype(np.float32)
+    N = phot.shape[0]
+    # R_BUBBLE_MAX and R_BUBBLE_MIN as given: 21cmFAST builds the same R list from them (rebuilding it
+    # from radii[-1] = rmin 1.1^n loses the top radius to the rounding of its count)
+    inp = p21_inputs_src(N, box, a.rmax, a.rmin, math.log10(a.mmin), threads, cosmo)
+    ib = p21_ionize_src(delta, nion, z, inp)
+    xp = 1.0 - np.asarray(ib.neutral_fraction, np.float64)
+    del delta, nion
+    mism = float(np.mean((x >= 1) != (xp > 1 - 1e-6)))
+    big = float(np.mean(np.abs(xp - x) > 0.5))
+    d = os.path.join(a.out, "es_" + a.name + "_p21")
+    sdir = os.path.join(d, "run", f"step_{st:04d}")
+    os.makedirs(sdir, exist_ok=True)
+    with open(os.path.join(d, "params.txt"), "w") as f:
+        f.write(f"# excursion_set.py run-src --p21: 21cmFAST (L-INTEGRAL, our n_ion) on {top}\n"
+                f"N = {N}\nbox = {box_h}\n")
+    (1.0 - xp).astype(np.float32).tofile(os.path.join(sdir, "fHI.bin"))
+    with open(os.path.join(sdir, "stats.txt"), "w") as f:
+        f.write(f"redshift = {z}\nxHII_V = {xp.mean()}\nzeta = {zeta}\nxHII_V_run_src = {x.mean()}\n"
+                f"cells_ionised_differ = {mism}\ncells_dx_gt_0.5 = {big}\n")
+    print(f"step {st}: 21cmFAST on the same photons: x_V {xp.mean():.5f} (run-src {x.mean():.5f}); "
+          f"cells ionised in one only {mism:.2e}, |dx| > 0.5 {big:.2e}, <|dx|> "
+          f"{np.abs(xp - x).mean():.2e} | {time.time() - t0:.0f} s", flush=True)
+
+
+def cmd_run_src(a):
+    """The criterion on the photons of the run's sources; zeta solved so that x_V = the
+    reference's. Writes OUT/es_<name>/ as `run` and OUT/es_<name>/budget.txt."""
+    import time
+    rd = run_dir(a.run)
+    top = os.path.dirname(rd)
+    cosmo = read_cosmo(top)
+    h = cosmo["hubble0"]
+    box_h = box_of(rd)
+    box = box_h / h                                         # Mpc, as run-mass
+    snaps = snapshots(rd)
+    threads = a.threads or int(os.environ.get("SLURM_CPUS_PER_TASK", "1"))
+    catdir = os.path.abspath(a.catalogs)
+    log = a.log or os.path.join(os.path.dirname(os.path.dirname(catdir)), "run.log")
+    zstep = step_redshifts(log)
+    N0 = round((os.path.getsize(os.path.join(snaps[int(a.steps.split(',')[0])][1], 'fHI.bin')) / 4) ** (1 / 3))
+    radii = radii_21cmfast(rmin_src(a.rmin, box / N0), min(a.rmax, L_FACTOR * box))
+    nH_mean = cosmo["omegab"] * 1.87847e-29 * h * h * X_H / MP_G   # comoving H atoms / cm^3
+    outd = os.path.join(a.out, "es_" + a.name)
+    os.makedirs(os.path.join(outd, "run"), exist_ok=True)
+    budget = os.path.join(outd, "budget.txt")
+    if not os.path.exists(budget):
+        with open(budget, "w") as f:
+            f.write("# step z x_V target_x_V x_M x_M_ref photons_emitted_per_H zeta seconds\n")
+    for st in [int(s) for s in a.steps.split(",")]:
+        t0 = time.time()
+        z, sd = snaps[st]
+        if st not in zstep or abs(zstep[st] - z) > 1e-4:
+            raise RuntimeError(f"step {st}: z {z} of {sd} is not step {st} of {log}")
+        rho = load_cube(os.path.join(sd, "rhog.bin")).astype(np.float64)
+        N = rho.shape[0]
+        vcell = (box_h / N / h * MPC_CM) ** 3
+        hyd = rho / rho.mean() * nH_mean * vcell             # H atoms per cell
+        del rho
+        phot, tot, info = source_photons(catdir, z, zstep, cosmo, N, box_h)
+        xr = 1.0 - load_cube(os.path.join(sd, "fHI.bin")).astype(np.float64)
+        target = float(xr.mean())
+        xm_ref = float((hyd * xr).sum() / hyd.sum())
+        del xr
+        gmax, g0 = excursion_ratio(phot, hyd, box, radii, threads)
+        zeta = zeta_for_xv(gmax, g0, target)
+        x = xhii_of_zeta(gmax, g0, zeta)
+        xv = float(x.mean())
+        xm = float((hyd * x).sum() / hyd.sum())
+        per_h = tot / float(hyd.sum())
+        if a.p21:
+            p21_check_src(a, phot, hyd, zeta, x, z, st, box, box_h, radii, cosmo, threads, top)
+        sdir = os.path.join(outd, "run", f"step_{st:04d}")
+        os.makedirs(sdir, exist_ok=True)
+        with open(os.path.join(outd, "params.txt"), "w") as f:
+            f.write(f"# excursion_set.py run-src (sources {catdir}, density {top})\nN = {N}\n"
+                    f"box = {box_h}\n")
+        (1.0 - x).astype(np.float32).tofile(os.path.join(sdir, "fHI.bin"))
+        with open(os.path.join(sdir, "stats.txt"), "w") as f:
+            f.write(f"redshift = {z}\nxHII_V = {xv}\nzeta = {zeta}\ntarget_xHII_V = {target}\n"
+                    f"xHII_M = {xm}\ntarget_xHII_M = {xm_ref}\nphotons_per_H = {per_h}\n"
+                    f"R_max_Mpc = {radii[-1]}\nR_min_Mpc = {radii[0]}\nsource_step = {sd}\n"
+                    f"catalogs = {catdir}\nrun_log = {log}\n")
+        with open(budget, "a") as f:
+            f.write(f"{st} {z:.4f} {xv:.5f} {target:.5f} {xm:.5f} {xm_ref:.5f} {per_h:.5f} {zeta:.5f} "
+                    f"{time.time() - t0:.0f}\n")
+        print(f"step {st} z {z:.3f}: {info}; zeta {zeta:.4f}, x_V {xv:.4f} (target {target:.4f}), "
+              f"x_M {xm:.4f} (reference {xm_ref:.4f}), photons emitted per H {per_h:.4f}", flush=True)
+        del phot, hyd, gmax, g0, x
 
 
 def solve_zeta(xv_of, target, zeta0, tol, factor=1.3, maxcall=16):
@@ -814,7 +1075,7 @@ def selftest():
     zt = zeta_for_xv(gmax, g0, float(xh.mean()))
     ok2 = abs(xhii_of_zeta(gmax, g0, zt).mean() - xh.mean()) < 1e-4
     print(f"zeta for the same x_V: {zt:.4g} (used {zeta}): {'ok' if ok2 else 'FAILED'}")
-    ok = ok and ok2
+    ok = ok and ok2 and selftest_src()
     try:
         import py21cmfast  # noqa: F401
     except ImportError:
@@ -848,7 +1109,68 @@ def selftest():
     print(f"21cmFAST on a sphere (R = 3 Mpc, delta 3, z = {zz}, zeta {zeta3}): ionised ball "
           f"{ra:.2f} Mpc, the numpy criterion differs in {mism:.1e} of the cells: "
           f"{'ok' if ok3 else 'FAILED'}")
-    return ok and ok3
+    # 21cmFAST's Lagrangian-source path against excursion_ratio (run-src): a few point sources in
+    # that density, the same photons and zeta
+    hyd = 1.0 + delta.astype(np.float64)
+    phot = np.zeros(delta.shape)
+    rng = np.random.default_rng(3)
+    for _ in range(12):
+        phot[tuple(rng.integers(0, Nn, 3))] += rng.uniform(50, 400)
+    gm, g0_ = excursion_ratio(phot, hyd, boxm, radii_21cmfast(rmin_src(rmin, dx), 12.0))
+    xb = xhii_of_zeta(gm, g0_, 1.0)
+    inp4 = p21_inputs_src(Nn, boxm, 12.0, rmin, math.log10(mmin), 1, cosmo)
+    ib4 = p21_ionize_src(delta, phot / hyd.mean(), zz, inp4)
+    xa = 1 - np.asarray(ib4.neutral_fraction, np.float64)
+    mism4 = float(np.mean((xa > 0.999) != (xb >= 1)))
+    ok4 = mism4 < 1e-4 and (xb >= 1).sum() > 100
+    print(f"21cmFAST's Lagrangian-source path on 12 point sources: {(xa > 0.999).sum()} cells ionised, "
+          f"run-src {(xb >= 1).sum()}, differing in {mism4:.1e} of the cells, <|dx|> "
+          f"{np.abs(xa - xb).mean():.1e}: {'ok' if ok4 else 'FAILED'}")
+    return ok and ok3 and ok4
+
+
+def selftest_src():
+    """run-src: (1) a point source of Q photons in uniform hydrogen (1 atom per cell) is ionised
+    out to the largest R of the 1.1 grid with V(R) <= Q, so the ionised volume is between
+    Q / 1.1^3 and Q (the k-space top hat rings by a few per cent at the edge); (2) a catalog and
+    run.log written here come back as source_photons' cells and total."""
+    import tempfile
+    N, Q = 48, 500.0
+    phot = np.zeros((N, N, N))
+    phot[N // 2, N // 3, N // 4] = Q
+    hyd = np.ones((N, N, N))
+    gm, g0 = excursion_ratio(phot, hyd, float(N), radii_21cmfast(0.62, 15.0))
+    nion = int((xhii_of_zeta(gm, g0, 1.0) >= 1).sum())
+    ok1 = 0.65 * Q < nion <= 1.05 * Q
+    print(f"run-src point source of {Q:g} photons in 1 H/cell: {nion} cells ionised "
+          f"(the R grid gives {Q / 1.1 ** 3:.0f}-{Q:.0f}; {0.65 * Q:.0f}-{1.05 * Q:.0f} allowed for "
+          f"the top hat's ringing): {'ok' if ok1 else 'FAILED'}")
+    cosmo = dict(COSMO_DEFAULT)
+    with tempfile.TemporaryDirectory() as td:
+        cat = os.path.join(td, "halos")
+        os.makedirs(cat)
+        zs = {10: 9.0, 11: 8.8, 12: 8.6}
+        with open(os.path.join(td, "run.log"), "w") as f:
+            for n, z in zs.items():
+                f.write(f" step {n:4d}  z = {z:9.5f}  nstep_rt = 1  Nsource = 2  1.0 s\n")
+        box_h, Nc = 10.0, 8
+        rec = np.zeros(3, HALO_DTYPE)
+        rec["x"] = [[0.1, 0.1, 0.1], [9.99, 5.1, 2.6], [3.0, 3.0, 3.0]]
+        rec["L"] = [2.0, 3.0, 0.0]                       # the third is no source
+        for z in (8.8, 8.6):
+            with open(os.path.join(cat, f"halo.z={z:.4f}"), "wb") as f:
+                f.write(np.array([3], "<i8").tobytes())
+                f.write(rec.tobytes())
+        g, tot, _ = source_photons(cat, 8.6, step_redshifts(os.path.join(td, "run.log")), cosmo,
+                                   Nc, box_h)
+    dt = cosmic_time_s(8.6, cosmo) - cosmic_time_s(9.0, cosmo)
+    want = 5.0 * NPHOT_PER_L * dt
+    # x = (9.99, 5.1, 2.6) Mpc/h -> i = 7, j = 4, k = 2 of the [k][j][i] grid
+    ok2 = (abs(tot / want - 1) < 1e-9 and abs(g[0, 0, 0] / (2 / 5 * want) - 1) < 1e-9
+           and abs(g[2, 4, 7] / (3 / 5 * want) - 1) < 1e-9 and abs(g.sum() / want - 1) < 1e-9)
+    print(f"run-src catalog round trip: {tot:.4e} photons (expected {want:.4e}), cells "
+          f"{'ok' if ok2 else 'FAILED'}")
+    return ok1 and ok2
 
 
 def main():
@@ -886,6 +1208,19 @@ def main():
     m.add_argument("--maxcall", type=int, default=12)
     m.add_argument("--tol", type=float, default=0.002)
     m.add_argument("--threads", type=int, default=0)
+    c = sub.add_parser("run-src", help="the criterion on the photons the run's own sources emitted")
+    c.add_argument("run", help="the reference run (or a view of it): rhog, fHI at the steps")
+    c.add_argument("--catalogs", required=True, help="its write_catalogs directory (halo.z=*)")
+    c.add_argument("--log", default="", help="run.log of the catalogs' run (default: CATALOGS/../../run.log)")
+    c.add_argument("--steps", required=True)
+    c.add_argument("--out", required=True)
+    c.add_argument("--name", default="src")
+    c.add_argument("--rmax", type=float, default=15.0, help="R_BUBBLE_MAX [Mpc]")
+    c.add_argument("--rmin", type=float, default=0.095, help="R_BUBBLE_MIN [Mpc] (run-mass's)")
+    c.add_argument("--threads", type=int, default=0)
+    c.add_argument("--p21", action="store_true",
+                   help="also run 21cmFAST itself on the same photons (needs py21cmfast): es_<name>_p21")
+    c.add_argument("--mmin", type=float, default=1.28e8, help="M_turn for --p21 (unused by its criterion)")
     b = sub.add_parser("standalone")
     b.add_argument("run", help="the reference run (cosmology, box, the x_V targets)")
     b.add_argument("--steps", required=True)
@@ -914,6 +1249,8 @@ def main():
         cmd_run(a)
     elif a.cmd == "run-mass":
         cmd_run_mass(a)
+    elif a.cmd == "run-src":
+        cmd_run_src(a)
     elif a.cmd == "standalone":
         cmd_standalone(a)
     else:

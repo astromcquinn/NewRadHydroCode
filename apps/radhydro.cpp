@@ -1077,6 +1077,12 @@ int main(int argc, char** argv) {
         for (int c = 0; c < 3; ++c) flat.push_back(b.lo[c]);
         for (int c = 0; c < 3; ++c) flat.push_back(b.cnt[c]);
       }
+      // zoom_density_level confines the density tags to the one zoom's tag box;
+      // with several regions that box does not exist: refuse rather than tag
+      // density everywhere
+      if (cfg.zoom_density_level > 0)
+        throw std::runtime_error("zoom_density_level > 0 is not supported with several zoom regions "
+                                 "(the density tags are confined to a single zoom's tag box)");
       amrex_hydro_set_zoom_tags({}, cfg.zoom_density_tag != 0);
       amrex_hydro_set_zoom_region_tags(flat);
     };
@@ -1105,7 +1111,7 @@ int main(int argc, char** argv) {
                                      "); a zoom region across the boundary is not supported: shift the box in the "
                                      "initial conditions so that the region lies in its interior");
         }
-      amrex_hydro_set_zoom_tags(zoom_tag_boxes, cfg.zoom_density_tag != 0);
+      amrex_hydro_set_zoom_tags(zoom_tag_boxes, cfg.zoom_density_tag != 0, cfg.zoom_density_level);
     };
     // amrex_state = 1 (docs/rank0_streaming.md): u_gas.init onto the gas
     // state, rank 0 reading it slab by slab; per cell the thermal energy, w
