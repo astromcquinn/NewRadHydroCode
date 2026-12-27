@@ -32,6 +32,7 @@ At the start of a session, read:
      in the Fortran harnesses; keep the C++ byte-identical in every
      combination of them.
    - Check with `tools/compare/compare.py REF NEW --rtol 0 --atol-frac 0`.
+     This is a bitwise check (+0/-0 and NaN payloads included);
      `--rtol 0` alone still allows absolute differences.
    - Changing results on purpose requires a C++ flag whose default keeps
      the original behaviour. New flags do **not** need a mirrored
