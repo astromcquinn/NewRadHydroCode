@@ -4,12 +4,15 @@
 //
 // usage: hydro_driver <problem_dir> <outdir> [--nsteps n] [--quiet]
 //                     [--set key=value ...] [--strict-params]
+//                     [--strict-output]
 //
 // --set takes nsteps and the keys of the hydro scheme, the hydro backend and
 // the cosmology; an unknown key is an error. An unknown params.txt key is a
 // warning, or an error with --strict-params. The parameters in effect are
 // written to <outdir>/params_effective.txt (docs/production_run.md
-// section 11).
+// section 11). An output file that cannot be written is reported and listed
+// in <outdir>/OUTPUT_FAILURES.txt; the run goes on and ends with exit code
+// 3, or stops at once with --strict-output (section 12).
 //
 // Reads  <problem_dir>/params.txt (N, z_init, nsteps, timestep = fixed|courant,
 //        da_sim), u_gas.bin (5,N^3), w_gas.bin (4,N^3), optional v_gas.bin
@@ -131,7 +134,10 @@ void read_field(const std::string& path, std::vector<float>& a) {
 
 void write_domain_gas_test(const std::string& fn, Domains dom) {
   std::FILE* fp = std::fopen(fn.c_str(), "w");
-  if (!fp) throw std::runtime_error("cannot write " + fn);
+  if (!fp) {  // reported and counted; the run goes on (io.hpp)
+    finish_output(fp, fn);
+    return;
+  }
   std::fprintf(fp, "Ndomain_gas = %d\n", dom.Ndomain);
   std::fprintf(fp, "N_dom_gas =  %d %d %d\n", dom.Nx_dom, dom.Nx_dom, dom.Nx_dom);
   for (int n = 1; n <= dom.Ndomain; ++n) {
@@ -153,7 +159,7 @@ void write_domain_gas_test(const std::string& fn, Domains dom) {
   std::fprintf(fp, "status_after =");
   for (int n = 1; n <= dom.Ndomain; ++n) std::fprintf(fp, " %d", dom.domain[n - 1][0]);
   std::fprintf(fp, "\n");
-  std::fclose(fp);
+  finish_output(fp, fn);
 }
 
 void write_step_output(const std::string& dir, const SimClock& clk, const Units& un,
@@ -190,7 +196,10 @@ void write_step_output(const std::string& dir, const SimClock& clk, const Units&
   }
 
   std::FILE* fp = std::fopen((dir + "/stats.txt").c_str(), "w");
-  if (!fp) throw std::runtime_error("cannot write stats.txt in " + dir);
+  if (!fp) {
+    finish_output(fp, dir + "/stats.txt");
+    return;
+  }
   auto d1 = [&](const char* k, double x) { std::fprintf(fp, "%s = %.17g\n", k, x); };
   std::fprintf(fp, "istep = %d\n", clk.istep);
   d1("redshift", clk.redshift);
@@ -213,19 +222,20 @@ void write_step_output(const std::string& dir, const SimClock& clk, const Units&
   d1("thermal", eth_tot);
   std::fprintf(fp, "w_total = %.17g %.17g %.17g %.17g\n", wsum[0], wsum[1], wsum[2], wsum[3]);
   std::fprintf(fp, "v_total = %.17g %.17g %.17g\n", vsum[0], vsum[1], vsum[2]);
-  std::fclose(fp);
+  finish_output(fp, dir + "/stats.txt");
 }
 
 void write_summary(const std::string& dir, const GasSummary& s) {
   std::ofstream f(dir + "/gas_summary.txt");
   f << "summary = " << format_gas_record(s.record) << "\n";
+  finish_output(f, dir + "/gas_summary.txt");
 }
 
 std::string step_dir(const std::string& odir, int istep) {
   char name[32];
   std::snprintf(name, sizeof name, "step_%04d", istep);
   const std::string d = odir + "/" + name;
-  std::filesystem::create_directories(d);
+  output_mkdir(d);
   return d;
 }
 
@@ -238,14 +248,15 @@ int main(int argc, char** argv) {
   } fin;
   if (argc < 3) {
     std::fprintf(stderr,
-                 "usage: %s <problem_dir> <outdir> [--nsteps n] [--set key=value ...] [--quiet] [--strict-params]\n",
+                 "usage: %s <problem_dir> <outdir> [--nsteps n] [--set key=value ...] [--quiet] [--strict-params] "
+                 "[--strict-output]\n",
                  argv[0]);
     return 2;
   }
   const std::string pdir = argv[1];
   const std::string odir = argv[2];
   std::string nsteps_arg;
-  bool quiet = false, strict_params = false;
+  bool quiet = false, strict_params = false, strict_output = false;
   std::vector<std::pair<std::string, std::string>> sets;  // --set key=value (params.txt overrides)
   for (int a = 3; a < argc; ++a) {
     const std::string s = argv[a];
@@ -255,6 +266,8 @@ int main(int argc, char** argv) {
       quiet = true;
     else if (s == "--strict-params")
       strict_params = true;
+    else if (s == "--strict-output")
+      strict_output = true;
     else if (s == "--set" && a + 1 < argc) {
       const std::string kv = argv[++a];
       std::string key, val;
@@ -272,6 +285,11 @@ int main(int argc, char** argv) {
   // state and only rank 0 writes files and prints.
   const bool io = io_rank();
   std::ostream* out = (quiet || !io) ? nullptr : &std::cout;
+  // --strict-output: the first failed output write ends the run (exit code
+  // 1); otherwise it is reported and counted, the run goes on and ends with
+  // exit code 3 (kExitOutputLost; docs/production_run.md section 12)
+  set_strict_output(strict_output);
+  int rc = 0;
 
   try {
     const auto t0 = std::chrono::steady_clock::now();
@@ -292,7 +310,14 @@ int main(int argc, char** argv) {
       if (P.nsteps < 0) throw std::runtime_error("--nsteps must be >= 0");
       origins.origin["nsteps"] = "--nsteps";
     }
-    if (io) std::filesystem::create_directories(odir);
+    if (io) {
+      std::filesystem::create_directories(odir);
+      // the list of the outputs that could not be written (io.hpp,
+      // docs/production_run.md section 12): created at the first failure only
+      std::error_code ec;
+      std::filesystem::remove(odir + "/OUTPUT_FAILURES.txt", ec);
+      set_output_failure_file(odir + "/OUTPUT_FAILURES.txt");
+    }
 
     Config cfg = Config::make(P.N);
     copy_hydro_scheme(P.hydro, cfg);
@@ -366,7 +391,12 @@ int main(int argc, char** argv) {
     const HydroCounters& c = hs.counters;
     const double secs =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    if (!io) return 0;
+    // the outputs lost during the run: the summary and the exit code, the
+    // same on every rank (the IO rank writes nearly all the files)
+    double lost = static_cast<double>(output_failure_summary("hydro_driver")), lost_lo = lost;
+    backend_reduce_minmax(lost_lo, lost);  // the largest count of any rank
+    if (lost > 0) rc = kExitOutputLost;
+    if (!io) return rc;
     if (cfg.hydro_scheme == HydroScheme::Unsplit) {
       const UnsplitCounters& U = hs.ucounters;
       std::printf(" unsplit hydro: %lld calls, %lld substeps (max %lld per call), dt_cfl min %.4g; "
@@ -394,5 +424,5 @@ int main(int argc, char** argv) {
     backend_abort(1);  // more than one rank: end the job (the others would wait)
     return 1;
   }
-  return 0;
+  return rc;  // 0, or kExitOutputLost (3): the run finished, outputs were lost
 }

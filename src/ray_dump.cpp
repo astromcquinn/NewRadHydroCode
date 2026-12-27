@@ -13,6 +13,7 @@
 // Nothing here is read by the RT, so results are bit-identical with the
 // dump on or off (the ray_dump_* CTests).
 #include "radray/ray_dump.hpp"
+#include "radray/io.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -195,8 +196,9 @@ void ray_dump_write(const Simulation& s, const std::string& stem) {
 
   // the records as one unpadded block after the numpy header
   {
+    // a dump that cannot be opened or written whole is reported, counted
+    // and removed, and the run goes on (finish_output, io.hpp)
     std::ofstream out(stem + ".npy", std::ios::binary);
-    if (!out) throw std::runtime_error("cannot write " + stem + ".npy");
     const std::string h = npy_header(static_cast<std::int64_t>(rec.size()), wide);
     out.write(h.data(), static_cast<std::streamsize>(h.size()));
     if (!wide) {
@@ -212,6 +214,7 @@ void ray_dump_write(const Simulation& s, const std::string& stem) {
         out.write(b + kRest, static_cast<std::streamsize>(sizeof(RayDumpRecord) - kRest));
       }
     }
+    finish_output(out, stem + ".npy");
   }
   // the sidecar: the grid and the flags that shape the rays, the clock and
   // the substep of the snapshot, the thresholds of the ray bookkeeping, the
@@ -250,6 +253,7 @@ void ray_dump_write(const Simulation& s, const std::string& stem) {
     o << "  \"ngam_ray\": ";
     json_doubles(o, R.ngam_ray.data(), 64);
     o << "\n}\n";
+    finish_output(o, stem + ".json");
   }
 }
 

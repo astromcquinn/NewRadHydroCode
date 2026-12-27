@@ -26,6 +26,10 @@
 # resumes from the newest checkpoint_NNNN.bin. With --requeue it is safe on
 # preemptible partitions (ckpt) too. When the run has reached the last zdata1
 # redshift it writes $RUN/DONE and later submissions exit at once.
+# A run that finished but could not write some of its outputs (radhydro exit
+# code 3, or $RUN/OUTPUT_FAILURES.txt from an earlier leg; docs/production_run.md
+# section 12) is not marked DONE: it writes $RUN/DONE_OUTPUT_LOST instead, skips
+# the post-processing and exits with 3, as do later submissions.
 #
 # The partition's default time limit is 1 hour: keep --time. Jobs must also
 # end before a maintenance reservation (scontrol show reservation), so the
@@ -82,6 +86,10 @@ fi
 export OMP_PLACES=cores OMP_PROC_BIND=close
 ulimit -s unlimited
 if [ -e "$RUN/DONE" ]; then echo "run already finished"; exit 0; fi
+if [ -e "$RUN/DONE_OUTPUT_LOST" ]; then
+  echo "run finished, but outputs were lost: see $RUN/OUTPUT_FAILURES.txt (remove $RUN/DONE_OUTPUT_LOST to resubmit)"
+  exit 3
+fi
 CK="$RUN/restart/checkpoint.bin"
 [ -e "$CK" ] || CK="$(ls "$RUN"/restart/checkpoint_*.bin 2>/dev/null | sort | tail -1)"
 args=("$PROB" "$RUN" --quiet)
@@ -107,6 +115,14 @@ fi
 rc=$?
 echo "$(date) radhydro exit $rc"
 grep -E "Maximum resident|Elapsed \(wall" "$RUN.log" | tail -2
+# exit code 3: the run finished, but some output files could not be written
+# (also when only an earlier leg lost outputs: the list is kept at a restart)
+if [ $rc -eq 3 ] || { [ $rc -eq 0 ] && [ -s "$RUN/OUTPUT_FAILURES.txt" ]; }; then
+  rc=3
+  touch "$RUN/DONE_OUTPUT_LOST"
+  echo "$(date) the run finished, but outputs were LOST (not marked DONE, no post-processing):"
+  cat "$RUN/OUTPUT_FAILURES.txt" 2>/dev/null || echo "  (no $RUN/OUTPUT_FAILURES.txt: see the end of $RUN.log)"
+fi
 if [ $rc -eq 0 ]; then
   touch "$RUN/DONE"
   # Stills, reionization history and tau_es, and the movie

@@ -21,6 +21,7 @@
 #include <stdexcept>
 
 #include "radray/constants.hpp"
+#include "radray/io.hpp"
 #include "radray/kernels/rt_cell.hpp"
 #include "radray/parallel.hpp"
 #include "radray/rt_moments.hpp"
@@ -126,10 +127,10 @@ void tensor_diag_write(Simulation& s, const std::string& dir, bool io) {
     outo[i] = static_cast<float>(T.So[i] * invo);
   }
   auto wr = [&](const std::string& name, const std::vector<float>& v) {
+    // reported, counted and removed if it cannot be written whole (io.hpp)
     std::FILE* fp = std::fopen((dir + "/" + name).c_str(), "wb");
-    if (!fp) throw std::runtime_error("tensor_diag_write: cannot open " + dir + "/" + name);
-    std::fwrite(v.data(), sizeof(float), v.size(), fp);
-    std::fclose(fp);
+    if (fp) std::fwrite(v.data(), sizeof(float), v.size(), fp);
+    finish_output(fp, dir + "/" + name);
   };
   wr("tensor.bin", out);
   wr("tensor_odd.bin", outo);
@@ -170,6 +171,7 @@ void tensor_diag_write(Simulation& s, const std::string& dir, bool io) {
         if (static_cast<double>(G.sfr[c]) > s.units.sfr_min && G.Luv[c] > 0)
           src << i << " " << j << " " << k << " " << G.Luv[c] << "\n";
       }
+  finish_output(src, dir + "/sources.txt");
   // free the 160 B per cell until the next snapshot step
   T.S.clear();
   T.S.shrink_to_fit();

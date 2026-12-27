@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "radray/fft.hpp"
+#include "radray/io.hpp"
 
 namespace radray {
 
@@ -120,7 +121,10 @@ void velocity_spectrum(const float* u, int N, double box, double vel_kms, int nb
 void write_velocity_spectrum(const std::string& path, double z, int N, double box,
                              const VelocitySpectrum& s) {
   std::FILE* fp = std::fopen(path.c_str(), "w");
-  if (!fp) throw std::runtime_error("cannot write " + path);
+  if (!fp) {  // reported and counted; the run goes on (finish_output, io.hpp)
+    finish_output(fp, path);
+    return;
+  }
   std::fprintf(fp,
                "# E(k) of the gas velocity (igm_diag.hpp; tools/analysis/velocity_power.py conventions)\n"
                "# z = %.6f N = %d box = %g Mpc/h\n# <v^2> = %.6e (km/s)^2, mass-weighted <rho v^2>/<rho> = %.6e\n"
@@ -129,7 +133,7 @@ void write_velocity_spectrum(const std::string& path, double z, int N, double bo
   for (std::size_t b = 0; b < s.E.size(); ++b)
     std::fprintf(fp, "%.6e %.6e %.6e %.0f %.6e %.6e\n", s.edges[b], s.edges[b + 1], s.k[b], s.cnt[b], s.E[b],
                  s.Em[b]);
-  std::fclose(fp);
+  finish_output(fp, path);
 }
 
 void tdelta_hist(const float* u, const float* temp, std::int64_t ncell, int N, TDeltaHist& out) {
@@ -181,7 +185,10 @@ void tdelta_hist(const float* u, const float* temp, std::int64_t ncell, int N, T
 
 void write_tdelta(const std::string& path, double z, const TDeltaHist& h) {
   std::FILE* fp = std::fopen(path.c_str(), "w");
-  if (!fp) throw std::runtime_error("cannot write " + path);
+  if (!fp) {
+    finish_output(fp, path);
+    return;
+  }
   std::fprintf(fp,
                "# T-Delta histogram of the gas (igm_diag.hpp)\n# z = %.6f\n"
                "# bins: log10 Delta from %g, log10 T [K] from %g, width %g; %d x %d (edge bins hold the overflow)\n"
@@ -193,7 +200,7 @@ void write_tdelta(const std::string& path, double z, const TDeltaHist& h) {
       if (h.count[m] > 0)
         std::fprintf(fp, "%d %d %lld %.9e\n", i, j, static_cast<long long>(h.count[m]), h.mass[m]);
     }
-  std::fclose(fp);
+  finish_output(fp, path);
 }
 
 bool diag_due(double z0, double dz, double z_prev, double z) {

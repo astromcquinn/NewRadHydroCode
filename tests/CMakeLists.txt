@@ -2772,6 +2772,22 @@ if(Python3_Interpreter_FOUND)
   set_tests_properties(params_strict PROPERTIES TIMEOUT 900 LABELS "io;params")
 endif()
 
+# Lost outputs at the level of the drivers (docs/production_run.md section
+# 12): output files replaced by links to /dev/full, or a step directory that
+# cannot be made. The run finishes, reports each lost file, lists them in
+# OUTPUT_FAILURES.txt and exits with code 3; --strict-output stops at the
+# first one with code 1. (The unit test of the mechanism is output_write.)
+if(Python3_Interpreter_FOUND)
+  set(OUTPUT_FAIL_DRIVERS --rt $<TARGET_FILE:rt_driver>)
+  if(TARGET radhydro)
+    list(APPEND OUTPUT_FAIL_DRIVERS --radhydro $<TARGET_FILE:radhydro>)
+  endif()
+  add_test(NAME output_lost
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/output_fail_check.py ${OUTPUT_FAIL_DRIVERS}
+                   --src ${PROJECT_SOURCE_DIR} --work ${CMAKE_CURRENT_BINARY_DIR}/output_lost_runs)
+  set_tests_properties(output_lost PROPERTIES TIMEOUT 900 LABELS "io" SKIP_RETURN_CODE 77)
+endif()
+
 # ---------------------------------------------------------------------------
 # OpenMP: every test runs with 2 threads unless it sets OMP_NUM_THREADS
 # itself (ctest -j runs several tests at once; results do not depend on the

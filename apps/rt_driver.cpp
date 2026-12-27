@@ -1,13 +1,16 @@
 // RT-only driver implementing docs/validation_spec.md.
 //
 // usage: rt_driver <problem_dir> <outdir> [--nsteps n] [--set key=value ...]
-//                  [--strict-params]
+//                  [--strict-params] [--strict-output]
 //
 // --set overrides (or adds) one params.txt entry, e.g. --set legacy_rt=0 or
 // --set legacy_physics=0. A --set key that no parser knows is an error; an
 // unknown params.txt key is a warning, or an error with --strict-params.
 // The parameters in effect are written to <outdir>/params_effective.txt
-// (docs/production_run.md section 11). Ray snapshots for the compression study:
+// (docs/production_run.md section 11). An output file that cannot be written
+// is reported and listed in <outdir>/OUTPUT_FAILURES.txt; the run goes on
+// and ends with exit code 3, or stops at once with --strict-output
+// (section 12). Ray snapshots for the compression study:
 // --set ray_dump_dir=DIR --set ray_dump_every=K (or ray_dump_at="k1 k2").
 // Lossy-precision experiment (changes results; research only):
 // --set ray_quant_bits=m [--set ray_quant_dither=0] [--set ray_quant_struct=1].
@@ -57,14 +60,15 @@ int main(int argc, char** argv) {
   } fin;
   if (argc < 3) {
     std::fprintf(stderr,
-                 "usage: %s <problem_dir> <outdir> [--nsteps n] [--set key=value ...] [--strict-params]\n",
+                 "usage: %s <problem_dir> <outdir> [--nsteps n] [--set key=value ...] [--strict-params] "
+                 "[--strict-output]\n",
                  argv[0]);
     return 2;
   }
   const std::string pdir = argv[1];
   const std::string odir = argv[2];
   std::string nsteps_arg;
-  bool strict_params = false;
+  bool strict_params = false, strict_output = false;
   std::vector<std::string> sets;
   for (int a = 3; a < argc; ++a) {
     const std::string s = argv[a];
@@ -74,11 +78,18 @@ int main(int argc, char** argv) {
       sets.emplace_back(argv[++a]);
     } else if (s == "--strict-params") {
       strict_params = true;
+    } else if (s == "--strict-output") {
+      strict_output = true;
     } else {
       std::fprintf(stderr, "rt_driver: unknown argument '%s'\n", s.c_str());
       return 2;
     }
   }
+  // --strict-output: the first failed output write ends the run (exit code
+  // 1); otherwise it is reported and counted, the run goes on and ends with
+  // exit code 3 (kExitOutputLost; docs/production_run.md section 12)
+  set_strict_output(strict_output);
+  int rc = 0;
 
   try {
     const auto t0 = std::chrono::steady_clock::now();
@@ -100,10 +111,20 @@ int main(int argc, char** argv) {
       origins.origin["nsteps"] = "--nsteps";
     }
 
-    if (io) std::filesystem::create_directories(odir);
+    if (io) {
+      std::filesystem::create_directories(odir);
+      // the list of the outputs that could not be written (io.hpp,
+      // docs/production_run.md section 12): created at the first failure only
+      std::error_code ec;
+      std::filesystem::remove(odir + "/OUTPUT_FAILURES.txt", ec);
+      set_output_failure_file(odir + "/OUTPUT_FAILURES.txt");
+    }
     backend_barrier();
     std::ofstream raylog;
-    if (io) raylog.open(odir + "/ray.log");
+    if (io) {
+      raylog.open(odir + "/ray.log");
+      if (!raylog.is_open()) report_output_write_failure(odir + "/ray.log");
+    }
 
     auto sim = std::make_unique<Simulation>();
     Simulation& s = *sim;
@@ -228,8 +249,12 @@ int main(int argc, char** argv) {
         char name[32];
         std::snprintf(name, sizeof name, "step_%04d", s.clk.istep);
         const std::string sdir = odir + "/" + name;
-        std::filesystem::create_directories(sdir);
+        output_mkdir(sdir);
         write_step_output(sdir, s);
+        if (raylog.is_open()) {  // the step's lines of the log
+          raylog.flush();
+          check_output_log(raylog, odir + "/ray.log");
+        }
       }
     }
     backend_barrier();
@@ -240,10 +265,15 @@ int main(int argc, char** argv) {
                 << "\n ray pool guard: split limited in " << s.rays.npool_limited
                 << " substeps, merging forced in " << s.rays.npool_forced << "\n"
                 << (use_amrex(s.cfg) ? " " + amrex_rt_timers(s) + "\n" : std::string());
+    // the outputs lost during the run: the summary and the exit code, the
+    // same on every rank (the IO rank writes nearly all the files)
+    double lost = static_cast<double>(output_failure_summary("rt_driver")), lost_lo = lost;
+    backend_reduce_minmax(lost_lo, lost);  // the largest count of any rank
+    if (lost > 0) rc = kExitOutputLost;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "rt_driver: error: %s\n", e.what());
     backend_abort(1);  // more than one rank: end the job (the others would wait)
     return 1;
   }
-  return 0;
+  return rc;  // 0, or kExitOutputLost (3): the run finished, outputs were lost
 }

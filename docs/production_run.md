@@ -1072,6 +1072,12 @@ first step, from the IO rank: `radhydro` to
   and `derived.restart_from` names the checkpoint), and
   `tests/restart_check.py`, which compares every file of a restarted run
   with the uninterrupted one except `Log/`, is not affected.
+* The record differs between two invocations whose results are identical
+  (a key given with `--set` or left at its default, another thread or
+  rank count), like `timing.txt` and the logs. The tests that compare
+  every file of two output directories therefore skip it: it is in the
+  `SKIP` list of those scripts (`tests/*_check.py`), and a new test of
+  that kind has to skip it too.
 * The same list is the driver's list of known keys (the "did you mean"
   suggestions). A key added to a parser must be added to the matching
   `record_*_params` function (`src/params.cpp`, `src/io.cpp`,
@@ -1083,3 +1089,96 @@ first step, from the IO rank: `radhydro` to
 |---|---|
 | `params_parse` (`tests/test_params.cpp`) | `param_int`/`param_double` on valid and malformed input; `set_param` recognised or not, and nothing set by a refused value; every default of the record is accepted by its key and gives the default record again; the unknown-key message; `read_params` origins and unknown keys; the record file |
 | `params_strict` (`tests/params_check.py`) | each driver: a misspelled `--set` key and malformed numbers exit with an error naming the key, before the output directory is created; `rt_driver` with `c_reduced` = `0.3`, `3d-1`, `3.D-1`, `+3.0E-1` writes the same `stats.txt`; an unknown `params.txt` key warns once and is refused with `--strict-params`; `params_effective.txt` holds exactly the keys found in the parsers' sources, with the expected values and origins |
+
+## 12. Output files that cannot be written (2026-12-27)
+
+A second audit found that a run which had lost output files still ended
+with exit code 0: a failed binary field printed one line in the middle of
+the log, and a failed `stats.txt` (and every other text file) printed
+nothing. Reproduced with the drivers before this change, with links to
+`/dev/full` (every write fails with "No space left on device") in place of
+the files:
+
+    rt_driver tests/problems/uniform_1src OUT --nsteps 1    # OUT/step_0001/{fHI.bin,stats.txt} -> /dev/full
+      exit 0; one line for fHI.bin; nothing for stats.txt
+    radhydro tests/problems_full/smoke OUT --quiet --set run_steps=2 --set fields_every=1
+                                                            # OUT/step_0001/stats.txt, OUT/timing.txt -> /dev/full
+      exit 0; nothing on stderr
+
+The policy is unchanged: a diagnostic output (snapshot, field, movie
+frame, statistics, log) that cannot be written is reported and counted and
+the run goes on, because the state in memory is intact and a later
+checkpoint may still succeed; a failed checkpoint write ends the run
+(section 3). What is new is that every writer is checked and that the loss
+cannot be overlooked.
+
+### What a run does (all four drivers)
+
+| | |
+|---|---|
+| each failed write | one line on stderr at once: `radray: output error: writing PATH failed (disk full or quota exceeded?); the output is lost, the run continues (N failed writes so far)` |
+| `OUTDIR/OUTPUT_FAILURES.txt` | the lost files, one path per line (a `#` header line first), each path once, in the order of the first failure. Created at the first failure only and appended at each one, so it exists also when the run dies later. A new run removes an old one; a `radhydro --restart` keeps it, so that it lists the lost outputs of all the legs of a run. If it cannot be written either (the disk is full), it is tried again at every later failure and at the end, and the paths are then printed on stderr |
+| end of the run | `DRIVER: OUTPUT LOST: M output files could not be written (N failed writes); exit code 3. The files are listed in OUTDIR/OUTPUT_FAILURES.txt` on stderr |
+| exit code | **3** when the run finished but outputs were lost, in this invocation or (restart) in an earlier leg whose list is in `OUTPUT_FAILURES.txt`. 0 is a run with all its outputs; 1 an error that ended the run; 2 a usage error. With MPI every rank returns the same code (the largest count of any rank) |
+| `--strict-output` | the first failed output write ends the run: the line above, the path in `OUTPUT_FAILURES.txt`, then `error: writing PATH failed (--strict-output)` and exit code 1 (`MPI_Abort` with several ranks). Off by default |
+
+The checks cover the open, every write, the flush and the close
+(`finish_output`, `include/radray/io.hpp`): a small text file such as
+`stats.txt` fits in the stream's buffer, so that a full disk shows only at
+the close. Checked: the step directories' fields, `stats.txt` and
+`rt_stats.txt`; the `Gas/`, `DM/`, `RT/`, `Ray/` snapshot files,
+`DM/stars.*` and `sink.txt`; `Pk/pk.*`; `Diag/ek.*` and `Diag/tdelta.*`;
+the movie frames, slabs, `movie/slab.txt` and `movie/frames.txt`;
+`levels_slice.*`, `zoom*.txt` and the zoom slices; the tensor dump;
+`plane_spectrum.txt`; the catalogues of `write_catalogs`; the ray dumps;
+`params_effective.txt`; `hydro_driver`'s `domain_gas.txt` and
+`gas_summary.txt`; and the logs that stay open (`Log/ray.log`,
+`Log/hydro.log`, `Log/xray.txt`, `timing.txt`, `movie/frames.txt`,
+`rt_driver`'s `ray.log`), which are flushed and checked at the end of each
+step: a log is reported once per step in which a line was lost, and its
+later lines are written again when the disk has room.
+
+Differences from before, all in the default mode:
+
+* A file or a step directory that cannot be **opened or created** during
+  the run was an error that ended the run (`cannot write ...`, exit 1). On
+  a full disk the open fails as easily as the write, so it is now treated
+  like one: reported, counted, exit code 3 at the end. The output
+  directory itself and its `Log/`, `Pk/`, `DM/`, `movie/` are still made
+  at the start, and a failure there still ends the run at once.
+* **No file that looks complete is left**: an output that failed is
+  removed (regular files only: never a device or a link), so a missing
+  file, not a truncated or empty one, marks the loss. A file that could
+  not even be opened was not touched: one of that name from an earlier
+  run stays as it was (and is in the list). Not done for the
+  logs, which keep the lines written before and after the gap, and not
+  for the checkpoints, which have their own atomic write (section 3).
+  The files are not written under a temporary name and renamed: a reader
+  that looks while a file is being written still sees a partial file.
+* The message of a failed write starts with `radray: output error:`
+  (it was `radhydro: error: writing ... the file is incomplete`).
+
+### The production job
+
+`tools/hyak/reion_production.slurm` marks a run `DONE` on exit code 0
+only. On exit code 3, or on exit code 0 with a non-empty
+`OUTPUT_FAILURES.txt`, it writes `$RUN/DONE_OUTPUT_LOST` instead, prints
+the list into the job's log, skips the post-processing and exits with 3;
+later submissions exit at once with the same message until
+`DONE_OUTPUT_LOST` is removed. (The scripts that loop over runs,
+`tools/hyak/rt_multicell.slurm` and the `set -e` ones, already stop on any
+non-zero code.) To recover the lost files of a finished run, restart from
+the checkpoint before the first lost output with the old
+`OUTPUT_FAILURES.txt` moved away; the restart is bit-identical.
+
+For a run where a lost snapshot makes the rest worthless, add
+`--strict-output` (`EXTRA="--strict-output"` in the job): the run stops
+at the first lost file and can be resubmitted from its last checkpoint
+once there is room.
+
+### Tests (label `io`)
+
+| test | what |
+|---|---|
+| `output_write` (`tests/test_output_write.cpp`) | the mechanism: a good write is not counted; a file under a regular file (open fails) and a directory that cannot be made; a regular file cut short by the file size limit, binary and text, is removed; a file that could not be opened is reported and left as it was; `/dev/full` for a binary field, through a link (kept), and for small text whose `fprintf`/`<<` succeed and whose flush fails; a log that stays open; the list in the failure file after each failure; the summary's count; a later leg without failures still returns 3; strict mode throws |
+| `output_lost` (`tests/output_fail_check.py`) | `rt_driver` and `radhydro` with links to `/dev/full` in place of fields, `stats.txt`, `rt_stats.txt`, `timing.txt`, `Log/hydro.log`, `ray.log`, and a regular file in place of a step directory: exit code 3, each lost path on stderr and in `OUTPUT_FAILURES.txt` (exactly those), every other file byte-identical to the run without failures; without failures exit 0 and no list; `--strict-output` exits 1 at the first failure and writes nothing after it; a new run in the same directory starts the list afresh |

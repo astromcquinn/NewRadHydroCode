@@ -11,6 +11,7 @@
 // A new option, not in the original: everything here is inert unless
 // plane_parallel = 1, which needs legacy_rt = 0 (check_plane_param).
 #include "radray/plane_parallel.hpp"
+#include "radray/io.hpp"
 #include "radray/params.hpp"
 
 #include <cmath>
@@ -420,7 +421,10 @@ void plane_write_spectrum(const std::string& dir, const Simulation& s) {
   if (!s.plane.on) return;
   const PlaneSpectrum& S = s.plane.spec;
   std::FILE* fp = std::fopen((dir + "/plane_spectrum.txt").c_str(), "w");
-  if (!fp) throw std::runtime_error("cannot write plane_spectrum.txt in " + dir);
+  if (!fp) {  // reported and counted; the run goes on (finish_output, io.hpp)
+    finish_output(fp, dir + "/plane_spectrum.txt");
+    return;
+  }
   const double gamma = s.cfg.plane_gamma12 * 1e-12;
   const double F = gamma / S.sig_eff;  // photons cm^-2 s^-1 through a face
   std::fprintf(fp, "# plane-parallel RT-domain mode (docs/plane_parallel.md)\n");
@@ -434,7 +438,7 @@ void plane_write_spectrum(const std::string& dir, const Simulation& s) {
   for (int n = 0; n < kNfreq; ++n)
     std::fprintf(fp, "bin %d = %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n", n, S.edge[n], S.edge[n + 1],
                  S.nu[n], S.frac[n], S.sig_HI[n], S.sig_HeI[n], S.sig_HeII[n], F * S.frac[n]);
-  std::fclose(fp);
+  finish_output(fp, dir + "/plane_spectrum.txt");
 }
 
 }  // namespace radray

@@ -220,6 +220,11 @@ sbatch --exclusive --nodes=4 --ntasks=96 --cpus-per-task=8 --mem=1400G --time=2-
   passes `--restart`. Resubmitting the same command continues the run bit
   for bit; `--requeue` makes it safe on `ckpt`. When the run reaches the last
   `zdata1` it writes `$PROB/run/DONE`, and later submissions exit at once;
+* does not mark a run `DONE` that finished but **lost output files** (a full
+  disk or quota: `radhydro` exit code 3, or a non-empty
+  `$PROB/run/OUTPUT_FAILURES.txt` left by an earlier leg): it writes
+  `$PROB/run/DONE_OUTPUT_LOST` instead, prints the lost files, skips the
+  post-processing and exits with 3 (`docs/production_run.md` section 12);
 * has a 4-day limit. For longer runs chain jobs:
   `sbatch --dependency=afterany:<jobid> ...` with the same arguments;
 * after every successful run or leg (exit 0) runs the post-processing,

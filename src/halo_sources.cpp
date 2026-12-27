@@ -15,6 +15,7 @@
 //    the FoF cache of fof_dt_myr, docs/pm_refine.md section 5) and the
 //    params.txt keys (set_halo_param).
 #include "radray/halo_sources.hpp"
+#include "radray/io.hpp"
 #include "radray/params.hpp"
 
 #include "radray/amrex_state.hpp"
@@ -183,8 +184,29 @@ void write_halo_catalog(const std::string& path, const std::vector<SourceRecord>
     out.write(reinterpret_cast<const char*>(&r), sizeof r);
     marker(56);
   }
+  out.close();  // the buffered tail: a full disk can show only here
   if (!out) throw std::runtime_error("write failed: " + path);
 }
+
+namespace {
+// A catalogue written during a run (write_catalogs): a diagnostic output, so
+// a failed write is reported and counted and the run goes on (io.hpp,
+// docs/production_run.md section 12); the incomplete file is removed.
+void write_run_catalog(const std::string& dir, const std::string& tag, const std::vector<SourceRecord>& halo) {
+  const std::string path = dir + "/halo." + tag;
+  bool ok = true;
+  try {
+    std::filesystem::create_directories(dir);
+    write_halo_catalog(path, halo);
+  } catch (const std::exception&) {
+    ok = false;
+  }
+  if (ok) return;
+  std::error_code ec;
+  if (std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec))) std::filesystem::remove(path, ec);
+  report_output_write_failure(path);
+}
+}  // namespace
 
 // Auto: a stream file is exactly 8 + 56 Nhalo bytes, a sequential one
 // 16 + 64 Nhalo (the markers around the count and each record)
@@ -530,10 +552,7 @@ SourceCatalog onthefly_catalog(const Config& cfg, const SimClock& clk, const Uni
   if (!p.model.sfr_history_path.empty()) table = read_sfr_history(p.model.sfr_history_path);
   SourceCatalog cat = assign_sources(halos, hu, p.model,
                                      p.model.sfr_history_path.empty() ? nullptr : &table);
-  if (!p.write_catalog_dir.empty() && !cat.tag.empty()) {
-    std::filesystem::create_directories(p.write_catalog_dir);
-    write_halo_catalog(p.write_catalog_dir + "/halo." + cat.tag, cat.halo);
-  }
+  if (!p.write_catalog_dir.empty() && !cat.tag.empty()) write_run_catalog(p.write_catalog_dir, cat.tag, cat.halo);
   return cat;
 }
 
@@ -572,10 +591,8 @@ SourceCatalog cached_catalog(Simulation& s, const float* xv_dm, std::int64_t npa
   if (!p.model.sfr_history_path.empty()) table = read_sfr_history(p.model.sfr_history_path);
   SourceCatalog cat = assign_sources(halos, hu, p.model,
                                      p.model.sfr_history_path.empty() ? nullptr : &table);
-  if (ran_fof && !p.write_catalog_dir.empty() && !cat.tag.empty()) {
-    std::filesystem::create_directories(p.write_catalog_dir);
-    write_halo_catalog(p.write_catalog_dir + "/halo." + cat.tag, cat.halo);
-  }
+  if (ran_fof && !p.write_catalog_dir.empty() && !cat.tag.empty())
+    write_run_catalog(p.write_catalog_dir, cat.tag, cat.halo);
   return cat;
 }
 

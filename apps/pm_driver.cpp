@@ -2,7 +2,7 @@
 // reference/harness_pm/src/pm_harness.f90.
 //
 // usage: pm_driver <problem_dir> <outdir> [--nsteps n] [--quiet] [--set key=value ...]
-//                  [--strict-params]
+//                  [--strict-params] [--strict-output]
 //
 // --set overrides a params.txt key (pm_backend = serial | amrex and the
 // amrex_pm_* parameters of docs/stage_e_pm.md among them; with
@@ -10,7 +10,9 @@
 // key that no parser knows is an error; an unknown params.txt key is a
 // warning, or an error with --strict-params. The parameters in effect are
 // written to <outdir>/params_effective.txt (docs/production_run.md
-// section 11).
+// section 11). An output file that cannot be written is reported and listed
+// in <outdir>/OUTPUT_FAILURES.txt; the run goes on and ends with exit code
+// 3, or stops at once with --strict-output (section 12).
 //
 // Reads <problem_dir>/params.txt and the initial conditions
 // <problem_dir>/{xv_dm.init,u_gas.init}. For each step it does what
@@ -133,26 +135,33 @@ int main(int argc, char** argv) {
   } fin;
   if (argc < 3) {
     std::fprintf(stderr,
-                 "usage: %s <problem_dir> <outdir> [--nsteps n] [--quiet] [--set key=value ...] [--strict-params]\n",
+                 "usage: %s <problem_dir> <outdir> [--nsteps n] [--quiet] [--set key=value ...] [--strict-params] "
+                 "[--strict-output]\n",
                  argv[0]);
     return 2;
   }
   const std::string pdir = argv[1];
   const std::string odir = argv[2];
   std::string nsteps_arg;
-  bool quiet = false, strict_params = false;
+  bool quiet = false, strict_params = false, strict_output = false;
   std::vector<std::string> sets;
   for (int a = 3; a < argc; ++a) {
     const std::string s = argv[a];
     if (s == "--nsteps" && a + 1 < argc) nsteps_arg = argv[++a];
     else if (s == "--quiet") quiet = true;
     else if (s == "--strict-params") strict_params = true;
+    else if (s == "--strict-output") strict_output = true;
     else if (s == "--set" && a + 1 < argc) sets.push_back(argv[++a]);
     else {
       std::fprintf(stderr, "pm_driver: unknown argument '%s'\n", s.c_str());
       return 2;
     }
   }
+  // --strict-output: the first failed output write ends the run (exit code
+  // 1); otherwise it is reported and counted, the run goes on and ends with
+  // exit code 3 (kExitOutputLost; docs/production_run.md section 12)
+  set_strict_output(strict_output);
+  int rc = 0;
 
   try {
     const auto t0 = std::chrono::steady_clock::now();
@@ -175,7 +184,14 @@ int main(int argc, char** argv) {
     }
     std::ostream* out = quiet || !io ? nullptr : &std::cout;
 
-    if (io) std::filesystem::create_directories(odir + "/Pk");
+    if (io) {
+      std::filesystem::create_directories(odir + "/Pk");
+      // the list of the outputs that could not be written (io.hpp,
+      // docs/production_run.md section 12): created at the first failure only
+      std::error_code ec;
+      std::filesystem::remove(odir + "/OUTPUT_FAILURES.txt", ec);
+      set_output_failure_file(odir + "/OUTPUT_FAILURES.txt");
+    }
 
     Config cfg = Config::make(P.Ngas, 64, P.Ndm);
     cfg.pm_refine = P.pm_refine;
@@ -224,7 +240,7 @@ int main(int argc, char** argv) {
       char name[32];
       std::snprintf(name, sizeof name, "step_%04d", clk.istep);
       const std::string d = odir + "/" + name;
-      std::filesystem::create_directories(d);
+      output_mkdir(d);
       write_raw_f32(d + "/xv_dm.bin", pm.xv);
       write_raw_f32(d + "/u_gas.bin", u_gas);
       write_raw_f32(d + "/v_gas.bin", v_gas);
@@ -238,7 +254,10 @@ int main(int argc, char** argv) {
 
       const pm::DMSummary ds = pm::summarize_dm(pm, units, nullptr);
       std::FILE* fp = std::fopen((d + "/stats.txt").c_str(), "w");
-      if (!fp) throw std::runtime_error("cannot write stats.txt in " + d);
+      if (!fp) {  // reported and counted; the run goes on (io.hpp)
+        finish_output(fp, d + "/stats.txt");
+        return;
+      }
       auto d1 = [&](const std::string& k, double x) { std::fprintf(fp, "%s = %.17g\n", k.c_str(), x); };
       std::fprintf(fp, "istep = %d\n", clk.istep);
       std::fprintf(fp, "nstep_rt = %d\n", clk.nstep_rt);
@@ -266,7 +285,7 @@ int main(int argc, char** argv) {
         d1(std::string("dm_v") + ax[m] + "_min", ds.vmin[m]);
         d1(std::string("dm_v") + ax[m] + "_max", ds.vmax[m]);
       }
-      std::fclose(fp);
+      finish_output(fp, d + "/stats.txt");
     };
     write_step(true);
 
@@ -310,10 +329,15 @@ int main(int argc, char** argv) {
       std::printf(" pm_driver: total wall time %10.4f s\n", total);
       if (use_amrex_pm(cfg)) std::printf(" %s\n", amrex_pm_timers(pm).c_str());
     }
+    // the outputs lost during the run: the summary and the exit code, the
+    // same on every rank (the IO rank writes nearly all the files)
+    double lost = static_cast<double>(output_failure_summary("pm_driver")), lost_lo = lost;
+    backend_reduce_minmax(lost_lo, lost);  // the largest count of any rank
+    if (lost > 0) rc = kExitOutputLost;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "pm_driver: %s\n", e.what());
     backend_abort(1);  // more than one rank: end the job (the others would wait)
     return 1;
   }
-  return 0;
+  return rc;  // 0, or kExitOutputLost (3): the run finished, outputs were lost
 }
