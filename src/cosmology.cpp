@@ -1,4 +1,5 @@
 #include "radray/cosmology.hpp"
+#include "radray/params.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -610,13 +611,13 @@ namespace radray {
 bool set_cosmology_param(Config& cfg, const std::string& key, const std::string& val) {
   if (set_cosmology_key(cfg.cosmo, key, val)) return true;
   if (key == "T_max") {
-    const double v = std::stod(val);
+    const double v = param_double(key, val);
     if (!(v >= 0)) throw std::runtime_error("T_max must be >= 0 (kelvin; 0 = off)");
     cfg.T_max = v;
     return true;
   }
   if (key == "T_max_low_z") {
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v != 0 && v != 1) throw std::runtime_error("T_max_low_z must be 0 or 1");
     cfg.T_max_low_z = v == 1;
     return true;
@@ -624,20 +625,19 @@ bool set_cosmology_param(Config& cfg, const std::string& key, const std::string&
   // the substep carry's debt limit and the light-travel record
   // (docs/rt_substep_carry.md); checked by check_rt_carry_param
   if (key == "rt_carry_debt_max") {
-    const double v = std::stod(val);
+    const double v = param_double(key, val);
     if (!(v == 0 || v >= 0.5)) throw std::runtime_error("rt_carry_debt_max must be 0 (off) or >= 0.5 substeps");
     cfg.rt_carry_debt_max = v;
     return true;
   }
   if (key == "rt_light_diag") {
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v != 0 && v != 1) throw std::runtime_error("rt_light_diag must be 0 or 1");
     cfg.rt_light_diag = v == 1;
     return true;
   }
   if (key == "T_min" || key == "z_floor") {
-    std::size_t n = 0;
-    const double v = std::stod(val, &n);
+    const double v = param_double(key, val);
     if (key == "T_min") {
       if (!(v >= 0)) throw std::runtime_error("T_min must be >= 0 (kelvin; 0 = off)");
       cfg.T_min = v;

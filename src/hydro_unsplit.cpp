@@ -7,6 +7,7 @@
 // speed) and integer counters, so the result is the same bits for any
 // thread count.
 #include "radray/hydro_unsplit.hpp"
+#include "radray/params.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -47,43 +48,43 @@ bool set_hydro_scheme_param(Config& cfg, const std::string& key, const std::stri
     else if (val == "ppm") cfg.hydro_ppm = true;
     else bad("must be plm or ppm");
   } else if (key == "unsplit_cfl") {
-    cfg.unsplit_cfl = std::stod(val);
+    cfg.unsplit_cfl = param_double(key, val);
     if (!(cfg.unsplit_cfl > 0 && cfg.unsplit_cfl <= 1)) bad("must be in (0, 1]");
   } else if (key == "dual_energy") {
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v != 0 && v != 1) bad("must be 0 or 1");
     cfg.dual_energy = v == 1;
   } else if (key == "dual_eta1") {
-    cfg.dual_eta1 = std::stod(val);
+    cfg.dual_eta1 = param_double(key, val);
     if (!(cfg.dual_eta1 > 0 && cfg.dual_eta1 < 1)) bad("must be in (0, 1)");
   } else if (key == "dual_eta2") {
-    cfg.dual_eta2 = std::stod(val);
+    cfg.dual_eta2 = param_double(key, val);
     if (!(cfg.dual_eta2 > 0 && cfg.dual_eta2 < 1)) bad("must be in (0, 1)");
   } else if (key == "dual_nb_radius") {
-    cfg.dual_nb_radius = std::stoi(val);
+    cfg.dual_nb_radius = param_int(key, val);
     if (cfg.dual_nb_radius < 1 || cfg.dual_nb_radius > 2) bad("must be 1 or 2");
   } else if (key == "dual_reset_rule") {
-    cfg.dual_reset_rule = std::stoi(val);
+    cfg.dual_reset_rule = param_int(key, val);
     if (cfg.dual_reset_rule < 0 || cfg.dual_reset_rule > 4) bad("must be 0..4");
   } else if (key == "floor_rho_reset") {
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v != 0 && v != 1) bad("must be 0 or 1");
     cfg.floor_rho_reset = v == 1;
   } else if (key == "dual_eta2_local") {
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v != 0 && v != 1) bad("must be 0 or 1");
     cfg.dual_eta2_local = v == 1;
   } else if (key == "dual_p_old") {
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v != 0 && v != 1) bad("must be 0 or 1");
     cfg.dual_p_old = v == 1;
   } else if (key == "dual_e_self") {
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v != 0 && v != 1) bad("must be 0 or 1");
     cfg.dual_e_self = v == 1;
     cfg.dual_e_self_set = true;
   } else if (key == "dual_eta1_local") {
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v != 0 && v != 1) bad("must be 0 or 1");
     cfg.dual_eta1_local = v == 1;
   } else {

@@ -3,9 +3,18 @@
 // build of it). See docs/full_run.md.
 //
 // usage: radhydro <problem_dir> <outdir> [--set key=value ...] [--quiet]
+//                 [--restart <checkpoint>] [--strict-params]
+//                 [--strict-output]
+//
+// An output file that cannot be written (a full disk) is reported and listed
+// in <outdir>/OUTPUT_FAILURES.txt; the run goes on and ends with exit code
+// 3, or stops at once with --strict-output (docs/production_run.md section 12).
 //
 // Inputs (problem_dir):
-//   params.txt  `key = value` lines (see RunParams below); --set overrides
+//   params.txt  `key = value` lines (see RunParams below); --set overrides.
+//               A --set key that no parser knows is an error; an unknown
+//               params.txt key is a warning, or an error with
+//               --strict-params (docs/production_run.md section 11)
 //   xv_dm.init, u_gas.init   initial conditions (tools/ics/make_ics.py;
 //                            directory `ics`, default problem_dir)
 //   zdata1.txt, zdata2.txt   output redshifts, read as init_io does (the
@@ -29,7 +38,9 @@
 // Log/hydro.log (the summarize_gas unit-100 records, byte-identical to the
 // Fortran); Pk/pk.<ztag>; write_data_1/2 with the F1 fix (DM/xv_dm,
 // Gas/{u,v,w}_gas, RT/rt_grid, Ray/{ray,ray_index,htoc_ray} .<ztag>, see
-// write_data_files and docs/full_run.md F1); timing.txt.
+// write_data_files and docs/full_run.md F1); timing.txt;
+// Log/params_effective.txt, every parameter with the value in effect and
+// its origin (docs/production_run.md section 11).
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -57,6 +68,7 @@
 #include "radray/parallel.hpp"
 #include "radray/plane_parallel.hpp"
 #include "radray/pm.hpp"
+#include "radray/params.hpp"
 #include "radray/pm_backend.hpp"
 #include "radray/ray_dump.hpp"
 #include "radray/ray_tracing.hpp"
@@ -223,43 +235,58 @@ struct RunParams {
   RayQuantConfig ray_quant;
 };
 
-void set_run_param(RunParams& P, const std::string& key_in, const std::string& val_in) {
+// One `key = value` entry (a params.txt line or a --set argument); false for
+// a key that no parser knows, and nothing is set then. The numbers are the
+// whole value (params.hpp: no trailing characters, no NaN or infinity, no
+// fraction in an integer; Fortran exponents such as 1d-4 in the reals).
+bool set_run_param(RunParams& P, const std::string& key_in, const std::string& val_in) {
   const std::string key = trim(key_in), val = trim(val_in);
-  if (key == "N")
-    P.N = std::stoi(val);
-  else if (key == "Ndm")
-    P.Ndm = std::stoi(val);
+  if (key == "N") {
+    P.N = param_int(key, val);
+    if (P.N < 1) throw std::runtime_error("N must be >= 1");
+  } else if (key == "Ndm")
+    P.Ndm = param_int(key, val);
   else if (key == "pm_refine")
-    P.pm_refine = std::stoi(val);
-  else if (key == "box")
-    P.box = to_double(val);
-  else if (key == "nray_max_factor")
-    P.nray_max_factor = std::stoi(val);
-  else if (key == "z_init")
-    P.z_init = to_double(val);
-  else if (key == "zdata1")
-    P.zdata1 = val;
-  else if (key == "zdata2")
-    P.zdata2 = val;
+    P.pm_refine = param_int(key, val);
+  else if (key == "box") {
+    P.box = param_double(key, val);
+    if (!(P.box > 0)) throw std::runtime_error("box must be > 0");
+  } else if (key == "nray_max_factor") {
+    P.nray_max_factor = param_int(key, val);
+    if (P.nray_max_factor < 0) throw std::runtime_error("nray_max_factor must be >= 0");
+  } else if (key == "z_init") {
+    P.z_init = param_double(key, val);
+    if (!(P.z_init > -1)) throw std::runtime_error("z_init must be > -1");
+  } else if (key == "zdata1" || key == "zdata2") {
+    // a list of redshifts (blanks or commas), read by read_zdata; checked
+    // here so that a malformed entry is refused before anything is written
+    std::string t = val;
+    for (char& ch : t)
+      if (ch == ',') ch = ' ';
+    std::istringstream in(t);
+    std::string w;
+    while (in >> w) param_double(key, w);
+    (key == "zdata1" ? P.zdata1 : P.zdata2) = val;
+  }
   else if (key == "legacy_rt")
-    P.legacy_rt = std::stoi(val);
+    P.legacy_rt = param_int(key, val);
   else if (key == "legacy_physics")
-    P.legacy_physics = std::stoi(val);
+    P.legacy_physics = param_int(key, val);
   else if (key == "ra_max")
-    P.ra_max = to_double(val);
+    P.ra_max = param_double(key, val);
   else if (key == "rt_substep_carry")
-    P.rt_substep_carry = std::stoi(val);
+    P.rt_substep_carry = param_int(key, val);
   else if (key == "ray_rotate") {
-    P.ray_rotate = std::stoi(val);
+    P.ray_rotate = param_int(key, val);
     if (P.ray_rotate < 0 || P.ray_rotate > 3) throw std::runtime_error("ray_rotate must be 0..3");
   } else if (key == "ray_rotate_seed")
-    P.ray_rotate_seed = std::stoll(val);
+    P.ray_rotate_seed = param_ll(key, val);
   else if (key == "rt_cells_per_substep") {
-    P.rt_cells_per_substep = std::stoi(val);
+    P.rt_cells_per_substep = param_int(key, val);
     if (P.rt_cells_per_substep < 1) throw std::runtime_error("rt_cells_per_substep must be >= 1");
   }
   else if (key == "nside_merge") {
-    P.nside_merge = std::stoi(val);
+    P.nside_merge = param_int(key, val);
     if (P.nside_merge != 1 && P.nside_merge != 2 && P.nside_merge != 4)
       throw std::runtime_error("nside_merge must be 1, 2 or 4");
   }
@@ -272,11 +299,11 @@ void set_run_param(RunParams& P, const std::string& key_in, const std::string& v
       throw std::runtime_error("ray_deposit must be share or exposure");
   }
   else if (key == "cool_suppress_overdensity") {
-    P.cool_suppress_overdensity = std::stod(val);
+    P.cool_suppress_overdensity = param_double(key, val);
     if (!(P.cool_suppress_overdensity >= 0)) throw std::runtime_error("cool_suppress_overdensity must be >= 0 (0 = off)");
   }
   else if (key == "sn_heating") {
-    P.sn_heating = std::stoi(val);
+    P.sn_heating = param_int(key, val);
     if (P.sn_heating != 0 && P.sn_heating != 1) throw std::runtime_error("sn_heating must be 0 or 1");
   }
   else if (key == "thermal_init") {
@@ -289,47 +316,47 @@ void set_run_param(RunParams& P, const std::string& key_in, const std::string& v
   } else if (key == "recfast_table") {
     P.recfast_table = val;
   } else if (key == "thermal_floor") {
-    P.thermal_floor = to_double(val);
+    P.thermal_floor = param_double(key, val);
     if (!(P.thermal_floor > 0)) throw std::runtime_error("thermal_floor must be > 0 (K)");
   } else if (key == "photon_conserve") {
-    P.photon_conserve = std::stoi(val);  // -1: follow legacy_physics (the default)
+    P.photon_conserve = param_int(key, val);  // -1: follow legacy_physics (the default)
     if (P.photon_conserve < -1 || P.photon_conserve > 1)
       throw std::runtime_error("photon_conserve must be -1 (follow legacy_physics), 0 or 1");
   }
   else if (key == "photon_consume_dense") {
-    P.photon_consume_dense = std::stoi(val);  // -1: follow legacy_physics (the default)
+    P.photon_consume_dense = param_int(key, val);  // -1: follow legacy_physics (the default)
     if (P.photon_consume_dense < -1 || P.photon_consume_dense > 1)
       throw std::runtime_error("photon_consume_dense must be -1 (follow legacy_physics), 0 or 1");
   }
   else if (key == "redshift_per_distance") {
-    P.redshift_per_distance = std::stoi(val);
+    P.redshift_per_distance = param_int(key, val);
     if (P.redshift_per_distance != 0 && P.redshift_per_distance != 1)
       throw std::runtime_error("redshift_per_distance must be 0 or 1");
   }
   else if (key == "restart_every")
-    P.restart_every = std::stoi(val);
+    P.restart_every = param_int(key, val);
   else if (key == "restart_keep_latest")
-    P.restart_keep_latest = std::stoi(val);
+    P.restart_keep_latest = param_int(key, val);
   else if (key == "restart_keep") {
-    P.restart_keep = std::stoi(val);
+    P.restart_keep = param_int(key, val);
     if (P.restart_keep < 0) throw std::runtime_error("restart_keep must be >= 0");
   }
   else if (key == "movie_dz")
-    P.movie_dz = to_double(val);
+    P.movie_dz = param_double(key, val);
   else if (key == "diag_dz")
-    P.diag_dz = to_double(val);
+    P.diag_dz = param_double(key, val);
   else if (key == "diag_z0")
-    P.diag_z0 = to_double(val);
+    P.diag_z0 = param_double(key, val);
   else if (key == "diag_nbins")
-    P.diag_nbins = std::stoi(val);
+    P.diag_nbins = param_int(key, val);
   else if (key == "movie_z0")
-    P.movie_z0 = to_double(val);
+    P.movie_z0 = param_double(key, val);
   else if (key == "movie_fields")
     P.movie_fields = val;
   else if (key == "movie_every_substep")
-    P.movie_every_substep = std::stoi(val);
+    P.movie_every_substep = param_int(key, val);
   else if (key == "movie_slab") {
-    P.movie_slab = std::stoi(val);
+    P.movie_slab = param_int(key, val);
     if (P.movie_slab < 0) throw std::runtime_error("movie_slab must be >= 0");
   }
   else if (key == "movie_slab_axes") {
@@ -347,13 +374,13 @@ void set_run_param(RunParams& P, const std::string& key_in, const std::string& v
     P.data_files = val;
   }
   else if (key == "deterministic_parallel") {
-    P.deterministic_parallel = std::stoi(val);
+    P.deterministic_parallel = param_int(key, val);
     if (P.deterministic_parallel != 0 && P.deterministic_parallel != 1)
       throw std::runtime_error("deterministic_parallel must be 0 or 1");
   } else if (key == "threads")
-    P.threads = std::stoi(val);
+    P.threads = param_int(key, val);
   else if (key == "c_reduced") {
-    P.c_reduced = to_double(val);
+    P.c_reduced = param_double(key, val);
     if (!(P.c_reduced > 0)) throw std::runtime_error("c_reduced must be > 0");
   } else if (key == "c_reduced_schedule") {
     // c0 x1 c1 x2 c2 ... (spaces or commas); "" or "none" turns it off
@@ -365,7 +392,7 @@ void set_run_param(RunParams& P, const std::string& key_in, const std::string& v
     std::string w;
     while (in >> w) {
       if (w == "none") continue;
-      v.push_back(to_double(w));
+      v.push_back(param_double(key, w));
     }
     P.c_sched_c.clear();
     P.c_sched_x.clear();
@@ -379,33 +406,33 @@ void set_run_param(RunParams& P, const std::string& key_in, const std::string& v
           throw std::runtime_error("c_reduced_schedule: thresholds must increase within (0, 1]");
     }
   } else if (key == "c_reduced_schedule_interp")
-    P.c_sched_interp = std::stoi(val);
+    P.c_sched_interp = param_int(key, val);
   else if (key == "ics")
     P.ics = val;
   else if (key == "fields_every")
-    P.fields_every = std::stoi(val);
+    P.fields_every = param_int(key, val);
   else if (key == "fields_levels") {
-    P.fields_levels = std::stoi(val);
+    P.fields_levels = param_int(key, val);
     if (P.fields_levels != 0 && P.fields_levels != 1) throw std::runtime_error("fields_levels must be 0 or 1");
   } else if (key == "fields_levels_axis") {
     if (val != "x" && val != "y" && val != "z") throw std::runtime_error("fields_levels_axis must be x, y or z");
     P.fields_levels_axis = val[0] - 'x';
   } else if (key == "fields_levels_index")
-    P.fields_levels_index = std::stoi(val);
+    P.fields_levels_index = param_int(key, val);
   else if (key == "zoom_slice_stack") {
-    P.zoom_slice_stack = std::stoi(val);
+    P.zoom_slice_stack = param_int(key, val);
     if (P.zoom_slice_stack != 0 && P.zoom_slice_stack != 1) throw std::runtime_error("zoom_slice_stack must be 0 or 1");
   }
   else if (key == "fields_at_data1")
-    P.fields_at_data1 = std::stoi(val);
+    P.fields_at_data1 = param_int(key, val);
   else if (key == "tensor_dump")
-    P.tensor_dump = std::stoi(val);
+    P.tensor_dump = param_int(key, val);
   else if (key == "max_steps")
-    P.max_steps = std::stoi(val);
+    P.max_steps = param_int(key, val);
   else if (key == "run_steps")
-    P.run_steps = std::stoi(val);
+    P.run_steps = param_int(key, val);
   else if (key == "step_timers")
-    P.step_timers = std::stoi(val);
+    P.step_timers = param_int(key, val);
   else if (set_rt_method_param(P.rtm, key, val)) {
     // moment RT (docs/rt_moments.md)
   } else if (set_plane_param(P.rtm, key, val)) {
@@ -423,26 +450,176 @@ void set_run_param(RunParams& P, const std::string& key_in, const std::string& v
   } else if (key == "ray_dump_dir")
     P.ray_dump.dir = val;
   else if (key == "ray_dump_every")
-    P.ray_dump.every = std::stoll(val);
+    P.ray_dump.every = param_ll(key, val);
   else if (key == "ray_dump_at")
     P.ray_dump.at = parse_substep_list(val);
   else if (key == "ray_quant_bits")
-    P.ray_quant.bits = std::stoi(val);
+    P.ray_quant.bits = param_int(key, val);
   else if (key == "ray_quant_dither")
-    P.ray_quant.dither = std::stoi(val) != 0;
+    P.ray_quant.dither = param_int(key, val) != 0;
   else if (key == "ray_quant_struct")
-    P.ray_quant.structural = std::stoi(val) != 0;
+    P.ray_quant.structural = param_int(key, val) != 0;
   else if (key == "ray_quant_offbits")
-    P.ray_quant.offbits = std::stoi(val);
+    P.ray_quant.offbits = param_int(key, val);
   else if (key == "ics_check")
-    P.ics_check = std::stoi(val);
+    P.ics_check = param_int(key, val);
   else if (set_cosmology_param(P.rtm, key, val)) {
     // omegam, omegab, hubble0, sigma8, ns, T_min, z_floor (cosmology.hpp)
   } else if (!set_xray_param(P.xray, key, val) && !set_halo_param(P.halo, key, val))
-    std::cerr << "radhydro: ignoring parameter " << key << "\n";
+    return false;
   if ((key == "legacy_rt" && P.legacy_rt != 0 && P.legacy_rt != 1) ||
       (key == "legacy_physics" && P.legacy_physics != 0 && P.legacy_physics != 1))
     throw std::runtime_error(key + " must be 0 or 1");
+  return true;
+}
+
+// The keys of set_run_param in the order of the parser, with the values in
+// effect: P for the driver's own keys (a value that follows another key
+// resolved, with a note), cfg for the groups' keys (the simulation's Config
+// after the copy_* and check_* calls). The keys of
+// record_run_params(RunParams(), Config()) are radhydro's known keys. A key
+// added to set_run_param is added here too (the test params_effective
+// checks it).
+ParamRecord record_run_params(const RunParams& P, const Config& cfg) {
+  ParamRecord r;
+  const bool legphys = P.legacy_physics == 1;
+  r.put("N", P.N);
+  r.put("Ndm", P.Ndm > 0 ? P.Ndm : P.N / 2, P.Ndm > 0 ? "" : "derived: N / 2");
+  r.put("pm_refine", P.pm_refine);
+  r.put("box", P.box);
+  r.put("nray_max_factor", P.nray_max_factor);
+  r.put("z_init", P.z_init);
+  r.put("zdata1", P.zdata1);
+  r.put("zdata2", P.zdata2);
+  r.put("legacy_rt", P.legacy_rt);
+  r.put("legacy_physics", P.legacy_physics);
+  r.put("ra_max", P.ra_max > 0 ? P.ra_max : static_cast<double>(0.1f),
+        P.ra_max > 0 ? "" : "derived: the original's real(4) 0.1");
+  r.put("rt_substep_carry", P.rt_substep_carry);
+  r.put("ray_rotate", P.ray_rotate);
+  r.put("ray_rotate_seed", P.ray_rotate_seed);
+  r.put("rt_cells_per_substep", P.rt_cells_per_substep);
+  r.put("nside_merge", P.nside_merge);
+  r.put("ray_deposit", P.ray_deposit ? "exposure" : "share");
+  r.put("cool_suppress_overdensity", P.cool_suppress_overdensity);
+  r.put("sn_heating", P.sn_heating);
+  r.put("thermal_init", P.thermal_init == 1 ? "recfast" : "floor");
+  r.put("recfast_table", P.recfast_table);
+  r.put("thermal_floor", P.thermal_floor > 0 ? P.thermal_floor : (P.thermal_init == 1 ? 0.1 : 1.0),
+        P.thermal_floor > 0 ? "" : "derived: follows thermal_init");
+  r.put("photon_conserve", Config::photon_conserve_effective(P.photon_conserve, legphys),
+        P.photon_conserve < 0 ? "derived: follows legacy_physics" : "");
+  r.put("photon_consume_dense", Config::photon_consume_dense_effective(P.photon_consume_dense, legphys),
+        P.photon_consume_dense < 0 ? "derived: follows legacy_physics" : "");
+  r.put("redshift_per_distance", P.redshift_per_distance);
+  r.put("restart_every", P.restart_every);
+  r.put("restart_keep_latest", P.restart_keep_latest);
+  r.put("restart_keep", P.restart_keep);
+  r.put("movie_dz", P.movie_dz);
+  r.put("diag_dz", P.diag_dz);
+  r.put("diag_z0", P.diag_z0);
+  r.put("diag_nbins", P.diag_nbins);
+  r.put("movie_z0", P.movie_z0);
+  r.put("movie_fields", P.movie_fields);
+  r.put("movie_every_substep", P.movie_every_substep);
+  r.put("movie_slab", P.movie_slab);
+  r.put("movie_slab_axes", P.movie_slab_axes);
+  r.put("fields", P.fields);
+  r.put("data_files", P.data_files);
+  r.put("deterministic_parallel", P.deterministic_parallel);
+  r.put("threads", P.threads);
+  r.put("c_reduced", P.c_reduced);
+  {
+    std::vector<double> v;  // c0 x1 c1 x2 c2 ...
+    for (std::size_t i = 0; i < P.c_sched_c.size(); ++i) {
+      if (i > 0) v.push_back(P.c_sched_x[i - 1]);
+      v.push_back(P.c_sched_c[i]);
+    }
+    r.put("c_reduced_schedule", param_format(v));
+  }
+  r.put("c_reduced_schedule_interp", P.c_sched_interp);
+  r.put("ics", P.ics);
+  r.put("fields_every", P.fields_every);
+  r.put("fields_levels", P.fields_levels);
+  r.put("fields_levels_axis", std::string(1, static_cast<char>('x' + P.fields_levels_axis)));
+  r.put("fields_levels_index", P.fields_levels_index);
+  r.put("zoom_slice_stack", P.zoom_slice_stack);
+  r.put("fields_at_data1", P.fields_at_data1);
+  r.put("tensor_dump", P.tensor_dump);
+  r.put("max_steps", P.max_steps);
+  r.put("run_steps", P.run_steps);
+  r.put("step_timers", P.step_timers);
+  record_rt_method_params(r, cfg);
+  record_plane_params(r, cfg);
+  record_rt_backend_params(r, cfg);
+  record_pm_backend_params(r, cfg);
+  record_amrex_state_params(r, cfg);
+  record_hydro_scheme_params(r, cfg);
+  if (!cfg.dual_e_self_set && cfg.thermal_init == 1)
+    r.put("dual_e_self", cfg.dual_e_self, "derived: on with thermal_init = recfast");
+  record_hydro_backend_params(r, cfg);
+  r.put("ray_dump_dir", P.ray_dump.dir);
+  r.put("ray_dump_every", static_cast<long long>(P.ray_dump.every));
+  {
+    std::string at;
+    for (std::int64_t k : P.ray_dump.at) at += (at.empty() ? "" : " ") + std::to_string(k);
+    r.put("ray_dump_at", at);
+  }
+  r.put("ray_quant_bits", P.ray_quant.bits);
+  r.put("ray_quant_dither", P.ray_quant.dither);
+  r.put("ray_quant_struct", P.ray_quant.structural);
+  r.put("ray_quant_offbits", P.ray_quant.offbits);
+  r.put("ics_check", P.ics_check);
+  record_cosmology_params(r, cfg);
+  // set_xray_param (xray_background.cpp)
+  const XrayParams& x = P.xray;
+  r.put("xray_heating", x.on);
+  r.put("xray_log_lx_sfr", x.log_lx_sfr);
+  r.put("xray_e0", x.e0_keV);
+  r.put("xray_eband", x.eband_keV);
+  r.put("xray_emax", x.emax_keV);
+  r.put("xray_alpha", x.alpha);
+  r.put("xray_tvir_min", x.tvir_min);
+  r.put("xray_m_min", x.m_min);
+  r.put("xray_zmax", x.z_max);
+  r.put("xray_dlog", x.dlog);
+  r.put("xray_st", param_format(x.st.A) + "," + param_format(x.st.a) + "," + param_format(x.st.p));
+  r.put("xray_opacity", x.opacity == XrayParams::Opacity::Box ? "box"
+                        : x.opacity == XrayParams::Opacity::Neutral ? "neutral" : "none");
+  // set_halo_param (halo_sources.cpp)
+  const HaloSourceParams& h = P.halo;
+  const auto commas = [](const std::vector<double>& v) {
+    std::string t;
+    for (double y : v) t += (t.empty() ? "" : ",") + param_format(y);
+    return t;
+  };
+  r.put("source_mode", h.mode == HaloSourceParams::Mode::Legacy ? "legacy" : "onthefly");
+  r.put("dir_halo", h.dir_halo);
+  r.put("fof_b", h.finder.b);
+  r.put("fof_min_npart", static_cast<long long>(h.finder.min_npart));
+  r.put("fof_min_mass", h.finder.min_mass);
+  r.put("fof_so", h.finder.so_refine);
+  r.put("sfr_model", h.model.model == SfrModel::GlobalMassProportional ? "global"
+                     : h.model.model == SfrModel::Dynamical ? "dynamical" : "abundance");
+  r.put("tvir_min", h.model.Tvir_min);
+  r.put("m_min", h.model.M_min);
+  r.put("l_per_sfr", h.model.L_per_sfr);
+  r.put("sfr_history", h.model.sfr_history_path);
+  r.put("fof_dt_myr", h.fof_dt_myr);
+  r.put("write_catalogs", h.write_catalog_dir);
+  r.put("add_metals", h.add_metals);
+  for (int i = 0; i < LuvModel::kNpar; ++i) r.put(LuvModel::name(i), h.model.am.p[i]);
+  r.put("am_z0", h.model.am.z0);
+  r.put("am_zlo", h.model.am.z_lo);
+  r.put("am_zhi", h.model.am.z_hi);
+  r.put("am_norm_z", commas(h.model.am.norm_z));
+  r.put("am_norm_dl", commas(h.model.am.norm_dlogL));
+  r.put("xi_ion", h.model.log_xi_ion);
+  r.put("f_esc", h.model.f_esc);
+  r.put("f_esc_beta", h.model.f_esc_beta);
+  r.put("f_esc_z0", h.model.f_esc_z0);
+  r.put("f_esc_max", h.model.f_esc_max);
+  return r;
 }
 
 // io_tools.f90 init_io: `read(un,*,end=1) z`, one value per record (the
@@ -457,7 +634,8 @@ std::vector<double> read_zdata(const std::string& list, const std::string& path,
       if (ch == ',') ch = ' ';
     std::istringstream in(s);
     std::string tok;
-    while (in >> tok) z.push_back(to_double(tok));
+    // the parameter's list: every entry a whole finite number (params.hpp)
+    while (in >> tok) z.push_back(param_double(required ? "zdata1" : "zdata2", tok));
     return z;
   }
   std::ifstream in(path);
@@ -474,12 +652,13 @@ std::vector<double> read_zdata(const std::string& list, const std::string& path,
   return z;
 }
 
+// A failed open, write or close of an output file is reported and counted,
+// the incomplete file removed, and the run goes on (finish_output, io.hpp;
+// docs/production_run.md section 12).
 void write_f32(const std::string& path, const float* p, std::size_t n) {
   std::ofstream out(path, std::ios::binary);
-  if (!out) throw std::runtime_error("cannot write " + path);
-  out.write(reinterpret_cast<const char*>(p), static_cast<std::streamsize>(n * sizeof(float)));
-  out.close();
-  if (!out) report_output_write_failure(path);
+  if (out) out.write(reinterpret_cast<const char*>(p), static_cast<std::streamsize>(n * sizeof(float)));
+  finish_output(out, path);
 }
 
 // A raw float32 file written in pieces, e.g. from the slabs streamed to
@@ -488,10 +667,9 @@ void write_f32(const std::string& path, const float* p, std::size_t n) {
 struct F32Out {
   std::ofstream out;
   std::string path;
-  F32Out(const std::string& p, bool open) : path(p) {
-    if (!open) return;
-    out.open(p, std::ios::binary);
-    if (!out) throw std::runtime_error("cannot write " + p);
+  bool mine;  // this rank writes the file, and close() has not run yet
+  F32Out(const std::string& p, bool open) : path(p), mine(open) {
+    if (open) out.open(p, std::ios::binary);  // a failed open is reported by close()
   }
   void write(const float* p, std::size_t n) {
     if (out.is_open()) out.write(reinterpret_cast<const char*>(p), static_cast<std::streamsize>(n * sizeof(float)));
@@ -506,9 +684,9 @@ struct F32Out {
     }
   }
   void close() {
-    if (!out.is_open()) return;
-    out.close();
-    if (!out) report_output_write_failure(path);
+    if (!mine) return;
+    mine = false;
+    finish_output(out, path);
   }
 };
 
@@ -534,13 +712,13 @@ void write_stars(const std::string& path, std::vector<pm::Star> st) {
       if (a.x[c] != b.x[c]) return a.x[c] < b.x[c];
     return a.id < b.id;
   });
-  std::filesystem::create_directories(std::filesystem::path(path).parent_path());
+  output_mkdir(std::filesystem::path(path).parent_path().string());
   std::ofstream f(path, std::ios::binary);
-  if (!f) throw std::runtime_error("cannot write " + path);
   const std::int64_t n = static_cast<std::int64_t>(st.size());
   f.write(reinterpret_cast<const char*>(&n), sizeof n);
   static_assert(sizeof(pm::Star) == 40, "Star must be 40 packed bytes");
   f.write(reinterpret_cast<const char*>(st.data()), static_cast<std::streamsize>(st.size() * sizeof(pm::Star)));
+  finish_output(f, path);
 }
 void write_sink_summary(const std::string& path, const pm::PMState& pm) {
   double mass = 0;
@@ -548,13 +726,14 @@ void write_sink_summary(const std::string& path, const pm::PMState& pm) {
   std::ofstream f(path);
   f << "nstar = " << pm.stars.size() << "\nnstar_ever = " << pm.nstar << "\nmass = " << std::setprecision(17) << mass
     << "\n";
+  finish_output(f, path);
 }
 
 // The Ray files of write_data_1 (part of write_data_files; the host rays)
 void write_ray_files(const std::string& odir, const std::string& tag, const Simulation& s) {
   const RTGrid& G = s.rt;
   // the original opens (creates) the Ray files and writes them if Nray > 0
-  std::filesystem::create_directories(odir + "/Ray");
+  output_mkdir(odir + "/Ray");
   {
     struct FRay {  // radhydro_global.f90 ray_type
       std::int32_t nside, ipix;
@@ -564,7 +743,7 @@ void write_ray_files(const std::string& odir, const std::string& tag, const Simu
     static_assert(sizeof(FRay) == 96, "Fortran ray_type layout");
     std::ofstream out(odir + "/Ray/ray." + tag, std::ios::binary);
     std::ofstream oix(odir + "/Ray/ray_index." + tag, std::ios::binary);
-    if (!out || !oix) throw std::runtime_error("cannot write Ray/ files");
+    // a file that cannot be opened or written is reported below (finish_output)
     // deterministic_parallel: storage slots depend on thread timing, so the
     // rays are written renumbered in the canonical order (cells k,j,i, each
     // chain head to tail): new index n for the n-th ray, ray_index = identity
@@ -622,6 +801,9 @@ void write_ray_files(const std::string& odir, const std::string& tag, const Simu
       oh.write(reinterpret_cast<const char*>(h.data()),
                static_cast<std::streamsize>(h.size() * sizeof(std::int64_t)));
     }
+    finish_output(out, odir + "/Ray/ray." + tag);
+    finish_output(oix, odir + "/Ray/ray_index." + tag);
+    finish_output(oh, odir + "/Ray/htoc_ray." + tag);
   }
 }
 
@@ -630,13 +812,13 @@ void write_data_files(const std::string& odir, const std::string& tag, const Sim
                       const std::string& which) {
   if (which == "none") return;  // no snapshot files (P(k) and the diagnostics only)
   if (which == "gas") {  // only Gas/u_gas (the Lya forest velocities of igm_stats.py)
-    std::filesystem::create_directories(odir + "/Gas");
+    output_mkdir(odir + "/Gas");
     write_f32(odir + "/Gas/u_gas." + tag, s.gas.u.data(), s.gas.u.size());
     return;
   }
   if (which != "nodm") write_f32(odir + "/DM/xv_dm." + tag, xv.data(), xv.size());
   if (which == "dm") return;
-  std::filesystem::create_directories(odir + "/Gas");
+  output_mkdir(odir + "/Gas");
   write_f32(odir + "/Gas/u_gas." + tag, s.gas.u.data(), s.gas.u.size());
   write_f32(odir + "/Gas/v_gas." + tag, vgas.data(), vgas.size());
   write_f32(odir + "/Gas/w_gas." + tag, s.gas.w.data(), s.gas.w.size());
@@ -644,7 +826,7 @@ void write_data_files(const std::string& odir, const std::string& tag, const Sim
     write_f32(odir + "/Gas/e_gas." + tag, s.gas.e.data(), s.gas.e.size());
   if (!data1) return;
   const RTGrid& G = s.rt;
-  std::filesystem::create_directories(odir + "/RT");
+  output_mkdir(odir + "/RT");
   {
     std::vector<float> buf(static_cast<std::size_t>(36 * G.ncell));
     for (std::int64_t c = 0; c < G.ncell; ++c) {
@@ -696,14 +878,16 @@ int main(int argc, char** argv) {
     ~Fin() { backend_finalize(); }
   } fin;
   if (argc < 3) {
-    std::fprintf(stderr, "usage: %s <problem_dir> <outdir> [--set key=value ...] [--quiet] [--restart <checkpoint>]\n",
+    std::fprintf(stderr,
+                 "usage: %s <problem_dir> <outdir> [--set key=value ...] [--quiet] [--restart <checkpoint>] "
+                 "[--strict-params] [--strict-output]\n",
                  argv[0]);
     return 2;
   }
   const std::string pdir = argv[1];
   const std::string odir = argv[2];
   std::vector<std::string> sets;
-  bool quiet = false;
+  bool quiet = false, strict_params = false, strict_output = false;
   std::string restart_from;
   for (int a = 3; a < argc; ++a) {
     const std::string s = argv[a];
@@ -713,16 +897,30 @@ int main(int argc, char** argv) {
       restart_from = argv[++a];
     else if (s == "--quiet")
       quiet = true;
+    else if (s == "--strict-params")
+      strict_params = true;
+    else if (s == "--strict-output")
+      strict_output = true;
     else {
       std::fprintf(stderr, "radhydro: unknown argument '%s'\n", s.c_str());
       return 2;
     }
   }
+  // --strict-output: the first failed output write ends the run (exit code
+  // 1); otherwise it is reported and counted, the run goes on and ends with
+  // exit code 3 (kExitOutputLost; docs/production_run.md section 12)
+  set_strict_output(strict_output);
+  int rc = 0;
 
   try {
     const auto t0 = Clock::now();
     RunParams P;
     P.halo.dir_halo = pdir + "/Halo/";
+    // where each key's value came from, for Log/params_effective.txt, and
+    // the params.txt keys that no parser knows (a warning from the IO rank,
+    // an error on every rank with --strict-params)
+    ParamOrigins origins;
+    const std::vector<std::string> known = record_run_params(RunParams(), Config()).keys();
     {
       std::ifstream in(pdir + "/params.txt");
       if (!in) throw std::runtime_error("cannot open " + pdir + "/params.txt");
@@ -730,15 +928,21 @@ int main(int argc, char** argv) {
       while (std::getline(in, line)) {
         const auto h = line.find('#');
         if (h != std::string::npos) line.resize(h);
-        const auto eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        set_run_param(P, line.substr(0, eq), line.substr(eq + 1));
+        std::string key, val;
+        if (!split_key_value(line, key, val)) continue;
+        if (set_run_param(P, key, val))
+          origins.origin[key] = "params.txt";
+        else
+          origins.unknown_file.push_back(key);
       }
     }
+    if (io_rank() || strict_params)
+      report_unknown_file_keys("radhydro", pdir + "/params.txt", origins, known, strict_params);
     for (const std::string& kv : sets) {
-      const auto eq = kv.find('=');
-      if (eq == std::string::npos) throw std::runtime_error("--set needs key=value: " + kv);
-      set_run_param(P, kv.substr(0, eq), kv.substr(eq + 1));
+      std::string key, val;
+      if (!split_key_value(kv, key, val)) throw std::runtime_error("--set needs key=value: " + kv);
+      if (!set_run_param(P, key, val)) throw std::runtime_error("--set: " + unknown_param_message(key, known));
+      origins.origin[key] = "--set";
     }
     // relative paths of the problem are relative to the problem directory
     auto in_problem = [&](const std::string& p) {
@@ -760,14 +964,34 @@ int main(int argc, char** argv) {
       std::filesystem::create_directories(odir + "/Log");
       std::filesystem::create_directories(odir + "/Pk");
       std::filesystem::create_directories(odir + "/DM");
+      // the list of the outputs that could not be written (io.hpp): created
+      // at the first failure only; a restart adds to the earlier legs' list
+      if (restart_from.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(odir + "/OUTPUT_FAILURES.txt", ec);
+      }
+      set_output_failure_file(odir + "/OUTPUT_FAILURES.txt");
     }
     backend_barrier();
     // a restart appends to the logs of the run directory
     const auto logmode = restart_from.empty() ? std::ios::out : std::ios::app;
     std::ofstream raylog, hydrolog;
+    // The logs stay open for the whole run. One that cannot be opened is
+    // reported once; a failed write is reported at the end of the step
+    // (check_log) and the stream cleared, so the later lines are written
+    // again (io.hpp, docs/production_run.md section 12).
+    auto open_log = [&](std::ofstream& f, const std::string& path) {
+      f.open(path, logmode);
+      if (!f.is_open()) report_output_write_failure(path);
+    };
+    auto check_log = [&](std::ofstream& f, const std::string& path) {
+      if (!io || !f.is_open()) return;
+      f.flush();
+      check_output_log(f, path);
+    };
     if (io) {
-      raylog.open(odir + "/Log/ray.log", logmode);
-      hydrolog.open(odir + "/Log/hydro.log", logmode);
+      open_log(raylog, odir + "/Log/ray.log");
+      open_log(hydrolog, odir + "/Log/hydro.log");
     }
     std::ofstream nullout;
     std::ostream* out = (quiet || !io) ? nullptr : &std::cout;
@@ -871,7 +1095,7 @@ int main(int argc, char** argv) {
         throw std::runtime_error("xray_heating is implemented for rt_backend = serial only");
       xbg = std::make_unique<XrayBackground>(P.xray, P.halo.model, cfg.cosmo);
       if (io) {
-        xraylog.open(odir + "/Log/xray.txt", logmode);
+        open_log(xraylog, odir + "/Log/xray.txt");
         if (restart_from.empty())
           xraylog << "# step z sfrd[Msun/yr/Mpc^3] eps_X[erg/s/Mpc^3] xHI xHeI xHeII"
                      " gamma_HI gamma_HeI gamma_HeII[1/s] phi_HI phi_HeI phi_HeII[erg/s]\n";
@@ -979,6 +1203,27 @@ int main(int argc, char** argv) {
     const std::vector<double> zdata1 = read_zdata(P.zdata1, pdir + "/zdata1.txt", true);
     const std::vector<double> zdata2 = read_zdata(P.zdata2, pdir + "/zdata2.txt", false);
     if (zdata1.empty()) throw std::runtime_error("no zdata1 output redshifts");
+    if (io) {
+      // Log/params_effective.txt: every key with the value in effect and
+      // its origin (docs/production_run.md section 11). In Log/, with the
+      // other per-invocation records: a restart writes its own (run_steps,
+      // the rank count and the threads differ between invocations).
+      ParamRecord rec = record_run_params(P, cfg);
+      rec.put("zdata1", param_format(zdata1), P.zdata1.empty() ? "derived: <problem>/zdata1.txt" : "");
+      rec.put("zdata2", param_format(zdata2), P.zdata2.empty() ? "derived: <problem>/zdata2.txt" : "");
+      if (!(P.movie_z0 > 0)) rec.put("movie_z0", zdata1.front(), "derived: the first zdata1 redshift");
+      if (!(P.diag_z0 > 0)) rec.put("diag_z0", zdata1.front(), "derived: the first zdata1 redshift");
+      rec.put("derived.Nray_max", static_cast<long long>(cfg.Nray_max));
+      rec.put("derived.pm_mesh", cfg.pm_refine * cfg.Ngas);
+      rec.put("derived.ics_dir", ics_dir);
+      rec.put("derived.restart_from", restart_from);
+      rec.put("derived.ranks", backend_nranks());
+      rec.put("derived.threads", par::max_threads());
+      const std::string pe = odir + "/Log/params_effective.txt";
+      if (!write_effective_params(pe, {"radhydro: the effective parameters of this invocation", "problem: " + pdir},
+                                  rec, origins))
+        report_output_write_failure(pe);
+    }
     if (cfg.T_max > 0 && zdata1.back() < 4 && !cfg.T_max_low_z)
       throw std::runtime_error("T_max > 0 in a run that ends below z = 4: the cap removes the shock-heated "
                                "warm-hot IGM (WHIM); set T_max_low_z = 1 to run it anyway (config.hpp)");
@@ -1299,8 +1544,13 @@ int main(int argc, char** argv) {
       const double xv = stats_sums.xv, xm = stats_sums.xm, mass = stats_sums.mass, tv = stats_sums.tv,
                    tm = stats_sums.tm, xhe3 = stats_sums.xhe3;
       const double nc = cfg.nrtcr;
+      // a stats.txt that cannot be opened or written whole is reported and
+      // removed (finish_output, io.hpp), and the run goes on
       std::FILE* fp = std::fopen((d + "/stats.txt").c_str(), "w");
-      if (!fp) throw std::runtime_error("cannot write stats.txt in " + d);
+      if (!fp) {
+        finish_output(fp, d + "/stats.txt");
+        return;
+      }
       auto i1 = [&](const char* k, long long x) { std::fprintf(fp, "%s = %lld\n", k, x); };
       auto d1 = [&](const char* k, double x) { std::fprintf(fp, "%s = %.17g\n", k, x); };
       const RayStat& rv = s.rays.save;
@@ -1343,7 +1593,7 @@ int main(int argc, char** argv) {
         d1("plane_absorbed", s.plane.absorbed());
         d1("plane_escaped", s.plane.escaped());
       }
-      std::fclose(fp);
+      finish_output(fp, d + "/stats.txt");
     };
 
     // c_reduced_schedule: x_HII,V of the box at the end of the last step
@@ -1500,7 +1750,7 @@ int main(int argc, char** argv) {
         f.close();
       };
       if (which == "gas") {
-        if (io) std::filesystem::create_directories(odir + "/Gas");
+        if (io) output_mkdir(odir + "/Gas");
         SG(odir + "/Gas/u_gas." + tag, kStreamGasU, 5);
         return;
       }
@@ -1509,7 +1759,7 @@ int main(int argc, char** argv) {
         if (io) write_f32(odir + "/DM/xv_dm." + tag, pm.xv.data(), pm.xv.size());
       }
       if (which == "dm") return;
-      if (io) std::filesystem::create_directories(odir + "/Gas");
+      if (io) output_mkdir(odir + "/Gas");
       SG(odir + "/Gas/u_gas." + tag, kStreamGasU, 5);
       {  // the grid velocity: zero with the unsplit hydro
         F32Out f(odir + "/Gas/v_gas." + tag, io);
@@ -1519,7 +1769,7 @@ int main(int argc, char** argv) {
       SG(odir + "/Gas/w_gas." + tag, kStreamGasW, 4);
       SG(odir + "/Gas/e_gas." + tag, kStreamGasE, 1);  // hydro_scheme = unsplit
       if (!data1) return;
-      if (io) std::filesystem::create_directories(odir + "/RT");
+      if (io) output_mkdir(odir + "/RT");
       {  // the rt_grid record: the first 36 floats of a cell (rrk::CellData)
         F32Out f(odir + "/RT/rt_grid." + tag, io);
         amrex_state_stream_rt(s, 0, 36, [&](const StreamSlab& sl) { f.write(sl.data, sl.ncell() * 36); });
@@ -1620,13 +1870,14 @@ int main(int argc, char** argv) {
         << "\naxis = " << names[axis] << "\nin_plane = " << names[ia] << " " << names[ib]
         << "\nbase_index = " << idx << "\nplane = " << plane
         << "\n# plane: the fine-cell index along the axis; its centre is at (plane + 0.5) / cells_per_base_cell base cells\n";
+      finish_output(t, d + "/levels_slice.txt");
     };
 
     auto step_dir = [&]() {
       char name[32];
       std::snprintf(name, sizeof name, "step_%04d", s.clk.istep);
       const std::string d = odir + "/" + name;
-      if (io) std::filesystem::create_directories(d);
+      if (io) output_mkdir(d);
       return d;
     };
 
@@ -1708,6 +1959,7 @@ int main(int argc, char** argv) {
                     nion > 0 ? fs.gisum / static_cast<double>(nion) : 0.0,
                     static_cast<double>(fs.nhi) / cfg.nrtcr);
       movielog << line << std::flush;
+      check_log(movielog, odir + "/movie/frames.txt");
     };
     // the Gamma_HI part of a cell's statistics (gion: the ionised cells' values)
     auto frame_gamma = [&](FrameSums& fs, float fHI_, float g) {
@@ -1911,9 +2163,10 @@ int main(int argc, char** argv) {
           } else {
             std::ofstream sout(sp);
             sout << sd.str();
+            finish_output(sout, sp);
           }
         }
-        movielog.open(odir + "/movie/frames.txt", logmode);
+        open_log(movielog, odir + "/movie/frames.txt");
       }
       if (restart_from.empty()) {
         if (P.movie_slab > 0)
@@ -2060,6 +2313,7 @@ int main(int argc, char** argv) {
           t << "level " << g.level << " plane " << g.plane << " origin " << g.win[0] << " " << g.win[1] << " na "
             << g.win[2] << " nb " << g.win[3] << "\n";
         }
+        finish_output(t, pre + ".txt");
       }
       for (int rs = -1; !stack && with_fields && cfg.amrex_max_level > 0 && rs < 0; ++rs) {
         std::vector<float> sl;
@@ -2080,6 +2334,7 @@ int main(int argc, char** argv) {
             << "\nin_plane = " << names[ia] << " " << names[ib] << "\nbase_index = " << (plane >> fin)
             << "\nplane = " << plane << "\n";
           if (rs >= 0) t << "region = " << rs << "\n";
+          finish_output(t, d + "/zoom_gas_slice" + sfx + ".txt");
         }
       }
       const std::vector<std::int64_t> rlb = pm.classes.regions() ? amrex_hydro_level_region_boxes() : std::vector<std::int64_t>();
@@ -2097,7 +2352,10 @@ int main(int argc, char** argv) {
       }
       const double frac = fine_tot > 0 ? static_cast<double>(fine_in) / static_cast<double>(fine_tot) : 0.0;
       std::FILE* fp = std::fopen((d + "/zoom.txt").c_str(), "w");
-      if (!fp) throw std::runtime_error("cannot write " + d + "/zoom.txt");
+      if (!fp) {  // reported and counted; the run goes on (io.hpp)
+        finish_output(fp, d + "/zoom.txt");
+        return;
+      }
       std::fprintf(fp, "# zoom_levels diagnostic (docs/zoom_turbulence.md section 4.2)\n");
       std::fprintf(fp, "istep = %d\nredshift = %.9g\n", s.clk.istep, s.clk.redshift);
       std::fprintf(fp, "# the level examined (min of the finest class and the finest level in use) and its cells\n");
@@ -2164,7 +2422,7 @@ int main(int argc, char** argv) {
                          static_cast<long long>(z.in_box[static_cast<std::size_t>(c)]));
         }
       }
-      std::fclose(fp);
+      finish_output(fp, d + "/zoom.txt");
       if (out)
         *out << " zoom: level " << zc.level << " (" << zc.cells << " cells): contamination " << coarse
              << " coarse particles inside (" << coarse_box << " in the finest class's box), " << fine_in << " of "
@@ -2172,7 +2430,7 @@ int main(int argc, char** argv) {
     };
 
     std::ofstream timing;
-    if (io) timing.open(odir + "/timing.txt", logmode);
+    if (io) open_log(timing, odir + "/timing.txt");
     if (restart_from.empty())
       timing << "# istep redshift nstep_rt Nsource nray_active t_hydro t_pm t_halos t_rt "
                 "t_summaries t_io t_total [s, this step]\n";
@@ -2329,7 +2587,7 @@ int main(int argc, char** argv) {
         if (data1_out || diag_due(z0, P.diag_dz, z_prev, s.clk.redshift)) {
           const auto tp = Clock::now();
           const std::string tag = pm::ztag(s.clk.redshift);
-          std::filesystem::create_directories(odir + "/Diag");
+          output_mkdir(odir + "/Diag");
           VelocitySpectrum vs;
           velocity_spectrum(s.gas.u.data(), cfg.Ngas, cfg.box, s.units.vel_unit / 1e5, P.diag_nbins,
                             std::min(par::max_threads(), 32), vs);
@@ -2404,7 +2662,7 @@ int main(int argc, char** argv) {
         data1_out = false;
         if (P.fields_at_data1) fields = true;
         if (s.tdiag && s.tdiag->active) {
-          if (io) std::filesystem::create_directories(d);
+          if (io) output_mkdir(d);
           tensor_diag_write(s, d, io);
         }
       }
@@ -2435,6 +2693,11 @@ int main(int argc, char** argv) {
         timing << buf;
         if (cfg.rt_light_diag && rt_ran) timing << "# " << rtl.step_line(cfg) << "\n";
         timing << std::flush;
+        // the step's lines of the logs: a failed write is reported here
+        check_log(timing, odir + "/timing.txt");
+        check_log(hydrolog, odir + "/Log/hydro.log");
+        check_log(raylog, odir + "/Log/ray.log");
+        check_log(xraylog, odir + "/Log/xray.txt");
         if (quiet && io) {
           std::printf(" step %4d  z = %9.5f  nstep_rt = %5d  Nsource = %5lld  %.3f s\n",
                       s.clk.istep, s.clk.redshift, s.clk.nstep_rt,
@@ -2523,9 +2786,6 @@ int main(int argc, char** argv) {
       // only when there is something to report, so that the output of the
       // other runs is the one of before
       if (rtl.guard_steps > 0 || cfg.rt_light_diag) std::printf(" %s\n", rtl.summary(cfg).c_str());
-      if (output_write_failures() > 0)
-        std::fprintf(stderr, "radhydro: error: %lld snapshot/movie writes failed during the run (see above)\n",
-                     output_write_failures());
     }
     if (cfg.hydro_scheme == HydroScheme::Unsplit && io) {
       const UnsplitCounters& U = hs.ucounters;
@@ -2565,10 +2825,21 @@ int main(int argc, char** argv) {
     if (P.halo.fof_dt_myr > 0)
       timing << "# fof_dt_myr " << P.halo.fof_dt_myr << " fof_calls " << s.fof.nfof
              << " reused " << s.fof.nreuse << "\n";
+    // The logs' last lines, then the outputs lost during the run (io.hpp,
+    // docs/production_run.md section 12): the summary and the exit code,
+    // the same on every rank (the IO rank writes nearly all the files).
+    check_log(timing, odir + "/timing.txt");
+    check_log(hydrolog, odir + "/Log/hydro.log");
+    check_log(raylog, odir + "/Log/ray.log");
+    check_log(xraylog, odir + "/Log/xray.txt");
+    check_log(movielog, odir + "/movie/frames.txt");
+    double lost = static_cast<double>(output_failure_summary("radhydro")), lost_lo = lost;
+    backend_reduce_minmax(lost_lo, lost);  // the largest count of any rank
+    if (lost > 0) rc = kExitOutputLost;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "radhydro: error: %s (peak RSS %.1f MB)\n", e.what(), peak_rss_mb());
     backend_abort(1);  // more than one rank: end the job (the others would wait)
     return 1;
   }
-  return 0;
+  return rc;  // 0, or kExitOutputLost (3): the run finished, outputs were lost
 }

@@ -19,6 +19,7 @@
 // The photon budget (injected, absorbed, lost) is kept in photons per H atom of
 // the box, like rt_stat%ngam, and written to ray.log after each hydro step.
 #include "radray/rt_moments.hpp"
+#include "radray/params.hpp"
 #include "radray/otvet_closure.hpp"
 #include "radray/recomb_rad.hpp"
 #include "radray/rt_tensor_diag.hpp"
@@ -60,17 +61,17 @@ bool set_rt_method_param(Config& c, const std::string& key, const std::string& v
     return true;
   }
   if (key == "moment_nsub") {
-    c.moment_nsub = std::stoi(val);
+    c.moment_nsub = param_int(key, val);
     if (c.moment_nsub < 3) throw std::runtime_error("moment_nsub must be >= 3 (3-D Courant limit)");
     return true;
   }
   if (key == "moment_order") {
-    c.moment_order = std::stoi(val);
+    c.moment_order = param_int(key, val);
     if (c.moment_order != 1 && c.moment_order != 2) throw std::runtime_error("moment_order must be 1 or 2");
     return true;
   }
   if (key == "moment_inject") {
-    c.moment_inject = std::stoi(val);
+    c.moment_inject = param_int(key, val);
     if (c.moment_inject < 0 || c.moment_inject > 2) throw std::runtime_error("moment_inject must be 0, 1 or 2");
     return true;
   }

@@ -44,7 +44,8 @@ def run(cmd, log):
 def files(d):
     out = {}
     for p in glob.glob(os.path.join(d, "**", "*"), recursive=True):
-        if os.path.isfile(p) and os.path.relpath(p, d) != "timing.txt":  # wall times
+        # not the wall times, nor the record of where each parameter came from
+        if os.path.isfile(p) and os.path.relpath(p, d) not in ("timing.txt", "Log/params_effective.txt"):
             out[os.path.relpath(p, d)] = p
     return out
 

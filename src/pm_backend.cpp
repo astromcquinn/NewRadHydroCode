@@ -16,6 +16,7 @@
 // (include/radray/config.hpp); the level's entry points live in
 // src/amrex/pm_level.cpp or its stub.
 #include "radray/pm_backend.hpp"
+#include "radray/params.hpp"
 
 #include <stdexcept>
 
@@ -38,7 +39,7 @@ bool set_pm_backend_param(Config& c, const std::string& key, const std::string& 
   // box size of the PM mesh's decomposition; 0 = amrex_max_grid_size (with
   // amrex_state = 1 the mesh boxes are pm_refine times the gas boxes)
   if (key == "amrex_pm_max_grid_size") {
-    c.amrex_pm_max_grid_size = std::stoi(val);
+    c.amrex_pm_max_grid_size = param_int(key, val);
     if (c.amrex_pm_max_grid_size < 0) throw std::runtime_error("amrex_pm_max_grid_size must be >= 0");
     return true;
   }
@@ -67,7 +68,7 @@ bool set_pm_backend_param(Config& c, const std::string& key, const std::string& 
   // with a refined hierarchy (amrex_max_level > 0, amrex_state = 1): the gas
   // of every level (1) or of level 0 only (0) enters the uniform PM mesh
   if (key == "pm_gas_levels") {
-    c.pm_gas_levels = std::stoi(val);
+    c.pm_gas_levels = param_int(key, val);
     if (c.pm_gas_levels != 0 && c.pm_gas_levels != 1) throw std::runtime_error("pm_gas_levels must be 0 or 1");
     return true;
   }
@@ -79,46 +80,46 @@ bool set_pm_backend_param(Config& c, const std::string& key, const std::string& 
   // sweeps and, on a rectangular level, at least pm_mlmg_bottom_scale times
   // the square of its bottom grid's width
   if (key == "pm_level_solve") {
-    c.pm_level_solve = std::stoi(val);
+    c.pm_level_solve = param_int(key, val);
     if (c.pm_level_solve != 0 && c.pm_level_solve != 1) throw std::runtime_error("pm_level_solve must be 0 or 1");
     return true;
   }
   if (key == "pm_mlmg_iters") {
-    c.pm_mlmg_iters = std::stoi(val);
+    c.pm_mlmg_iters = param_int(key, val);
     if (c.pm_mlmg_iters < 1) throw std::runtime_error("pm_mlmg_iters must be >= 1");
     return true;
   }
   if (key == "pm_mlmg_tol") {
-    c.pm_mlmg_tol = std::stod(val);
+    c.pm_mlmg_tol = param_double(key, val);
     if (c.pm_mlmg_tol < 0) throw std::runtime_error("pm_mlmg_tol must be >= 0");
     return true;
   }
   if (key == "pm_mlmg_bottom_sweeps") {
-    c.pm_mlmg_bottom_sweeps = std::stoi(val);
+    c.pm_mlmg_bottom_sweeps = param_int(key, val);
     if (c.pm_mlmg_bottom_sweeps < 1) throw std::runtime_error("pm_mlmg_bottom_sweeps must be >= 1");
     return true;
   }
   if (key == "pm_mlmg_bottom_scale") {
-    c.pm_mlmg_bottom_scale = std::stod(val);
+    c.pm_mlmg_bottom_scale = param_double(key, val);
     if (!(c.pm_mlmg_bottom_scale >= 0)) throw std::runtime_error("pm_mlmg_bottom_scale must be >= 0");
     return true;
   }
   // docs/stage_g.md section 6: with pm_level_solve the refined levels' gravity
   // runs on their own (hydro) timescale inside the hydro calls
   if (key == "pm_level_subcycle") {
-    c.pm_level_subcycle = std::stoi(val);
+    c.pm_level_subcycle = param_int(key, val);
     if (c.pm_level_subcycle != 0 && c.pm_level_subcycle != 1) throw std::runtime_error("pm_level_subcycle must be 0 or 1");
     return true;
   }
   // several zoom regions: one level solve per connected region of a level
   if (key == "pm_level_regions") {
-    c.pm_level_regions = std::stoi(val);
+    c.pm_level_regions = param_int(key, val);
     if (c.pm_level_regions < -1 || c.pm_level_regions > 1) throw std::runtime_error("pm_level_regions must be -1, 0 or 1");
     return true;
   }
   // 1 prints the MLMG residuals on rank 0; higher values print more
   if (key == "pm_mlmg_verbose") {
-    c.pm_mlmg_verbose = std::stoi(val);
+    c.pm_mlmg_verbose = param_int(key, val);
     return true;
   }
   // static zoom levels (docs/zoom_turbulence.md section 4.2; config.hpp):
@@ -126,19 +127,19 @@ bool set_pm_backend_param(Config& c, const std::string& key, const std::string& 
   // tagging by particle mass class, the levels' gas from the level files
   for (const char* k : {"zoom_levels", "zoom_tag", "zoom_density_tag", "zoom_gas_ics"}) {
     if (key != k) continue;
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v != 0 && v != 1) throw std::runtime_error(key + " must be 0 or 1");
     (key == "zoom_levels" ? c.zoom_levels : key == "zoom_tag" ? c.zoom_tag
      : key == "zoom_density_tag" ? c.zoom_density_tag : c.zoom_gas_ics) = v;
     return true;
   }
   if (key == "zoom_density_level") {
-    c.zoom_density_level = std::stoi(val);
+    c.zoom_density_level = param_int(key, val);
     if (c.zoom_density_level < 0) throw std::runtime_error("zoom_density_level must be >= 0");
     return true;
   }
   if (key == "zoom_tag_trim") {
-    c.zoom_tag_trim = std::stod(val);
+    c.zoom_tag_trim = param_double(key, val);
     if (!(c.zoom_tag_trim >= 0) || !(c.zoom_tag_trim < 0.5)) throw std::runtime_error("zoom_tag_trim must be in [0, 0.5)");
     return true;
   }

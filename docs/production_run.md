@@ -1097,3 +1097,211 @@ without `z_floor` is an error; `make_production.py --T-min` writes
 All stored references and live Fortran comparisons pass unchanged with
 the defaults.
 
+
+## 11. Parameter checks and the record of the effective parameters (2026-12-27)
+
+An audit showed that `rt_driver ... --set legacy_phyics=0 --set
+c_reduced=0.3extra` ran: the misspelled key was ignored without a word and
+the number was read as 0.3 (`radhydro` printed "ignoring parameter" and
+went on; `restart_every=2.9` was read as 2). All four drivers
+(`radhydro`, `rt_driver`, `hydro_driver`, `pm_driver`) now behave as
+follows. No default and no result changes: a run whose parameters were
+valid before reads the same values.
+
+**Unknown keys.**
+
+* `--set key=value` with a key that no parser of that driver knows is an
+  error (exit code 1, nothing is written): `--set: unknown parameter
+  'legacy_phyics' (did you mean legacy_physics?)`. Each driver knows its
+  own keys and those of the parameter groups it parses
+  (`set_*_param`); a key of another driver is unknown (`nsteps` to
+  `radhydro`, `legacy_physics` to `hydro_driver`). `hydro_driver` already
+  refused unknown `--set` keys; `pm_driver` also refuses unknown
+  command-line arguments now, as the others do.
+* An unknown key in `params.txt` is a warning, one line on stderr from
+  the IO rank that lists them all, and the run goes on: a params file
+  shared between drivers, or one written for a later version, keeps
+  working. `--strict-params` makes it an error. (No `params.txt` in the
+  repository or written by `tools/` has such a key; the choice keeps
+  files outside the repository working. The Fortran harness ignores
+  unknown keys silently.)
+* No script in `tests/` or `tools/` passed a `--set` key to a driver that
+  ignored it, so there is no per-driver list of tolerated foreign keys.
+  One group is accepted without effect, as before: `pm_driver` parses the
+  RT backend's keys for `amrex_max_grid_size` and does not use the others.
+
+**Numbers** (`include/radray/params.hpp`: `param_int`, `param_double`).
+The value must be one number and nothing else:
+
+| input | before | now |
+|---|---|---|
+| `c_reduced=0.3extra`, `T_max=1e7K`, `f_esc=0.1.2` | 0.3, 1e7, 0.1 | error |
+| `N=16.9`, `restart_every=2.9` | 16, 2 | error ("not an integer") |
+| `nsteps=1e1`, `N=32d0`, `moment_nsub=4.0` | 1, 32, 4 | error (an integer has no exponent or fraction) |
+| `movie_dz=` (empty) | error with the message `stod` | error naming the key |
+| `c_reduced=nan`, `=inf`, `omegam=nan` | accepted or caught by a range check | error |
+| `--nsteps 1x` | 1 (`atoi`) | error |
+| `c_reduced=3d-1`, `3D-1`, `3.D-1`, `+3.0E-1` | 0.3 | 0.3 |
+| `pm_mlmg_tol=1d-6`, `unsplit_cfl=4d-1` via `--set` | **1 and 4** (the `d` ended the number) | 1e-6 and 0.4 |
+
+Fortran exponents were accepted for some keys only (the RT driver's own
+keys, `radhydro`'s reals parsed with `to_double`, the halo and cosmology
+keys); every real accepts them now. No key accepts NaN or an infinity.
+`fof_min_npart` still takes `20`, `2e1` or `2d1` (it was parsed as a
+real) but not `20.5`. The list values (`zdata1`, `zdata2`,
+`c_reduced_schedule`, `am_norm_z`, `am_norm_dl`, `xray_st`,
+`amrex_refine_box`) are checked entry by entry. Not changed: the files
+`zdata1.txt`/`zdata2.txt`, `sources.txt` and the ICs' `ics_info.txt` are
+read as before.
+
+**Range checks** were added only where a value is certainly wrong:
+`N`, `Ngas` < 1, `box` <= 0 (in `radhydro`; `rt_driver` had it),
+`z_init` <= -1, `nsteps` < 0, `nray_max_factor` < 0. The existing
+checks stay.
+
+**The record.** Every driver writes the parameters in effect before the
+first step, from the IO rank: `radhydro` to
+`<out>/Log/params_effective.txt`, the others to
+`<out>/params_effective.txt`. A new file; no other output changes.
+
+    # radhydro: the effective parameters of this invocation
+    # problem: runs/reion128
+    N = 128  # params.txt
+    c_reduced = 0.3  # --set
+    hydro_scheme = unsplit  # params.txt
+    moment_nsub = 4  # default
+    photon_conserve = 1  # derived: follows legacy_physics
+    zdata1 = 12 10 8 6  # derived: <problem>/zdata1.txt
+    ...
+    # derived quantities (not parameters)
+    derived.Nray_max = 33554432
+    derived.ranks = 1
+    derived.threads = 32
+
+* One `key = value` line for every key the driver knows (222 for
+  `radhydro`), with the value in effect and its origin after `#`:
+  `default`, `params.txt`, `--set` (`--nsteps` for that option), or
+  `derived: ...` for a value that follows another key and was not given
+  (`Ndm`, `photon_conserve`, `photon_consume_dense`, `thermal_floor`,
+  `ra_max`, `dual_e_self` with `thermal_init = recfast`, `movie_z0`,
+  `diag_z0`, the `zdata` lists read from the problem's files). Reals are
+  written in the shortest form that reads back exactly.
+* The lines are valid `params.txt` lines (keys with an empty value apart);
+  the `derived.*` entries at the end are not parameters: the ray pool
+  size, the PM mesh, the directory of the ICs, the checkpoint a restart
+  read, the MPI ranks and the OpenMP threads.
+* `radhydro` writes it into `Log/` with the other per-invocation records:
+  a restart rewrites it (its `run_steps`, ranks and threads may differ,
+  and `derived.restart_from` names the checkpoint), and
+  `tests/restart_check.py`, which compares every file of a restarted run
+  with the uninterrupted one except `Log/`, is not affected.
+* The record differs between two invocations whose results are identical
+  (a key given with `--set` or left at its default, another thread or
+  rank count), like `timing.txt` and the logs. The tests that compare
+  every file of two output directories therefore skip it: it is in the
+  `SKIP` list of those scripts (`tests/*_check.py`), and a new test of
+  that kind has to skip it too.
+* The same list is the driver's list of known keys (the "did you mean"
+  suggestions). A key added to a parser must be added to the matching
+  `record_*_params` function (`src/params.cpp`, `src/io.cpp`,
+  `apps/*.cpp`); the test `params_strict` fails otherwise.
+
+### Tests (label `params`)
+
+| test | what |
+|---|---|
+| `params_parse` (`tests/test_params.cpp`) | `param_int`/`param_double` on valid and malformed input; `set_param` recognised or not, and nothing set by a refused value; every default of the record is accepted by its key and gives the default record again; the unknown-key message; `read_params` origins and unknown keys; the record file |
+| `params_strict` (`tests/params_check.py`) | each driver: a misspelled `--set` key and malformed numbers exit with an error naming the key, before the output directory is created; `rt_driver` with `c_reduced` = `0.3`, `3d-1`, `3.D-1`, `+3.0E-1` writes the same `stats.txt`; an unknown `params.txt` key warns once and is refused with `--strict-params`; `params_effective.txt` holds exactly the keys found in the parsers' sources, with the expected values and origins |
+
+## 12. Output files that cannot be written (2026-12-27)
+
+A second audit found that a run which had lost output files still ended
+with exit code 0: a failed binary field printed one line in the middle of
+the log, and a failed `stats.txt` (and every other text file) printed
+nothing. Reproduced with the drivers before this change, with links to
+`/dev/full` (every write fails with "No space left on device") in place of
+the files:
+
+    rt_driver tests/problems/uniform_1src OUT --nsteps 1    # OUT/step_0001/{fHI.bin,stats.txt} -> /dev/full
+      exit 0; one line for fHI.bin; nothing for stats.txt
+    radhydro tests/problems_full/smoke OUT --quiet --set run_steps=2 --set fields_every=1
+                                                            # OUT/step_0001/stats.txt, OUT/timing.txt -> /dev/full
+      exit 0; nothing on stderr
+
+The policy is unchanged: a diagnostic output (snapshot, field, movie
+frame, statistics, log) that cannot be written is reported and counted and
+the run goes on, because the state in memory is intact and a later
+checkpoint may still succeed; a failed checkpoint write ends the run
+(section 3). What is new is that every writer is checked and that the loss
+cannot be overlooked.
+
+### What a run does (all four drivers)
+
+| | |
+|---|---|
+| each failed write | one line on stderr at once: `radray: output error: writing PATH failed (disk full or quota exceeded?); the output is lost, the run continues (N failed writes so far)` |
+| `OUTDIR/OUTPUT_FAILURES.txt` | the lost files, one path per line (a `#` header line first), each path once, in the order of the first failure. Created at the first failure only and appended at each one, so it exists also when the run dies later. A new run removes an old one; a `radhydro --restart` keeps it, so that it lists the lost outputs of all the legs of a run. If it cannot be written either (the disk is full), it is tried again at every later failure and at the end, and the paths are then printed on stderr |
+| end of the run | `DRIVER: OUTPUT LOST: M output files could not be written (N failed writes); exit code 3. The files are listed in OUTDIR/OUTPUT_FAILURES.txt` on stderr |
+| exit code | **3** when the run finished but outputs were lost, in this invocation or (restart) in an earlier leg whose list is in `OUTPUT_FAILURES.txt`. 0 is a run with all its outputs; 1 an error that ended the run; 2 a usage error. With MPI every rank returns the same code (the largest count of any rank) |
+| `--strict-output` | the first failed output write ends the run: the line above, the path in `OUTPUT_FAILURES.txt`, then `error: writing PATH failed (--strict-output)` and exit code 1 (`MPI_Abort` with several ranks). Off by default |
+
+The checks cover the open, every write, the flush and the close
+(`finish_output`, `include/radray/io.hpp`): a small text file such as
+`stats.txt` fits in the stream's buffer, so that a full disk shows only at
+the close. Checked: the step directories' fields, `stats.txt` and
+`rt_stats.txt`; the `Gas/`, `DM/`, `RT/`, `Ray/` snapshot files,
+`DM/stars.*` and `sink.txt`; `Pk/pk.*`; `Diag/ek.*` and `Diag/tdelta.*`;
+the movie frames, slabs, `movie/slab.txt` and `movie/frames.txt`;
+`levels_slice.*`, `zoom*.txt` and the zoom slices; the tensor dump;
+`plane_spectrum.txt`; the catalogues of `write_catalogs`; the ray dumps;
+`params_effective.txt`; `hydro_driver`'s `domain_gas.txt` and
+`gas_summary.txt`; and the logs that stay open (`Log/ray.log`,
+`Log/hydro.log`, `Log/xray.txt`, `timing.txt`, `movie/frames.txt`,
+`rt_driver`'s `ray.log`), which are flushed and checked at the end of each
+step: a log is reported once per step in which a line was lost, and its
+later lines are written again when the disk has room.
+
+Differences from before, all in the default mode:
+
+* A file or a step directory that cannot be **opened or created** during
+  the run was an error that ended the run (`cannot write ...`, exit 1). On
+  a full disk the open fails as easily as the write, so it is now treated
+  like one: reported, counted, exit code 3 at the end. The output
+  directory itself and its `Log/`, `Pk/`, `DM/`, `movie/` are still made
+  at the start, and a failure there still ends the run at once.
+* **No file that looks complete is left**: an output that failed is
+  removed (regular files only: never a device or a link), so a missing
+  file, not a truncated or empty one, marks the loss. A file that could
+  not even be opened was not touched: one of that name from an earlier
+  run stays as it was (and is in the list). Not done for the
+  logs, which keep the lines written before and after the gap, and not
+  for the checkpoints, which have their own atomic write (section 3).
+  The files are not written under a temporary name and renamed: a reader
+  that looks while a file is being written still sees a partial file.
+* The message of a failed write starts with `radray: output error:`
+  (it was `radhydro: error: writing ... the file is incomplete`).
+
+### The production job
+
+`tools/hyak/reion_production.slurm` marks a run `DONE` on exit code 0
+only. On exit code 3, or on exit code 0 with a non-empty
+`OUTPUT_FAILURES.txt`, it writes `$RUN/DONE_OUTPUT_LOST` instead, prints
+the list into the job's log, skips the post-processing and exits with 3;
+later submissions exit at once with the same message until
+`DONE_OUTPUT_LOST` is removed. (The scripts that loop over runs,
+`tools/hyak/rt_multicell.slurm` and the `set -e` ones, already stop on any
+non-zero code.) To recover the lost files of a finished run, restart from
+the checkpoint before the first lost output with the old
+`OUTPUT_FAILURES.txt` moved away; the restart is bit-identical.
+
+For a run where a lost snapshot makes the rest worthless, add
+`--strict-output` (`EXTRA="--strict-output"` in the job): the run stops
+at the first lost file and can be resubmitted from its last checkpoint
+once there is room.
+
+### Tests (label `io`)
+
+| test | what |
+|---|---|
+| `output_write` (`tests/test_output_write.cpp`) | the mechanism: a good write is not counted; a file under a regular file (open fails) and a directory that cannot be made; a regular file cut short by the file size limit, binary and text, is removed; a file that could not be opened is reported and left as it was; `/dev/full` for a binary field, through a link (kept), and for small text whose `fprintf`/`<<` succeed and whose flush fails; a log that stays open; the list in the failure file after each failure; the summary's count; a later leg without failures still returns 3; strict mode throws |
+| `output_lost` (`tests/output_fail_check.py`) | `rt_driver` and `radhydro` with links to `/dev/full` in place of fields, `stats.txt`, `rt_stats.txt`, `timing.txt`, `Log/hydro.log`, `ray.log`, and a regular file in place of a step directory: exit code 3, each lost path on stderr and in `OUTPUT_FAILURES.txt` (exactly those), every other file byte-identical to the run without failures; without failures exit 0 and no list; `--strict-output` exits 1 at the first failure and writes nothing after it; a new run in the same directory starts the list afresh |

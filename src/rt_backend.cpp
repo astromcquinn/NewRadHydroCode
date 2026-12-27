@@ -12,6 +12,7 @@
 // (backend_init, io_rank, ...) and the level's entry points declared in the
 // header live in src/amrex/rt_level.cpp or its stub rt_level_stub.cpp.
 #include "radray/rt_backend.hpp"
+#include "radray/params.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -43,18 +44,18 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
   // the deepest HEALPix level of a ray (config.hpp; 13 = the original);
   // both backends
   if (key == "ray_lside_max") {
-    c.ray_lside_max = std::stoi(val);
+    c.ray_lside_max = param_int(key, val);
     if (c.ray_lside_max < 13 || c.ray_lside_max > 17)
       throw std::runtime_error("ray_lside_max must be 13 (the original) .. 17");
     return true;
   }
   if (key == "ray_cap_keep") {
-    c.ray_cap_keep = std::stoi(val);
+    c.ray_cap_keep = param_int(key, val);
     if (c.ray_cap_keep != 0 && c.ray_cap_keep != 1) throw std::runtime_error("ray_cap_keep must be 0 or 1");
     return true;
   }
   if (key == "amrex_max_grid_size") {
-    c.amrex_max_grid_size = std::stoi(val);
+    c.amrex_max_grid_size = param_int(key, val);
     if (c.amrex_max_grid_size < 4) throw std::runtime_error("amrex_max_grid_size must be >= 4");
     return true;
   }
@@ -62,7 +63,7 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
   // moves at most 2 cells per substep with rt_cells_per_substep = 1; the
   // level raises the value to k + 1 for k cells per substep (the summary)
   if (key == "amrex_ghosts") {
-    c.amrex_ghosts = std::stoi(val);
+    c.amrex_ghosts = param_int(key, val);
     if (c.amrex_ghosts < 2) throw std::runtime_error("amrex_ghosts must be >= 2 (the ray reach)");
     return true;
   }
@@ -88,14 +89,14 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
     return true;
   }
   if (key == "amrex_moment_fft_threads") {
-    c.amrex_moment_fft_threads = std::stoi(val);
+    c.amrex_moment_fft_threads = param_int(key, val);
     if (c.amrex_moment_fft_threads < 0) throw std::runtime_error("amrex_moment_fft_threads must be >= 0");
     return true;
   }
   // z-slabs (amrex_slab = 1): k-planes per slab; 0 = about N / ranks
   // (amrex_slab_planes below), an even number
   if (key == "amrex_slab_planes") {
-    c.amrex_slab_planes = std::stoi(val);
+    c.amrex_slab_planes = param_int(key, val);
     if (c.amrex_slab_planes < 0 || c.amrex_slab_planes % 2 != 0)
       throw std::runtime_error("amrex_slab_planes must be 0 (about N / ranks) or a positive even number");
     return true;
@@ -104,14 +105,14 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
   // both act only with amrex_max_level > 0): splitting on arrival in a finer
   // level, and the deposit of a fine ray in a ghost cell outside its level
   if (key == "amrex_split_on_entry") {
-    c.amrex_split_on_entry = std::stoi(val);
+    c.amrex_split_on_entry = param_int(key, val);
     if (c.amrex_split_on_entry != 0 && c.amrex_split_on_entry != 1)
       throw std::runtime_error("amrex_split_on_entry must be 0 or 1");
     return true;
   }
   // the deep levels' transport sub-cycling (docs/zoom_turbulence.md 4.4)
   if (key == "rt_level_cells_max") {
-    c.rt_level_cells_max = std::stoi(val);
+    c.rt_level_cells_max = param_int(key, val);
     const int K = c.rt_level_cells_max;
     if (K < 0 || K > 16 || (K & (K - 1)) != 0)
       throw std::runtime_error("rt_level_cells_max must be 0 (off) or a power of 2 up to 16");
@@ -129,7 +130,7 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
   // cells a ray may cross per substep for the neighbour-only Redistribute
   // of the rays; 0 = AMReX's global Redistribute (docs/stage_d.md)
   if (key == "amrex_redist_local") {
-    c.amrex_redist_local = std::stoi(val);
+    c.amrex_redist_local = param_int(key, val);
     if (c.amrex_redist_local < 0) throw std::runtime_error("amrex_redist_local must be >= 0");
     return true;
   }

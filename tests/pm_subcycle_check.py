@@ -101,7 +101,7 @@ def main():
     ndiff = 0
     for root, _, names in os.walk(outs[0]):
         for nm in names:
-            if nm == "timing.txt":
+            if nm in ("timing.txt", "params_effective.txt"):  # wall times; the origins of the parameters
                 continue
             a = os.path.join(root, nm)
             b = os.path.join(outs[1], os.path.relpath(a, outs[0]))

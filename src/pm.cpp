@@ -19,6 +19,7 @@
 #include "radray/constants.hpp"
 #include "radray/fft.hpp"
 #include "radray/fortran.hpp"
+#include "radray/io.hpp"
 #include "radray/parallel.hpp"
 #include "radray/pm_backend.hpp"
 
@@ -731,16 +732,17 @@ void calc_power_spectrum(PMState& s, const float* u_gas, double box,
 void write_power_spectrum(const std::string& path, const PMState& s,
                           const std::vector<double>& pk_dm,
                           const std::vector<double>& pk_gas) {
+  // a file that cannot be opened or written whole is reported, counted and
+  // removed, and the run goes on (finish_output, io.hpp)
   std::FILE* fp = std::fopen(path.c_str(), "w");
-  if (!fp) throw std::runtime_error("cannot write " + path);
   // write(11,"(7es14.6)") pk_dm(:,k),pk_gas(2:3,k), k = 2..Hgas+1
-  for (int k = 2; k <= s.pc.Hgas + 1; ++k) {
+  for (int k = 2; fp && k <= s.pc.Hgas + 1; ++k) {
     const double* a = &pk_dm[(k - 1) * 5];
     const double* g = &pk_gas[(k - 1) * 5];
     std::fprintf(fp, "%14.6E%14.6E%14.6E%14.6E%14.6E%14.6E%14.6E\n", a[0], a[1], a[2], a[3],
                  a[4], g[1], g[2]);
   }
-  std::fclose(fp);
+  finish_output(fp, path);
 }
 
 // pm_tools.f90: summarize_dm

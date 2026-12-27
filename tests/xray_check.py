@@ -28,7 +28,7 @@ import sys
 
 import numpy as np
 
-SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log", "hydro.log")
+SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log", "params_effective.txt", "hydro.log")
 bad = []
 
 

@@ -11,6 +11,8 @@
 // A new option, not in the original: everything here is inert unless
 // plane_parallel = 1, which needs legacy_rt = 0 (check_plane_param).
 #include "radray/plane_parallel.hpp"
+#include "radray/io.hpp"
+#include "radray/params.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -148,7 +150,7 @@ bool set_plane_param(Config& c, const std::string& key, const std::string& val) 
     return true;
   }
   if (key == "plane_ndom") {
-    c.plane_ndom = std::stoi(val);
+    c.plane_ndom = param_int(key, val);
     if (c.plane_ndom < 1) throw std::runtime_error("plane_ndom must be >= 1");
     return true;
   }
@@ -182,30 +184,30 @@ bool set_plane_param(Config& c, const std::string& key, const std::string& val) 
     return true;
   }
   if (key == "plane_gamma12") {
-    c.plane_gamma12 = std::stod(val);
+    c.plane_gamma12 = param_double(key, val);
     if (!(c.plane_gamma12 > 0)) throw std::runtime_error("plane_gamma12 must be > 0");
     return true;
   }
   if (key == "plane_z_re") {
-    c.plane_z_re = std::stod(val);
+    c.plane_z_re = param_double(key, val);
     return true;
   }
   if (key == "plane_alpha") {
-    c.plane_alpha = std::stod(val);
+    c.plane_alpha = param_double(key, val);
     return true;
   }
   if (key == "plane_nu_max_ry") {
-    c.plane_nu_max_ry = std::stod(val);
+    c.plane_nu_max_ry = param_double(key, val);
     if (!(c.plane_nu_max_ry > 1)) throw std::runtime_error("plane_nu_max_ry must be > 1");
     return true;
   }
   if (key == "dt_max_myr") {
-    c.dt_max_myr = std::stod(val);
+    c.dt_max_myr = param_double(key, val);
     if (!(c.dt_max_myr >= 0)) throw std::runtime_error("dt_max_myr must be >= 0 (0 = off)");
     return true;
   }
   if (key == "rt_substeps_max") {
-    c.rt_substeps_max = std::stoi(val);
+    c.rt_substeps_max = param_int(key, val);
     if (c.rt_substeps_max < 0) throw std::runtime_error("rt_substeps_max must be >= 0 (0 = off)");
     return true;
   }
@@ -219,23 +221,23 @@ bool set_plane_param(Config& c, const std::string& key, const std::string& val) 
     return true;
   }
   if (key == "plane_turnon_temp") {
-    c.plane_turnon_temp = std::stod(val);
+    c.plane_turnon_temp = param_double(key, val);
     if (!(c.plane_turnon_temp > 0)) throw std::runtime_error("plane_turnon_temp must be > 0 (K)");
     return true;
   }
   if (key == "plane_turnon_courant") {
-    c.plane_turnon_courant = std::stod(val);
+    c.plane_turnon_courant = param_double(key, val);
     if (!(c.plane_turnon_courant > 0 && c.plane_turnon_courant <= 1))
       throw std::runtime_error("plane_turnon_courant must be in (0, 1]");
     return true;
   }
   if (key == "plane_xray_substeps") {
-    c.plane_xray_substeps = std::stoi(val);
+    c.plane_xray_substeps = param_int(key, val);
     if (c.plane_xray_substeps < 0) throw std::runtime_error("plane_xray_substeps must be >= 0 (0 = off)");
     return true;
   }
   if (key == "plane_couple_courant") {
-    c.plane_couple_courant = std::stod(val);
+    c.plane_couple_courant = param_double(key, val);
     if (!(c.plane_couple_courant >= 0 && c.plane_couple_courant <= 1))
       throw std::runtime_error("plane_couple_courant must be in [0, 1] (0 = off)");
     return true;
@@ -419,7 +421,10 @@ void plane_write_spectrum(const std::string& dir, const Simulation& s) {
   if (!s.plane.on) return;
   const PlaneSpectrum& S = s.plane.spec;
   std::FILE* fp = std::fopen((dir + "/plane_spectrum.txt").c_str(), "w");
-  if (!fp) throw std::runtime_error("cannot write plane_spectrum.txt in " + dir);
+  if (!fp) {  // reported and counted; the run goes on (finish_output, io.hpp)
+    finish_output(fp, dir + "/plane_spectrum.txt");
+    return;
+  }
   const double gamma = s.cfg.plane_gamma12 * 1e-12;
   const double F = gamma / S.sig_eff;  // photons cm^-2 s^-1 through a face
   std::fprintf(fp, "# plane-parallel RT-domain mode (docs/plane_parallel.md)\n");
@@ -433,7 +438,7 @@ void plane_write_spectrum(const std::string& dir, const Simulation& s) {
   for (int n = 0; n < kNfreq; ++n)
     std::fprintf(fp, "bin %d = %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n", n, S.edge[n], S.edge[n + 1],
                  S.nu[n], S.frac[n], S.sig_HI[n], S.sig_HeI[n], S.sig_HeII[n], F * S.frac[n]);
-  std::fclose(fp);
+  finish_output(fp, dir + "/plane_spectrum.txt");
 }
 
 }  // namespace radray

@@ -2,10 +2,17 @@
 // reference/harness_pm/src/pm_harness.f90.
 //
 // usage: pm_driver <problem_dir> <outdir> [--nsteps n] [--quiet] [--set key=value ...]
+//                  [--strict-params] [--strict-output]
 //
 // --set overrides a params.txt key (pm_backend = serial | amrex and the
 // amrex_pm_* parameters of docs/stage_e_pm.md among them; with
-// pm_backend = amrex the driver runs under MPI and rank 0 writes).
+// pm_backend = amrex the driver runs under MPI and rank 0 writes). A --set
+// key that no parser knows is an error; an unknown params.txt key is a
+// warning, or an error with --strict-params. The parameters in effect are
+// written to <outdir>/params_effective.txt (docs/production_run.md
+// section 11). An output file that cannot be written is reported and listed
+// in <outdir>/OUTPUT_FAILURES.txt; the run goes on and ends with exit code
+// 3, or stops at once with --strict-output (section 12).
 //
 // Reads <problem_dir>/params.txt and the initial conditions
 // <problem_dir>/{xv_dm.init,u_gas.init}. For each step it does what
@@ -30,6 +37,7 @@
 #include "radray/fft.hpp"
 #include "radray/hydro.hpp"
 #include "radray/io.hpp"
+#include "radray/params.hpp"
 #include "radray/pm.hpp"
 #include "radray/pm_backend.hpp"
 #include "radray/rt_backend.hpp"
@@ -49,27 +57,56 @@ struct PMParams {
   radray::Config backend;  // pm_backend, amrex_pm_max_grid_size, amrex_pm_fft, amrex_max_grid_size
 };
 
-void set_pm_param(PMParams& p, const std::string& k, std::istringstream& vs) {
-  if (k == "Ngas") vs >> p.Ngas;
-  else if (k == "Ndm") vs >> p.Ndm;
-  else if (k == "pm_refine") vs >> p.pm_refine;
-  else if (k == "mf") vs >> p.mf;
-  else if (k == "z_init") vs >> p.z_init;
-  else if (k == "da_sim") vs >> p.da_sim;
-  else if (k == "nsteps") vs >> p.nsteps;
-  else if (k == "pk_every") vs >> p.pk_every;
-  else if (k == "ics_check") vs >> p.ics_check;
-  else {
-    std::string v;
-    vs >> v;
-    if (radray::set_pm_backend_param(p.backend, k, v)) return;
-    if (radray::set_rt_backend_param(p.backend, k, v)) return;  // amrex_max_grid_size
-    if (radray::set_cosmology_param(p.backend, k, v)) return;  // omegam, ... (cosmology.hpp)
-    std::cerr << "pm_driver: ignoring parameter " << k << "\n";
-  }
+// One params.txt entry (k and v trimmed); false for a key that no parser
+// knows. The numbers are the whole value (params.hpp).
+bool set_pm_param(PMParams& p, const std::string& k, const std::string& v) {
+  using radray::param_double;
+  using radray::param_int;
+  if (k == "Ngas") {
+    p.Ngas = param_int(k, v);
+    if (p.Ngas < 1) throw std::runtime_error("Ngas must be >= 1");
+  } else if (k == "Ndm") p.Ndm = param_int(k, v);
+  else if (k == "pm_refine") p.pm_refine = param_int(k, v);
+  else if (k == "mf") p.mf = param_int(k, v);
+  else if (k == "z_init") {
+    p.z_init = param_double(k, v);
+    if (!(p.z_init > -1)) throw std::runtime_error("z_init must be > -1");
+  } else if (k == "da_sim") p.da_sim = param_double(k, v);
+  else if (k == "nsteps") {
+    p.nsteps = param_int(k, v);
+    if (p.nsteps < 0) throw std::runtime_error("nsteps must be >= 0");
+  } else if (k == "pk_every") p.pk_every = param_int(k, v);
+  else if (k == "ics_check") p.ics_check = param_int(k, v);
+  else if (radray::set_pm_backend_param(p.backend, k, v)) {
+  } else if (radray::set_rt_backend_param(p.backend, k, v)) {  // amrex_max_grid_size
+  } else if (radray::set_cosmology_param(p.backend, k, v)) {  // omegam, ... (cosmology.hpp)
+  } else
+    return false;
+  return true;
 }
 
-PMParams read_pm_params(const std::string& path) {
+// The keys of set_pm_param with the values in effect (the keys of the
+// defaults are the known keys). Of the RT backend's group the driver uses
+// amrex_max_grid_size only; the group's other keys are accepted and unused.
+radray::ParamRecord record_pm_params(const PMParams& p) {
+  const radray::Config& cfg = p.backend;
+  radray::ParamRecord r;
+  r.put("Ngas", p.Ngas);
+  r.put("Ndm", p.Ndm, "derived: Ngas / 2 of params.txt");
+  r.put("pm_refine", p.pm_refine);
+  r.put("mf", p.mf);
+  r.put("z_init", p.z_init);
+  r.put("da_sim", p.da_sim);
+  r.put("nsteps", p.nsteps);
+  r.put("pk_every", p.pk_every);
+  r.put("ics_check", p.ics_check);
+  radray::record_pm_backend_params(r, cfg);
+  radray::record_rt_backend_params(r, cfg);
+  radray::record_cosmology_params(r, cfg);
+  return r;
+}
+
+PMParams read_pm_params(const std::string& path, radray::ParamOrigins& o) {
   std::ifstream f(path);
   if (!f) throw std::runtime_error("cannot open " + path);
   PMParams p;
@@ -77,12 +114,12 @@ PMParams read_pm_params(const std::string& path) {
   while (std::getline(f, line)) {
     const auto h = line.find('#');
     if (h != std::string::npos) line.resize(h);
-    const auto e = line.find('=');
-    if (e == std::string::npos) continue;
-    std::istringstream ks(line.substr(0, e)), vs(line.substr(e + 1));
-    std::string k;
-    ks >> k;
-    set_pm_param(p, k, vs);
+    std::string k, v;
+    if (!radray::split_key_value(line, k, v)) continue;
+    if (set_pm_param(p, k, v))
+      o.origin[k] = "params.txt";
+    else
+      o.unknown_file.push_back(k);
   }
   if (p.Ndm < 0) p.Ndm = p.Ngas / 2;
   return p;
@@ -97,36 +134,64 @@ int main(int argc, char** argv) {
     ~Fin() { backend_finalize(); }
   } fin;
   if (argc < 3) {
-    std::fprintf(stderr, "usage: %s <problem_dir> <outdir> [--nsteps n] [--quiet] [--set key=value ...]\n",
+    std::fprintf(stderr,
+                 "usage: %s <problem_dir> <outdir> [--nsteps n] [--quiet] [--set key=value ...] [--strict-params] "
+                 "[--strict-output]\n",
                  argv[0]);
     return 2;
   }
   const std::string pdir = argv[1];
   const std::string odir = argv[2];
-  int nsteps_override = -1;
-  bool quiet = false;
+  std::string nsteps_arg;
+  bool quiet = false, strict_params = false, strict_output = false;
   std::vector<std::string> sets;
   for (int a = 3; a < argc; ++a) {
     const std::string s = argv[a];
-    if (s == "--nsteps" && a + 1 < argc) nsteps_override = std::atoi(argv[++a]);
+    if (s == "--nsteps" && a + 1 < argc) nsteps_arg = argv[++a];
     else if (s == "--quiet") quiet = true;
+    else if (s == "--strict-params") strict_params = true;
+    else if (s == "--strict-output") strict_output = true;
     else if (s == "--set" && a + 1 < argc) sets.push_back(argv[++a]);
+    else {
+      std::fprintf(stderr, "pm_driver: unknown argument '%s'\n", s.c_str());
+      return 2;
+    }
   }
+  // --strict-output: the first failed output write ends the run (exit code
+  // 1); otherwise it is reported and counted, the run goes on and ends with
+  // exit code 3 (kExitOutputLost; docs/production_run.md section 12)
+  set_strict_output(strict_output);
+  int rc = 0;
 
   try {
     const auto t0 = std::chrono::steady_clock::now();
-    PMParams P = read_pm_params(pdir + "/params.txt");
-    for (const std::string& kv : sets) {
-      const auto e = kv.find('=');
-      if (e == std::string::npos) throw std::runtime_error("--set expects key=value: " + kv);
-      std::istringstream vs(kv.substr(e + 1));
-      set_pm_param(P, kv.substr(0, e), vs);
-    }
-    if (nsteps_override >= 0) P.nsteps = nsteps_override;
     const bool io = io_rank();  // rank 0 writes (pm_backend = amrex)
+    ParamOrigins origins;
+    const std::vector<std::string> known = record_pm_params(PMParams()).keys();
+    PMParams P = read_pm_params(pdir + "/params.txt", origins);
+    if (io || strict_params)
+      report_unknown_file_keys("pm_driver", pdir + "/params.txt", origins, known, strict_params);
+    for (const std::string& kv : sets) {
+      std::string k, v;
+      if (!split_key_value(kv, k, v)) throw std::runtime_error("--set expects key=value: " + kv);
+      if (!set_pm_param(P, k, v)) throw std::runtime_error("--set: " + unknown_param_message(k, known));
+      origins.origin[k] = "--set";
+    }
+    if (!nsteps_arg.empty()) {
+      P.nsteps = param_int("--nsteps", nsteps_arg);
+      if (P.nsteps < 0) throw std::runtime_error("--nsteps must be >= 0");
+      origins.origin["nsteps"] = "--nsteps";
+    }
     std::ostream* out = quiet || !io ? nullptr : &std::cout;
 
-    if (io) std::filesystem::create_directories(odir + "/Pk");
+    if (io) {
+      std::filesystem::create_directories(odir + "/Pk");
+      // the list of the outputs that could not be written (io.hpp,
+      // docs/production_run.md section 12): created at the first failure only
+      std::error_code ec;
+      std::filesystem::remove(odir + "/OUTPUT_FAILURES.txt", ec);
+      set_output_failure_file(odir + "/OUTPUT_FAILURES.txt");
+    }
 
     Config cfg = Config::make(P.Ngas, 64, P.Ndm);
     cfg.pm_refine = P.pm_refine;
@@ -134,6 +199,15 @@ int main(int argc, char** argv) {
     copy_cosmology_param(P.backend, cfg);
     cfg.amrex_max_grid_size = P.backend.amrex_max_grid_size;
     check_pm_backend_param(cfg);
+    if (io) {
+      // the parameters in effect (docs/production_run.md section 11)
+      ParamRecord rec = record_pm_params(P);
+      rec.put("derived.ranks", backend_nranks());
+      const std::string pe = odir + "/params_effective.txt";
+      if (!write_effective_params(pe, {"pm_driver: the effective parameters of this run", "problem: " + pdir}, rec,
+                                  origins))
+        report_output_write_failure(pe);
+    }
     if (out) *out << " pm_driver: " << pm_backend_summary(cfg) << ", ranks = " << backend_nranks() << "\n";
     pm::PMState pm;
     SimClock clk;
@@ -166,7 +240,7 @@ int main(int argc, char** argv) {
       char name[32];
       std::snprintf(name, sizeof name, "step_%04d", clk.istep);
       const std::string d = odir + "/" + name;
-      std::filesystem::create_directories(d);
+      output_mkdir(d);
       write_raw_f32(d + "/xv_dm.bin", pm.xv);
       write_raw_f32(d + "/u_gas.bin", u_gas);
       write_raw_f32(d + "/v_gas.bin", v_gas);
@@ -180,7 +254,10 @@ int main(int argc, char** argv) {
 
       const pm::DMSummary ds = pm::summarize_dm(pm, units, nullptr);
       std::FILE* fp = std::fopen((d + "/stats.txt").c_str(), "w");
-      if (!fp) throw std::runtime_error("cannot write stats.txt in " + d);
+      if (!fp) {  // reported and counted; the run goes on (io.hpp)
+        finish_output(fp, d + "/stats.txt");
+        return;
+      }
       auto d1 = [&](const std::string& k, double x) { std::fprintf(fp, "%s = %.17g\n", k.c_str(), x); };
       std::fprintf(fp, "istep = %d\n", clk.istep);
       std::fprintf(fp, "nstep_rt = %d\n", clk.nstep_rt);
@@ -208,7 +285,7 @@ int main(int argc, char** argv) {
         d1(std::string("dm_v") + ax[m] + "_min", ds.vmin[m]);
         d1(std::string("dm_v") + ax[m] + "_max", ds.vmax[m]);
       }
-      std::fclose(fp);
+      finish_output(fp, d + "/stats.txt");
     };
     write_step(true);
 
@@ -252,10 +329,15 @@ int main(int argc, char** argv) {
       std::printf(" pm_driver: total wall time %10.4f s\n", total);
       if (use_amrex_pm(cfg)) std::printf(" %s\n", amrex_pm_timers(pm).c_str());
     }
+    // the outputs lost during the run: the summary and the exit code, the
+    // same on every rank (the IO rank writes nearly all the files)
+    double lost = static_cast<double>(output_failure_summary("pm_driver")), lost_lo = lost;
+    backend_reduce_minmax(lost_lo, lost);  // the largest count of any rank
+    if (lost > 0) rc = kExitOutputLost;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "pm_driver: %s\n", e.what());
     backend_abort(1);  // more than one rank: end the job (the others would wait)
     return 1;
   }
-  return 0;
+  return rc;  // 0, or kExitOutputLost (3): the run finished, outputs were lost
 }

@@ -417,6 +417,9 @@ int main(int argc, char** argv) {
     std::ofstream(odir + "/timing.txt") << "steps = " << clk.istep << "\nwall = " << total
                                         << "\nwall_hydro = " << wall_hydro
                                         << "\nwall_pm = " << wall_pm << "\n";
+    // a field or P(k) file that could not be written (reported by the
+    // shared writers, io.hpp): the suite must not take the run for complete
+    if (output_write_failures() > 0) return kExitOutputLost;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "hydro_suite_driver: error: %s\n", e.what());
     return 1;

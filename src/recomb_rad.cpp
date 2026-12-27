@@ -1,6 +1,7 @@
 // Case A recombination and recombination radiation (recomb_rad.hpp,
 // docs/recomb_radiation.md). New code, not in the original.
 #include "radray/recomb_rad.hpp"
+#include "radray/params.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -33,37 +34,37 @@ bool set_recomb_param(Config& c, const std::string& key, const std::string& val)
     return true;
   }
   if (key == "recomb_rad") {
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v < 0 || v > 1) throw std::runtime_error("recomb_rad must be 0 or 1");
     c.recomb_rad = v != 0;
     return true;
   }
   if (key == "recomb_rad_lines") {
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v < 0 || v > 1) throw std::runtime_error("recomb_rad_lines must be 0 or 1");
     c.recomb_rad_lines = v != 0;
     return true;
   }
   if (key == "recomb_rad_nside") {
-    const int n = std::stoi(val);
+    const int n = param_int(key, val);
     if (n != 1 && n != 2 && n != 4)
       throw std::runtime_error("recomb_rad_nside must be 1, 2 or 4");
     c.recomb_rad_nside = n;
     return true;
   }
   if (key == "recomb_rad_block") {
-    c.recomb_rad_block = std::stoi(val);
+    c.recomb_rad_block = param_int(key, val);
     if (c.recomb_rad_block < 1) throw std::runtime_error("recomb_rad_block must be >= 1");
     return true;
   }
   if (key == "recomb_rad_cell_onspot") {
-    c.recomb_rad_cell_onspot = std::stod(val);
+    c.recomb_rad_cell_onspot = param_double(key, val);
     if (!(c.recomb_rad_cell_onspot >= 0))
       throw std::runtime_error("recomb_rad_cell_onspot must be >= 0 (an optical depth; 0: off)");
     return true;
   }
   if (key == "recomb_rad_pool") {
-    c.recomb_rad_pool = std::stod(val);
+    c.recomb_rad_pool = param_double(key, val);
     if (!(c.recomb_rad_pool > 0 && c.recomb_rad_pool < 0.9))
       throw std::runtime_error("recomb_rad_pool must be in (0, 0.9)");
     return true;
