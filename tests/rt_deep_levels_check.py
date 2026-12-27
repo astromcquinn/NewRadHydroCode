@@ -38,7 +38,7 @@ import shutil
 import subprocess
 import sys
 
-SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log")
+SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log", "params_effective.txt")
 BOXES = ("4,4,4,13,13,13,12,12,12,21,21,21,28,28,28,39,39,39,62,62,62,73,73,73,"
          "130,130,130,141,141,141,264,264,264,279,279,279")
 

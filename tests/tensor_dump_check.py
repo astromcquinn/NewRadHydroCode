@@ -18,7 +18,7 @@ import sys
 import numpy as np
 
 DUMP = ("tensor.bin", "tensor_odd.bin", "otvet_h.bin", "sources.txt")
-SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log")
+SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log", "params_effective.txt")
 
 
 def run(drv, prob, out, args):

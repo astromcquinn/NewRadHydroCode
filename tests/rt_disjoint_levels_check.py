@@ -51,7 +51,7 @@ import shutil
 import subprocess
 import sys
 
-SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log")
+SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log", "params_effective.txt")
 N = 24
 LEVEL0 = (2, 2, 2, 17, 17, 13)
 # chain centres in level-1 cells (the corner between two level-1 cells)

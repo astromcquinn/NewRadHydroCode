@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import sys
 
-SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log")
+SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log", "params_effective.txt")
 
 
 def main():

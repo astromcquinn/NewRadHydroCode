@@ -62,7 +62,7 @@ N = 8          # --N
 BOX = 0.0125   # Mpc/h, for N = 8 (the cell size is kept for another N)
 LUV = 1e25     # for N = 8 (the photons per atom are kept)
 DA = 2e-4
-SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log")
+SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log", "params_effective.txt")
 
 
 def make_problem(src, dst, nsteps):

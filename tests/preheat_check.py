@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools", "analysis"))
 import thermal_history as th  # noqa: E402
 
-SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log", "hydro.log")
+SKIP = ("timing.txt", "ray.log", "rt.log", "stdout.log", "params_effective.txt", "hydro.log")
 bad = []
 
 
