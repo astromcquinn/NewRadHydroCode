@@ -101,6 +101,18 @@ target_link_libraries(test_rates PRIVATE radray)
 add_test(NAME rates COMMAND test_rates)
 
 find_package(Python3 COMPONENTS Interpreter)
+# The test scripts' own tests (python only): the comparisons with a
+# reference (NaN, infinities, zeros, the bit-for-bit check) and the restart
+# check against a mock driver that leaves outputs out
+if(Python3_Interpreter_FOUND)
+  add_test(NAME compare_selftest
+           COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/compare/test_compare.py)
+  add_test(NAME compare_reference_selftest
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_compare_reference.py)
+  add_test(NAME restart_check_selftest
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_selftest/test_restart_check.py)
+  set_tests_properties(compare_selftest compare_reference_selftest restart_check_selftest PROPERTIES LABELS "scripts")
+endif()
 if(Python3_Interpreter_FOUND)
   add_test(NAME healpix_vs_healpy
            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/healpix_vs_healpy.py
