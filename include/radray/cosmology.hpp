@@ -133,13 +133,76 @@ struct TimestepInfo {
   // units (0 when the rule did not apply) and whether it shortened the step
   double c_hot = 0;
   bool turnon_capped = false;
+  // The RT substep count of the step (docs/rt_substep_carry.md). Output
+  // only: nothing in the step depends on these.
+  //   rt_dl_c, rt_dl_sub: the comoving light distance of the step and the
+  //             length of one substep, k = rt_cells_per_substep RT cells [cm];
+  //   rt_x:     the light substeps of the step at c_reduced,
+  //             dl_c / dl_sub * c_reduced (what nint rounds);
+  //   rt_want:  rt_x plus the carry of the steps before (= rt_x without
+  //             rt_substep_carry);
+  //   rt_guard: nint(rt_want) < 1, so the at-least-one-substep rule set
+  //             nstep_rt = 1 and the radiation moves further than asked;
+  //   rt_debt_cut: the carry debt removed by rt_carry_debt_max [substeps];
+  //   rt_fixed: nstep_rt is plane_xray_substeps, not a light travel.
+  double rt_dl_c = 0, rt_dl_sub = 0;
+  double rt_x = 0, rt_want = 0;
+  double rt_debt_cut = 0;
+  bool rt_guard = false;
+  bool rt_fixed = false;
 };
 TimestepInfo calc_timestep(const Config& cfg, const Units& u, TimestepMode mode, double da_fixed,
                            SimClock& clk, std::ostream* out = nullptr);
 
 // Fixed-da form used by the RT-only driver (= calc_timestep(..., Fixed,
-// da_fixed, ...)). Returns ns_rt.
-int calc_timestep(const Config& cfg, double da_fixed, SimClock& clk);
+// da_fixed, ...)). Returns ns_rt; *info, if given, receives the step's
+// TimestepInfo.
+int calc_timestep(const Config& cfg, double da_fixed, SimClock& clk, TimestepInfo* info = nullptr);
+
+// The light travel of the radiation against the request, summed over the
+// hydro steps with RT (docs/rt_substep_carry.md). Rays (and the moments'
+// signal) move k = rt_cells_per_substep RT cells per substep, so a step of
+// nstep_rt substeps moves the radiation nstep_rt k dl_rt, whatever
+// c_reduced asked for: c_eff = nstep_rt k dl_rt / dl_c. The two differ by
+// the nint rounding (which rt_substep_carry repays) and, when the light of
+// a hydro step at c_reduced is less than one substep, by the
+// at-least-one-substep rule, which makes the radiation faster than asked.
+// Kept by the driver, outside the clock: it is not in the checkpoints, so
+// after a restart the sums start again at zero (the carry itself is in the
+// clock and continues).
+struct RtLightDiag {
+  long steps = 0;        // hydro steps with RT added
+  long guard_steps = 0;  // of them: the at-least-one-substep rule acted (TimestepInfo::rt_guard)
+  long low_steps = 0;    // of them: less than one substep of light at c_reduced (rt_x < 1)
+  long guard_run = 0, guard_run_max = 0;  // consecutive guard steps: now, the longest
+  // comoving distances [cm]: light at c, at c_reduced (the request), and
+  // the distance the radiation moved
+  double light = 0, requested = 0, actual = 0;
+  double x_min = 0;                     // the smallest rt_x
+  double carry = 0, carry_min = 0, carry_max = 0;  // the substep carry after the last step; its range
+  double debt_cut = 0;                  // debt removed by rt_carry_debt_max [substeps]
+  // the last step added
+  int istep = 0, nstep_rt = 0;
+  double c_req = 0, c_eff = 0, x = 0, want = 0;
+  bool guard = false;
+
+  // Adds the step calc_timestep just set up (clk after it: nstep_rt and the
+  // carry). Steps with TimestepInfo::rt_fixed are skipped. Returns true
+  // when this step should be warned about: the rule acted with
+  // rt_substep_carry = 1 (where calc_timestep itself is silent) for the 1st,
+  // 10th, 100th, ... time.
+  bool add(const Config& cfg, const SimClock& clk, const TimestepInfo& t);
+  // " calc_timestep: warning: ..." for the last step added (one line)
+  std::string warning(const Config& cfg) const;
+  // "rt_light_step ..." for the last step added; step_header() names the columns
+  std::string step_line(const Config& cfg) const;
+  static std::string step_header();
+  // "rt_light steps ... requested_Mpc_h ..." (one line of key value pairs)
+  std::string summary(const Config& cfg) const;
+};
+
+// rt_carry_debt_max needs rt_substep_carry and D >= 0.5 (throws)
+void check_rt_carry_param(const Config& cfg);
 
 // Distance the radiation moves in the hydro step that just ended (nstep_rt
 // RT substeps of k = rt_cells_per_substep RT cells, k dl_rt, each; 1 cell in

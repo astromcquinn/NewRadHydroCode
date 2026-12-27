@@ -148,6 +148,21 @@ struct Config {
   // only a few cells of light travel. false: the original rounding.
   bool rt_substep_carry = false;
 
+  // params.txt rt_carry_debt_max (set_cosmology_param; docs/rt_substep_carry.md):
+  // D > 0 limits the debt of the substep carry to D substeps, rt_carry >= -D.
+  // The carry is below -0.5 only after the at-least-one-substep rule of
+  // calc_timestep acted (a hydro step with less than half a substep of light
+  // at c_reduced still takes one), and without a limit that debt is repaid
+  // later by steps of one substep, the radiation then slower than c_reduced.
+  // 0 (default): no limit, the carry arithmetic of before, bit for bit.
+  // Needs rt_substep_carry; D >= 0.5 (the rounding remainder is not clipped).
+  double rt_carry_debt_max = 0;
+  // params.txt rt_light_diag (set_cosmology_param): 1 = the drivers write
+  // the light-travel record of every hydro step with RT (RtLightDiag,
+  // cosmology.hpp: "# rt_light_step" lines in radhydro's timing.txt, on
+  // rt_driver's stdout). Output only; 0 (default) writes the summary alone.
+  bool rt_light_diag = false;
+
   // Rotation of the HEALPix frame of the rays a source emits, against the
   // grid-aligned photon deficit B16 (docs/port_notes.md). 0 (default): the
   // original frame, fixed to the grid. 1: one fixed rotation for the whole
