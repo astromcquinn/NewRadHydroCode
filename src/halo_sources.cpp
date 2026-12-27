@@ -620,7 +620,9 @@ SourceCatalog source_catalog(Simulation& s, const float* xv_dm, std::int64_t npa
 
 void apply_sources(Simulation& s, const SourceCatalog& cat, const HaloSourceParams& p) {
   s.Nsource = cat.Nsource;
-  if (cat.Nsource > 0) calc_halo_records(s, cat.halo, cat.Nsource, p.add_metals);
+  // rt_without_sources = 1: an empty catalogue too, which clears the
+  // luminosities of the step before (the RT would emit them otherwise)
+  if (cat.Nsource > 0 || s.cfg.rt_without_sources) calc_halo_records(s, cat.halo, cat.Nsource, p.add_metals);
   // the sources for the RT hierarchy (simulation.hpp): position in RT cells
   // (the same quotient grid_index truncates), L and sfr, in record order
   s.rt_sources.clear();

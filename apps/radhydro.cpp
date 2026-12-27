@@ -144,6 +144,7 @@ struct RunParams {
   long long ray_rotate_seed = 0;
   int redshift_per_distance = 0;  // Config::redshift_per_distance (0 = original)
   int rt_cells_per_substep = 1;   // Config::rt_cells_per_substep (1 = original)
+  int rt_without_sources = 0;     // Config::rt_without_sources (0 = original; docs/sources_off.md)
   int photon_conserve = -1;       // Config::photon_conserve (B17 fix): -1 = !legacy_physics, else 0 | 1
   int photon_consume_dense = -1;  // Config::photon_consume_dense (P11 fix): -1 = !legacy_physics, else 0 | 1
   int ray_deposit = 0;            // Config::ray_deposit (0 = share, the original; 1 = exposure)
@@ -281,6 +282,11 @@ bool set_run_param(RunParams& P, const std::string& key_in, const std::string& v
     if (P.ray_rotate < 0 || P.ray_rotate > 3) throw std::runtime_error("ray_rotate must be 0..3");
   } else if (key == "ray_rotate_seed")
     P.ray_rotate_seed = param_ll(key, val);
+  else if (key == "rt_without_sources") {
+    P.rt_without_sources = param_int(key, val);
+    if (P.rt_without_sources != 0 && P.rt_without_sources != 1)
+      throw std::runtime_error("rt_without_sources must be 0 or 1");
+  }
   else if (key == "rt_cells_per_substep") {
     P.rt_cells_per_substep = param_int(key, val);
     if (P.rt_cells_per_substep < 1) throw std::runtime_error("rt_cells_per_substep must be >= 1");
@@ -499,6 +505,7 @@ ParamRecord record_run_params(const RunParams& P, const Config& cfg) {
   r.put("ray_rotate", P.ray_rotate);
   r.put("ray_rotate_seed", P.ray_rotate_seed);
   r.put("rt_cells_per_substep", P.rt_cells_per_substep);
+  r.put("rt_without_sources", P.rt_without_sources);
   r.put("nside_merge", P.nside_merge);
   r.put("ray_deposit", P.ray_deposit ? "exposure" : "share");
   r.put("cool_suppress_overdensity", P.cool_suppress_overdensity);
@@ -1012,6 +1019,7 @@ int main(int argc, char** argv) {
     s.cfg.nside_merge = P.nside_merge;  // merge cones (2 = original)
     s.cfg.redshift_per_distance = (P.redshift_per_distance == 1);
     s.cfg.rt_cells_per_substep = P.rt_cells_per_substep;  // docs/rt_multicell.md
+    s.cfg.rt_without_sources = P.rt_without_sources == 1;  // docs/sources_off.md
     s.cfg.photon_conserve = Config::photon_conserve_effective(P.photon_conserve, s.cfg.legacy_physics);  // B17
     s.cfg.photon_consume_dense =
         Config::photon_consume_dense_effective(P.photon_consume_dense, s.cfg.legacy_physics);  // P11
@@ -2557,7 +2565,8 @@ int main(int argc, char** argv) {
         }
         Nhalo = static_cast<std::int64_t>(cat.halo.size());
         T.halos += std::chrono::duration<double>(Clock::now() - th).count();
-        if (cat.Nsource > 0) {
+        // rt_without_sources = 1 (config.hpp): also with an empty catalogue
+        if (cat.Nsource > 0 || cfg.rt_without_sources) {
           th = Clock::now();
           if (on_level && cfg.amrex_balance) {
             // amrex_balance = 1: the shared decomposition on this step's

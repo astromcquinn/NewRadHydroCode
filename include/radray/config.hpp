@@ -163,6 +163,15 @@ struct Config {
   // rt_driver's stdout). Output only; 0 (default) writes the summary alone.
   bool rt_light_diag = false;
 
+  // params.txt rt_without_sources (radhydro; docs/sources_off.md). 0
+  // (default), the original: no RT in a hydro step whose source catalogue is
+  // empty. The rays in flight, the ionization state and the RT's heating and
+  // cooling then stay as they are until a source returns, and the X-ray
+  // background (applied inside the RT) does not act before the first source.
+  // 1: once the RT may run (after the first zdata1 output) it runs in every
+  // step, with no emission when there is no source.
+  bool rt_without_sources = false;
+
   // Rotation of the HEALPix frame of the rays a source emits, against the
   // grid-aligned photon deficit B16 (docs/port_notes.md). 0 (default): the
   // original frame, fixed to the grid. 1: one fixed rotation for the whole

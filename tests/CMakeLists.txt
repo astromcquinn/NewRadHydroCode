@@ -2931,3 +2931,21 @@ if(Python3_Interpreter_FOUND)
                    ${CMAKE_CURRENT_SOURCE_DIR}/problems/uniform_1src ${CMAKE_CURRENT_BINARY_DIR}/moment_pool_runs)
   set_tests_properties(moment_pool PROPERTIES TIMEOUT 600)
 endif()
+
+# A source that switches off (rt_without_sources, docs/sources_off.md): the
+# original's freeze, the decay of the radiation, the recombination and cooling
+# against an independent integration, restarts across the switch-off
+if(TARGET radhydro AND Python3_Interpreter_FOUND)
+  foreach(m rays m1 otvet)
+    add_test(NAME source_off_${m}
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/source_off_check.py $<TARGET_FILE:radhydro>
+                     ${CMAKE_CURRENT_BINARY_DIR}/source_off_runs/${m} --method ${m})
+    set_tests_properties(source_off_${m} PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+    if(RADRAY_AMREX)
+      add_test(NAME amrex_source_off_${m}
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/source_off_check.py $<TARGET_FILE:radhydro>
+                       ${CMAKE_CURRENT_BINARY_DIR}/source_off_runs/amrex_${m} --method ${m} --amrex)
+      set_tests_properties(amrex_source_off_${m} PROPERTIES TIMEOUT 900)
+    endif()
+  endforeach()
+endif()
