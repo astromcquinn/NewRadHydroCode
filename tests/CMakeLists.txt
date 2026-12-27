@@ -114,6 +114,13 @@ if(Python3_Interpreter_FOUND)
            COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/analysis/absorber_budget.py
                    --selftest)
   set_tests_properties(absorber_budget_selftest PROPERTIES TIMEOUT 120 LABELS analysis)
+  # escape_fraction.py on synthetic rt_absorb lines (rt_absorb_diag = 1,
+  # docs/absorbers_closures.md section 8): the parser with a restarted step,
+  # the escape fractions by distance, the dense-gas split, Delta_ss
+  add_test(NAME escape_fraction_selftest
+           COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/analysis/escape_fraction.py
+                   --self-test)
+  set_tests_properties(escape_fraction_selftest PROPERTIES TIMEOUT 120 LABELS analysis)
   # igm_stats.py's analytic checks, with the per-segment tau_eff of --taueff
   # on a synthetic snapshot (docs/igm_diagnostics.md, docs/taueff_21cmfast.md);
   # skipped without scipy

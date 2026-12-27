@@ -278,9 +278,21 @@ def load_igm(igm_dir, labels):
             continue
         snaps = json.load(open(fn))["snapshots"]
         z = np.array([s["z"] for s in snaps])
-        g = np.array([(s["gamma"].get("median_ion") or np.nan) * s["xHII_V"] if isinstance(s.get("gamma"), dict) else np.nan
-                      for s in snaps])
-        lam = np.array([(s["mfp"].get("lambda_fit") or np.nan) if isinstance(s.get("mfp"), dict) else np.nan for s in snaps])
+
+        def med(s):  # the median of the cells with x_HI < 1e-2, times x_V (docs/moment_amr.md section 6)
+            g = s.get("gamma") or {}
+            th = g.get("thresholds") or []
+            k = min(range(len(th)), key=lambda i: abs(th[i] - 1e-2)) if th else None
+            v = g["ion_med"][k] if k is not None and g.get("ion_med") else None
+            return np.nan if v is None else v * s["xHII_V"]
+
+        def los(s):
+            m = (s.get("mfp") or {}).get("ionized") or {}
+            v = m.get("lambda_fit")
+            return np.nan if v is None else v
+
+        g = np.array([med(s) for s in snaps], dtype=float)
+        lam = np.array([los(s) for s in snaps], dtype=float)
         o = np.argsort(-z)
         out[lb] = dict(z=z[o], gamma=g[o], lam=lam[o])
     return out
