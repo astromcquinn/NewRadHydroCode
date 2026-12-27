@@ -74,8 +74,8 @@ bool set_cosmology_key(Cosmology& c, const std::string& key, const std::string& 
   errno = 0;
   const float v = std::strtof(s, &end);
   while (end && (*end == ' ' || *end == '\t')) ++end;
-  if (end == s || (end && *end) || errno == ERANGE)
-    throw std::runtime_error(key + ": not a number: " + val_in);
+  if (end == s || (end && *end) || errno == ERANGE || !std::isfinite(v))
+    throw std::runtime_error(key + ": not a (finite) number: " + val_in);
   *dst = static_cast<double>(v);
   return true;
 }

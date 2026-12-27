@@ -1,9 +1,13 @@
 // RT-only driver implementing docs/validation_spec.md.
 //
 // usage: rt_driver <problem_dir> <outdir> [--nsteps n] [--set key=value ...]
+//                  [--strict-params]
 //
 // --set overrides (or adds) one params.txt entry, e.g. --set legacy_rt=0 or
-// --set legacy_physics=0. Ray snapshots for the compression study:
+// --set legacy_physics=0. A --set key that no parser knows is an error; an
+// unknown params.txt key is a warning, or an error with --strict-params.
+// The parameters in effect are written to <outdir>/params_effective.txt
+// (docs/production_run.md section 11). Ray snapshots for the compression study:
 // --set ray_dump_dir=DIR --set ray_dump_every=K (or ray_dump_at="k1 k2").
 // Lossy-precision experiment (changes results; research only):
 // --set ray_quant_bits=m [--set ray_quant_dither=0] [--set ray_quant_struct=1].
@@ -53,20 +57,23 @@ int main(int argc, char** argv) {
   } fin;
   if (argc < 3) {
     std::fprintf(stderr,
-                 "usage: %s <problem_dir> <outdir> [--nsteps n] [--set key=value ...]\n",
+                 "usage: %s <problem_dir> <outdir> [--nsteps n] [--set key=value ...] [--strict-params]\n",
                  argv[0]);
     return 2;
   }
   const std::string pdir = argv[1];
   const std::string odir = argv[2];
-  int nsteps_override = -1;
+  std::string nsteps_arg;
+  bool strict_params = false;
   std::vector<std::string> sets;
   for (int a = 3; a < argc; ++a) {
     const std::string s = argv[a];
     if (s == "--nsteps" && a + 1 < argc) {
-      nsteps_override = std::atoi(argv[++a]);
+      nsteps_arg = argv[++a];
     } else if (s == "--set" && a + 1 < argc) {
       sets.emplace_back(argv[++a]);
+    } else if (s == "--strict-params") {
+      strict_params = true;
     } else {
       std::fprintf(stderr, "rt_driver: unknown argument '%s'\n", s.c_str());
       return 2;
@@ -75,15 +82,24 @@ int main(int argc, char** argv) {
 
   try {
     const auto t0 = std::chrono::steady_clock::now();
-    ProblemParams P = read_params(pdir + "/params.txt");
-    for (const std::string& kv : sets) {
-      const auto eq = kv.find('=');
-      if (eq == std::string::npos) throw std::runtime_error("--set needs key=value: " + kv);
-      set_param(P, kv.substr(0, eq), kv.substr(eq + 1));
-    }
-    if (nsteps_override >= 0) P.nsteps = nsteps_override;
-
     const bool io = io_rank();  // with MPI only rank 0 writes files
+    ParamOrigins origins;
+    const std::vector<std::string> known = record_params(ProblemParams()).keys();
+    ProblemParams P = read_params(pdir + "/params.txt", &origins);
+    if (io || strict_params)
+      report_unknown_file_keys("rt_driver", pdir + "/params.txt", origins, known, strict_params);
+    for (const std::string& kv : sets) {
+      std::string key, val;
+      if (!split_key_value(kv, key, val)) throw std::runtime_error("--set needs key=value: " + kv);
+      if (!set_param(P, key, val)) throw std::runtime_error("--set: " + unknown_param_message(key, known));
+      origins.origin[key] = "--set";
+    }
+    if (!nsteps_arg.empty()) {
+      P.nsteps = param_int("--nsteps", nsteps_arg);
+      if (P.nsteps < 0) throw std::runtime_error("--nsteps must be >= 0");
+      origins.origin["nsteps"] = "--nsteps";
+    }
+
     if (io) std::filesystem::create_directories(odir);
     backend_barrier();
     std::ofstream raylog;
@@ -142,6 +158,18 @@ int main(int argc, char** argv) {
                 << P.ray_quant_dither << " struct=" << P.ray_quant_struct
                 << " (results differ from the original on purpose)\n";
     s.out = io ? &std::cout : nullptr;
+
+    if (io) {
+      // the parameters in effect (docs/production_run.md section 11)
+      ParamRecord rec = record_params(P);
+      rec.put("derived.Nray_max", static_cast<long long>(s.cfg.Nray_max));
+      rec.put("derived.ranks", backend_nranks());
+      rec.put("derived.threads", par::max_threads());
+      const std::string pe = odir + "/params_effective.txt";
+      if (!write_effective_params(pe, {"rt_driver: the effective parameters of this run", "problem: " + pdir}, rec,
+                                  origins))
+        report_output_write_failure(pe);
+    }
 
     read_gas(pdir + "/gas.bin", s.gas);
     const std::vector<Source> sources = read_sources(pdir + "/sources.txt");

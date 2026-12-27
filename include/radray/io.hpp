@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "radray/params.hpp"
 #include "radray/rt.hpp"
 #include "radray/simulation.hpp"
 
@@ -51,12 +52,19 @@ struct ProblemParams {
   Config rtm;
 };
 
-// params.txt: `key = value` lines; '#' starts a comment.
-ProblemParams read_params(const std::string& path);
+// params.txt: `key = value` lines; '#' starts a comment. With o, the origin
+// of every key and the keys no parser recognised (params.hpp).
+ProblemParams read_params(const std::string& path, ParamOrigins* o = nullptr);
 
 // Sets one params.txt entry (also used for the driver's --set key=value).
-// Unknown keys are ignored, as in the Fortran harness.
-void set_param(ProblemParams& p, const std::string& key, std::string val);
+// False for a key that no parser recognises (nothing is set): an error for
+// --set, a warning for params.txt (the Fortran harness ignores unknown
+// keys). Numbers must be the whole value (params.hpp).
+bool set_param(ProblemParams& p, const std::string& key, std::string val);
+
+// The keys of set_param with the values of p (params_effective.txt; the
+// keys of record_params(ProblemParams()) are the known keys).
+ParamRecord record_params(const ProblemParams& p);
 
 // gas.bin: float32 (9,N,N,N) -> u_gas(1:5), w_gas(1:4)
 void read_gas(const std::string& path, GasGrid& gas);

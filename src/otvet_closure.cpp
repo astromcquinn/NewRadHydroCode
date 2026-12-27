@@ -36,6 +36,7 @@
 // direct light of the sources (tr P, in the same units through q_g) must add
 // up to; this fixes lambda (screen) and lambda_x (cone) with no second solve.
 #include "radray/otvet_closure.hpp"
+#include "radray/params.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -55,12 +56,12 @@ namespace radray {
 
 bool set_otvet_closure_param(Config& c, const std::string& key, const std::string& val) {
   auto pos_int = [&](int lo) {
-    const int v = std::stoi(val);
+    const int v = param_int(key, val);
     if (v < lo) throw std::runtime_error(key + " must be >= " + std::to_string(lo));
     return v;
   };
   auto pos_dbl = [&](double lo, bool strict) {
-    const double v = std::stod(val);
+    const double v = param_double(key, val);
     if (strict ? !(v > lo) : !(v >= lo))
       throw std::runtime_error(key + (strict ? " must be > " : " must be >= ") + std::to_string(lo));
     return v;
@@ -77,7 +78,7 @@ bool set_otvet_closure_param(Config& c, const std::string& key, const std::strin
     return true;
   }
   if (key == "otvet_split") {
-    c.otvet_split = std::stoi(val);
+    c.otvet_split = param_int(key, val);
     if (c.otvet_split != 0 && c.otvet_split != 1) throw std::runtime_error("otvet_split must be 0 or 1");
     return true;
   }
@@ -106,7 +107,7 @@ bool set_otvet_closure_param(Config& c, const std::string& key, const std::strin
     return true;
   }
   if (key == "otvet_cone_budget") {
-    c.otvet_cone_budget = std::stoi(val);
+    c.otvet_cone_budget = param_int(key, val);
     if (c.otvet_cone_budget != 0 && c.otvet_cone_budget != 1)
       throw std::runtime_error("otvet_cone_budget must be 0 or 1");
     return true;
@@ -125,7 +126,7 @@ bool set_otvet_closure_param(Config& c, const std::string& key, const std::strin
     return true;
   }
   if (key == "otvet_background_fix") {
-    const double v = std::stod(val);
+    const double v = param_double(key, val);
     if (!(v == -1 || (v >= 0 && v <= 1)))
       throw std::runtime_error("otvet_background_fix must be -1 (from the box) or in [0, 1]");
     c.otvet_background_fix = v;

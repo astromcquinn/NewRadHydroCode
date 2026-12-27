@@ -974,3 +974,112 @@ without `z_floor` is an error; `make_production.py --T-min` writes
 All stored references and live Fortran comparisons pass unchanged with
 the defaults.
 
+
+## 11. Parameter checks and the record of the effective parameters (2026-12-27)
+
+An audit showed that `rt_driver ... --set legacy_phyics=0 --set
+c_reduced=0.3extra` ran: the misspelled key was ignored without a word and
+the number was read as 0.3 (`radhydro` printed "ignoring parameter" and
+went on; `restart_every=2.9` was read as 2). All four drivers
+(`radhydro`, `rt_driver`, `hydro_driver`, `pm_driver`) now behave as
+follows. No default and no result changes: a run whose parameters were
+valid before reads the same values.
+
+**Unknown keys.**
+
+* `--set key=value` with a key that no parser of that driver knows is an
+  error (exit code 1, nothing is written): `--set: unknown parameter
+  'legacy_phyics' (did you mean legacy_physics?)`. Each driver knows its
+  own keys and those of the parameter groups it parses
+  (`set_*_param`); a key of another driver is unknown (`nsteps` to
+  `radhydro`, `legacy_physics` to `hydro_driver`). `hydro_driver` already
+  refused unknown `--set` keys; `pm_driver` also refuses unknown
+  command-line arguments now, as the others do.
+* An unknown key in `params.txt` is a warning, one line on stderr from
+  the IO rank that lists them all, and the run goes on: a params file
+  shared between drivers, or one written for a later version, keeps
+  working. `--strict-params` makes it an error. (No `params.txt` in the
+  repository or written by `tools/` has such a key; the choice keeps
+  files outside the repository working. The Fortran harness ignores
+  unknown keys silently.)
+* No script in `tests/` or `tools/` passed a `--set` key to a driver that
+  ignored it, so there is no per-driver list of tolerated foreign keys.
+  One group is accepted without effect, as before: `pm_driver` parses the
+  RT backend's keys for `amrex_max_grid_size` and does not use the others.
+
+**Numbers** (`include/radray/params.hpp`: `param_int`, `param_double`).
+The value must be one number and nothing else:
+
+| input | before | now |
+|---|---|---|
+| `c_reduced=0.3extra`, `T_max=1e7K`, `f_esc=0.1.2` | 0.3, 1e7, 0.1 | error |
+| `N=16.9`, `restart_every=2.9` | 16, 2 | error ("not an integer") |
+| `nsteps=1e1`, `N=32d0`, `moment_nsub=4.0` | 1, 32, 4 | error (an integer has no exponent or fraction) |
+| `movie_dz=` (empty) | error with the message `stod` | error naming the key |
+| `c_reduced=nan`, `=inf`, `omegam=nan` | accepted or caught by a range check | error |
+| `--nsteps 1x` | 1 (`atoi`) | error |
+| `c_reduced=3d-1`, `3D-1`, `3.D-1`, `+3.0E-1` | 0.3 | 0.3 |
+| `pm_mlmg_tol=1d-6`, `unsplit_cfl=4d-1` via `--set` | **1 and 4** (the `d` ended the number) | 1e-6 and 0.4 |
+
+Fortran exponents were accepted for some keys only (the RT driver's own
+keys, `radhydro`'s reals parsed with `to_double`, the halo and cosmology
+keys); every real accepts them now. No key accepts NaN or an infinity.
+`fof_min_npart` still takes `20`, `2e1` or `2d1` (it was parsed as a
+real) but not `20.5`. The list values (`zdata1`, `zdata2`,
+`c_reduced_schedule`, `am_norm_z`, `am_norm_dl`, `xray_st`,
+`amrex_refine_box`) are checked entry by entry. Not changed: the files
+`zdata1.txt`/`zdata2.txt`, `sources.txt` and the ICs' `ics_info.txt` are
+read as before.
+
+**Range checks** were added only where a value is certainly wrong:
+`N`, `Ngas` < 1, `box` <= 0 (in `radhydro`; `rt_driver` had it),
+`z_init` <= -1, `nsteps` < 0, `nray_max_factor` < 0. The existing
+checks stay.
+
+**The record.** Every driver writes the parameters in effect before the
+first step, from the IO rank: `radhydro` to
+`<out>/Log/params_effective.txt`, the others to
+`<out>/params_effective.txt`. A new file; no other output changes.
+
+    # radhydro: the effective parameters of this invocation
+    # problem: runs/reion128
+    N = 128  # params.txt
+    c_reduced = 0.3  # --set
+    hydro_scheme = unsplit  # params.txt
+    moment_nsub = 4  # default
+    photon_conserve = 1  # derived: follows legacy_physics
+    zdata1 = 12 10 8 6  # derived: <problem>/zdata1.txt
+    ...
+    # derived quantities (not parameters)
+    derived.Nray_max = 33554432
+    derived.ranks = 1
+    derived.threads = 32
+
+* One `key = value` line for every key the driver knows (222 for
+  `radhydro`), with the value in effect and its origin after `#`:
+  `default`, `params.txt`, `--set` (`--nsteps` for that option), or
+  `derived: ...` for a value that follows another key and was not given
+  (`Ndm`, `photon_conserve`, `photon_consume_dense`, `thermal_floor`,
+  `ra_max`, `dual_e_self` with `thermal_init = recfast`, `movie_z0`,
+  `diag_z0`, the `zdata` lists read from the problem's files). Reals are
+  written in the shortest form that reads back exactly.
+* The lines are valid `params.txt` lines (keys with an empty value apart);
+  the `derived.*` entries at the end are not parameters: the ray pool
+  size, the PM mesh, the directory of the ICs, the checkpoint a restart
+  read, the MPI ranks and the OpenMP threads.
+* `radhydro` writes it into `Log/` with the other per-invocation records:
+  a restart rewrites it (its `run_steps`, ranks and threads may differ,
+  and `derived.restart_from` names the checkpoint), and
+  `tests/restart_check.py`, which compares every file of a restarted run
+  with the uninterrupted one except `Log/`, is not affected.
+* The same list is the driver's list of known keys (the "did you mean"
+  suggestions). A key added to a parser must be added to the matching
+  `record_*_params` function (`src/params.cpp`, `src/io.cpp`,
+  `apps/*.cpp`); the test `params_strict` fails otherwise.
+
+### Tests (label `params`)
+
+| test | what |
+|---|---|
+| `params_parse` (`tests/test_params.cpp`) | `param_int`/`param_double` on valid and malformed input; `set_param` recognised or not, and nothing set by a refused value; every default of the record is accepted by its key and gives the default record again; the unknown-key message; `read_params` origins and unknown keys; the record file |
+| `params_strict` (`tests/params_check.py`) | each driver: a misspelled `--set` key and malformed numbers exit with an error naming the key, before the output directory is created; `rt_driver` with `c_reduced` = `0.3`, `3d-1`, `3.D-1`, `+3.0E-1` writes the same `stats.txt`; an unknown `params.txt` key warns once and is refused with `--strict-params`; `params_effective.txt` holds exactly the keys found in the parsers' sources, with the expected values and origins |

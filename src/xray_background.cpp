@@ -14,6 +14,7 @@
 // emissivity per comoving Mpc^3, cgs inside the transfer integral; masses
 // in Msun/h in the sigma table, Msun for the L_UV(M) relation.
 #include "radray/xray_background.hpp"
+#include "radray/params.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -50,16 +51,7 @@ double hubble_e2(const Cosmology& co, double z) {
 double hubble_cgs(const Cosmology& co, double z) { return H0_cgs * co.hubble0 * std::sqrt(hubble_e2(co, z)); }
 
 // a parameter value that must be one number (trailing blanks allowed)
-double num(const std::string& key, const std::string& v) {
-  try {
-    std::size_t pos = 0;
-    const double x = std::stod(v, &pos);
-    if (v.find_first_not_of(" \t", pos) != std::string::npos) throw std::invalid_argument(v);
-    return x;
-  } catch (const std::exception&) {
-    throw std::runtime_error(key + ": not a number: '" + v + "'");
-  }
-}
+double num(const std::string& key, const std::string& v) { return param_double(key, v); }
 
 // int_0^1 e^{-x t} dt and int_0^1 t e^{-x t} dt
 void exp_weights(double x, double& i0, double& i1) {

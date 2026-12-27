@@ -57,6 +57,7 @@ add_library(radray
   src/amrex_state.cpp
   src/zoom_levels.cpp
   src/thermal_history.cpp
+  src/params.cpp
   src/io.cpp)
 target_include_directories(radray PUBLIC include)
 

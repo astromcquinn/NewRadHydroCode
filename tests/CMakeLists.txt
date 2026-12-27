@@ -2752,6 +2752,27 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
 endif()
 
 # ---------------------------------------------------------------------------
+# Parameters (docs/production_run.md section 11): the numbers are parsed
+# strictly, an unknown --set key is an error, an unknown params.txt key a
+# warning (an error with --strict-params), and every driver writes
+# params_effective.txt
+add_executable(test_params test_params.cpp)
+target_link_libraries(test_params PRIVATE radray)
+add_test(NAME params_parse COMMAND test_params)
+set_tests_properties(params_parse PROPERTIES LABELS "io;params")
+if(Python3_Interpreter_FOUND)
+  set(PARAMS_CHECK_DRIVERS --rt $<TARGET_FILE:rt_driver>)
+  if(TARGET radhydro)
+    list(APPEND PARAMS_CHECK_DRIVERS --radhydro $<TARGET_FILE:radhydro> --hydro $<TARGET_FILE:hydro_driver>
+                --pm $<TARGET_FILE:pm_driver>)
+  endif()
+  add_test(NAME params_strict
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/params_check.py ${PARAMS_CHECK_DRIVERS}
+                   --src ${PROJECT_SOURCE_DIR} --work ${CMAKE_CURRENT_BINARY_DIR}/params_runs)
+  set_tests_properties(params_strict PROPERTIES TIMEOUT 900 LABELS "io;params")
+endif()
+
+# ---------------------------------------------------------------------------
 # OpenMP: every test runs with 2 threads unless it sets OMP_NUM_THREADS
 # itself (ctest -j runs several tests at once; results do not depend on the
 # thread count, see docs/parallel.md and the thread_* tests).

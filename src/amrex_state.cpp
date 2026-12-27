@@ -11,6 +11,7 @@
 // stub. The parameters are documented at their Config fields
 // (include/radray/config.hpp).
 #include "radray/amrex_state.hpp"
+#include "radray/params.hpp"
 
 #include <stdexcept>
 
@@ -43,14 +44,14 @@ bool set_amrex_state_param(Config& c, const std::string& key, const std::string&
   // the cost of a box is cells + amrex_balance_ray_weight * live rays (10: a
   // ray-substep costs about ten cell-substeps at 512^3, docs/stage_d.md)
   if (key == "amrex_balance_ray_weight") {
-    c.amrex_balance_ray_weight = std::stod(val);
+    c.amrex_balance_ray_weight = param_double(key, val);
     if (!(c.amrex_balance_ray_weight >= 0)) throw std::runtime_error("amrex_balance_ray_weight must be >= 0");
     return true;
   }
   // a remap happens when the balance efficiency (mean over max rank cost)
   // would gain more than this
   if (key == "amrex_balance_min_gain") {
-    c.amrex_balance_min_gain = std::stod(val);  // negative: remap at every RT step (tests)
+    c.amrex_balance_min_gain = param_double(key, val);  // negative: remap at every RT step (tests)
     if (!(c.amrex_balance_min_gain >= -1)) throw std::runtime_error("amrex_balance_min_gain must be >= -1");
     return true;
   }

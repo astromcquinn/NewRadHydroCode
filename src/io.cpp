@@ -12,11 +12,15 @@
 // RT method and moment solvers, the RT backend, the plane-parallel mode,
 // the cosmology) go through their set_*_param functions into the Config
 // ProblemParams::rtm, which the drivers copy into the simulation's Config.
-// Unknown keys are ignored, as in the Fortran harness. radhydro has its own
-// parser (apps/radhydro.cpp) that calls the same group functions.
+// set_param says whether a parser recognised the key: an unknown --set key is
+// an error in the drivers, an unknown params.txt key a warning (an error
+// with --strict-params; the Fortran harness ignores unknown keys). The
+// numbers are parsed strictly (params.hpp). radhydro has its own parser
+// (apps/radhydro.cpp) that calls the same group functions.
 #include "radray/io.hpp"
 
 #include "radray/cosmology.hpp"
+#include "radray/params.hpp"
 #include "radray/plane_parallel.hpp"
 
 #include "radray/rt_backend.hpp"
@@ -52,82 +56,83 @@ bool little_endian() {
 }  // namespace
 
 // One `key = value` entry (a params.txt line or a --set argument). The
-// string-valued keys (the dump directory, the method and backend names, the
-// plane-parallel keys) are matched before the Fortran-exponent rewrite
-// below, which would turn a 'd' in their values into 'e'.
-void set_param(ProblemParams& p, const std::string& key_in, std::string val) {
+// numbers are the whole value (param_int, param_double: no trailing
+// characters, no NaN or infinity; Fortran exponents such as 1d-4 in the
+// reals). False for a key that no parser knows; nothing is set then.
+bool set_param(ProblemParams& p, const std::string& key_in, std::string val) {
   const std::string key = trim(key_in);
   val = trim(val);
   if (key == "ray_dump_dir") {
     p.ray_dump_dir = val;
-    return;
+    return true;
   }
-  if (set_rt_method_param(p.rtm, key, val)) return;  // rt_moments.hpp
-  if (set_rt_backend_param(p.rtm, key, val)) return;  // rt_backend.hpp
-  if (set_plane_param(p.rtm, key, val)) return;       // plane_parallel.hpp
-  for (auto& ch : val)
-    if (ch == 'd' || ch == 'D') ch = 'e';  // accept Fortran exponents (1d-4)
-  // from here on the values are numbers (or the share | exposure names)
+  if (set_rt_method_param(p.rtm, key, val)) return true;  // rt_moments.hpp
+  if (set_rt_backend_param(p.rtm, key, val)) return true;  // rt_backend.hpp
+  if (set_plane_param(p.rtm, key, val)) return true;       // plane_parallel.hpp
   // omegam, omegab, hubble0, sigma8, ns, T_min, z_floor (cosmology.hpp)
-  if (set_cosmology_param(p.rtm, key, val)) return;
-  if (key == "N")
-    p.N = std::stoi(val);
-  else if (key == "z_init")
-    p.z_init = std::stod(val);
-  else if (key == "da_sim")
-    p.da_sim = std::stod(val);
-  else if (key == "nsteps")
-    p.nsteps = std::stoi(val);
-  else if (key == "nray_max_factor")  // the ray pool: Nray_max = nray_max_factor * N^3
-    p.nray_max_factor = std::stoi(val);
-  else if (key == "box") {
-    p.box = std::stod(val);
+  if (set_cosmology_param(p.rtm, key, val)) return true;
+  if (key == "N") {
+    p.N = param_int(key, val);
+    if (p.N < 1) throw std::runtime_error("N must be >= 1");
+  } else if (key == "z_init") {
+    p.z_init = param_double(key, val);
+    if (!(p.z_init > -1)) throw std::runtime_error("z_init must be > -1");
+  } else if (key == "da_sim")
+    p.da_sim = param_double(key, val);
+  else if (key == "nsteps") {
+    p.nsteps = param_int(key, val);
+    if (p.nsteps < 0) throw std::runtime_error("nsteps must be >= 0");
+  } else if (key == "nray_max_factor") {  // the ray pool: Nray_max = nray_max_factor * N^3
+    p.nray_max_factor = param_int(key, val);
+    if (p.nray_max_factor < 0) throw std::runtime_error("nray_max_factor must be >= 0");
+  } else if (key == "box") {
+    p.box = param_double(key, val);
     if (!(p.box > 0)) throw std::runtime_error("box must be > 0");
   }
   // the ray snapshots of the compression study (ray_dump.hpp) and the lossy
   // ray-precision experiment (ray_quant.hpp); research only
   else if (key == "ray_dump_every")
-    p.ray_dump_every = std::stoll(val);
+    p.ray_dump_every = param_ll(key, val);
   else if (key == "ray_dump_at")
     p.ray_dump_at = val;
   else if (key == "ray_quant_bits")
-    p.ray_quant_bits = std::stoi(val);
+    p.ray_quant_bits = param_int(key, val);
   else if (key == "ray_quant_dither")
-    p.ray_quant_dither = std::stoi(val);
+    p.ray_quant_dither = param_int(key, val);
   else if (key == "ray_quant_struct")
-    p.ray_quant_struct = std::stoi(val);
+    p.ray_quant_struct = param_int(key, val);
   else if (key == "ray_quant_offbits")
-    p.ray_quant_offbits = std::stoi(val);
+    p.ray_quant_offbits = param_int(key, val);
   // the mirrored legacy flags (also in the Fortran harness) and the C++-only
   // options, each documented at its Config field (config.hpp); the drivers
   // copy them into s.cfg after init_simulation
   else if (key == "legacy_rt") {
-    p.legacy_rt = std::stoi(val);
+    p.legacy_rt = param_int(key, val);
     if (p.legacy_rt != 0 && p.legacy_rt != 1)
       throw std::runtime_error("legacy_rt must be 0 or 1");
   } else if (key == "deterministic_parallel") {
-    p.deterministic_parallel = std::stoi(val);
+    p.deterministic_parallel = param_int(key, val);
     if (p.deterministic_parallel != 0 && p.deterministic_parallel != 1)
       throw std::runtime_error("deterministic_parallel must be 0 or 1");
   } else if (key == "threads") {
-    p.threads = std::stoi(val);
+    p.threads = param_int(key, val);
   } else if (key == "c_reduced") {
-    p.c_reduced = std::stod(val);
+    p.c_reduced = param_double(key, val);
     if (!(p.c_reduced > 0)) throw std::runtime_error("c_reduced must be > 0");
   } else if (key == "ray_rotate") {
-    p.ray_rotate = std::stoi(val);
+    p.ray_rotate = param_int(key, val);
     if (p.ray_rotate < 0 || p.ray_rotate > 3) throw std::runtime_error("ray_rotate must be 0..3");
   } else if (key == "ray_rotate_seed") {
-    p.ray_rotate_seed = std::stoll(val);
+    p.ray_rotate_seed = param_ll(key, val);
   } else if (key == "redshift_per_distance") {
-    p.redshift_per_distance = std::stoi(val);
+    p.redshift_per_distance = param_int(key, val);
     if (p.redshift_per_distance != 0 && p.redshift_per_distance != 1)
       throw std::runtime_error("redshift_per_distance must be 0 or 1");
   } else if (key == "rt_cells_per_substep") {
-    p.rt_cells_per_substep = std::stoi(val);
+    p.rt_cells_per_substep = param_int(key, val);
     if (p.rt_cells_per_substep < 1) throw std::runtime_error("rt_cells_per_substep must be >= 1");
   } else if (key == "nside_merge") {
-    p.nside_merge = std::stoi(val);
+    p.nside_merge = param_int(key, val);
     if (p.nside_merge != 1 && p.nside_merge != 2 && p.nside_merge != 4)
       throw std::runtime_error("nside_merge must be 1, 2 or 4");
   } else if (key == "ray_deposit") {
@@ -138,34 +143,82 @@ void set_param(ProblemParams& p, const std::string& key_in, std::string val) {
     else
       throw std::runtime_error("ray_deposit must be share or exposure");
   } else if (key == "cool_suppress_overdensity") {
-    p.cool_suppress_overdensity = std::stod(val);
+    p.cool_suppress_overdensity = param_double(key, val);
     if (!(p.cool_suppress_overdensity >= 0)) throw std::runtime_error("cool_suppress_overdensity must be >= 0 (0 = off)");
   } else if (key == "sn_heating") {
-    p.sn_heating = std::stoi(val);
+    p.sn_heating = param_int(key, val);
     if (p.sn_heating != 0 && p.sn_heating != 1) throw std::runtime_error("sn_heating must be 0 or 1");
   } else if (key == "photon_conserve") {
-    p.photon_conserve = std::stoi(val);  // -1: follow legacy_physics (the default)
+    p.photon_conserve = param_int(key, val);  // -1: follow legacy_physics (the default)
     if (p.photon_conserve < -1 || p.photon_conserve > 1)
       throw std::runtime_error("photon_conserve must be -1 (follow legacy_physics), 0 or 1");
   } else if (key == "photon_consume_dense") {
-    p.photon_consume_dense = std::stoi(val);  // -1: follow legacy_physics (the default)
+    p.photon_consume_dense = param_int(key, val);  // -1: follow legacy_physics (the default)
     if (p.photon_consume_dense < -1 || p.photon_consume_dense > 1)
       throw std::runtime_error("photon_consume_dense must be -1 (follow legacy_physics), 0 or 1");
   } else if (key == "rt_substep_carry") {
-    p.rt_substep_carry = std::stoi(val);
+    p.rt_substep_carry = param_int(key, val);
     if (p.rt_substep_carry != 0 && p.rt_substep_carry != 1)
       throw std::runtime_error("rt_substep_carry must be 0 or 1");
   } else if (key == "legacy_physics") {
-    p.legacy_physics = std::stoi(val);
+    p.legacy_physics = param_int(key, val);
     if (p.legacy_physics != 0 && p.legacy_physics != 1)
       throw std::runtime_error("legacy_physics must be 0 or 1");
+  } else {
+    return false;
   }
+  return true;
+}
+
+// The keys of set_param with the values of p, in the order of the parser
+// (the keys of a default ProblemParams are rt_driver's known keys).
+ParamRecord record_params(const ProblemParams& p) {
+  ParamRecord r;
+  r.put("N", p.N);
+  r.put("z_init", p.z_init);
+  r.put("da_sim", p.da_sim);
+  r.put("nsteps", p.nsteps);
+  r.put("nray_max_factor", p.nray_max_factor);
+  r.put("box", p.box);
+  r.put("legacy_rt", p.legacy_rt);
+  r.put("legacy_physics", p.legacy_physics);
+  r.put("deterministic_parallel", p.deterministic_parallel);
+  r.put("threads", p.threads);
+  r.put("c_reduced", p.c_reduced);
+  r.put("ray_rotate", p.ray_rotate);
+  r.put("ray_rotate_seed", p.ray_rotate_seed);
+  r.put("redshift_per_distance", p.redshift_per_distance);
+  r.put("rt_cells_per_substep", p.rt_cells_per_substep);
+  r.put("rt_substep_carry", p.rt_substep_carry);
+  r.put("nside_merge", p.nside_merge);
+  r.put("ray_deposit", p.ray_deposit ? "exposure" : "share");
+  r.put("cool_suppress_overdensity", p.cool_suppress_overdensity);
+  r.put("sn_heating", p.sn_heating);
+  // -1 follows legacy_physics: the value in effect
+  r.put("photon_conserve", Config::photon_conserve_effective(p.photon_conserve, p.legacy_physics == 1),
+        p.photon_conserve < 0 ? "derived: follows legacy_physics" : "");
+  r.put("photon_consume_dense", Config::photon_consume_dense_effective(p.photon_consume_dense, p.legacy_physics == 1),
+        p.photon_consume_dense < 0 ? "derived: follows legacy_physics" : "");
+  r.put("ray_dump_dir", p.ray_dump_dir);
+  r.put("ray_dump_every", p.ray_dump_every);
+  r.put("ray_dump_at", p.ray_dump_at);
+  r.put("ray_quant_bits", p.ray_quant_bits);
+  r.put("ray_quant_dither", p.ray_quant_dither);
+  r.put("ray_quant_struct", p.ray_quant_struct);
+  r.put("ray_quant_offbits", p.ray_quant_offbits);
+  record_rt_method_params(r, p.rtm);
+  record_rt_backend_params(r, p.rtm);
+  record_plane_params(r, p.rtm);
+  record_cosmology_params(r, p.rtm);
+  return r;
 }
 
 // params.txt: `key = value` per line, '#' to the end of the line is a
 // comment, lines without '=' are skipped; the defaults of ProblemParams
-// stand for every key not listed.
-ProblemParams read_params(const std::string& path) {
+// stand for every key not listed. With o, the keys' origin and the keys
+// that no parser recognised are recorded (params.hpp); the caller reports
+// them (report_unknown_file_keys).
+ProblemParams read_params(const std::string& path, ParamOrigins* o) {
   std::ifstream in(path);
   if (!in) throw std::runtime_error("cannot open " + path);
   ProblemParams p;
@@ -175,7 +228,13 @@ ProblemParams read_params(const std::string& path) {
     if (h != std::string::npos) line = line.substr(0, h);
     const auto eq = line.find('=');
     if (eq == std::string::npos) continue;
-    set_param(p, line.substr(0, eq), line.substr(eq + 1));
+    const std::string key = trim(line.substr(0, eq));
+    const bool known = set_param(p, key, line.substr(eq + 1));
+    if (!o) continue;
+    if (known)
+      o->origin[key] = "params.txt";
+    else
+      o->unknown_file.push_back(key);
   }
   return p;
 }

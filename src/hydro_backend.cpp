@@ -12,6 +12,7 @@
 // documented at its Config field (include/radray/config.hpp). The level's
 // entry points live in src/amrex/hydro_level.cpp or its stub.
 #include "radray/hydro_backend.hpp"
+#include "radray/params.hpp"
 
 #include <cstdio>
 #include <stdexcept>
@@ -38,7 +39,7 @@ bool set_hydro_backend_param(Config& c, const std::string& key, const std::strin
   // (required with amrex_state = 1, where the three levels share one
   // decomposition, check_amrex_state_param)
   if (key == "amrex_hydro_max_grid_size") {
-    c.amrex_hydro_max_grid_size = std::stoi(val);
+    c.amrex_hydro_max_grid_size = param_int(key, val);
     if (c.amrex_hydro_max_grid_size != 0 && c.amrex_hydro_max_grid_size < 4)
       throw std::runtime_error("amrex_hydro_max_grid_size must be >= 4 (or 0: amrex_max_grid_size)");
     return true;
@@ -50,37 +51,37 @@ bool set_hydro_backend_param(Config& c, const std::string& key, const std::strin
   // amrex_regrid_every counts hydro calls (two per radhydro step); the rest
   // are AMReX's gridding parameters of the refined levels.
   if (key == "amrex_max_level") {
-    c.amrex_max_level = std::stoi(val);
+    c.amrex_max_level = param_int(key, val);
     if (c.amrex_max_level < 0 || c.amrex_max_level > 8) throw std::runtime_error("amrex_max_level must be 0..8");
     return true;
   }
   if (key == "amrex_refine_mass") {
-    c.amrex_refine_mass = std::stod(val);
+    c.amrex_refine_mass = param_double(key, val);
     if (!(c.amrex_refine_mass > 0)) throw std::runtime_error("amrex_refine_mass must be > 0");
     return true;
   }
   if (key == "amrex_regrid_every") {
-    c.amrex_regrid_every = std::stoi(val);
+    c.amrex_regrid_every = param_int(key, val);
     if (c.amrex_regrid_every < 1) throw std::runtime_error("amrex_regrid_every must be >= 1");
     return true;
   }
   if (key == "amrex_fine_max_grid_size") {
-    c.amrex_fine_max_grid_size = std::stoi(val);
+    c.amrex_fine_max_grid_size = param_int(key, val);
     if (c.amrex_fine_max_grid_size < 4) throw std::runtime_error("amrex_fine_max_grid_size must be >= 4");
     return true;
   }
   if (key == "amrex_blocking_factor") {
-    c.amrex_blocking_factor = std::stoi(val);
+    c.amrex_blocking_factor = param_int(key, val);
     if (c.amrex_blocking_factor < 2) throw std::runtime_error("amrex_blocking_factor must be >= 2");
     return true;
   }
   if (key == "amrex_n_error_buf") {
-    c.amrex_n_error_buf = std::stoi(val);
+    c.amrex_n_error_buf = param_int(key, val);
     if (c.amrex_n_error_buf < 0) throw std::runtime_error("amrex_n_error_buf must be >= 0");
     return true;
   }
   if (key == "amrex_grid_eff") {
-    c.amrex_grid_eff = std::stod(val);
+    c.amrex_grid_eff = param_double(key, val);
     if (!(c.amrex_grid_eff > 0 && c.amrex_grid_eff <= 1)) throw std::runtime_error("amrex_grid_eff must be in (0, 1]");
     return true;
   }
@@ -103,7 +104,7 @@ bool set_hydro_backend_param(Config& c, const std::string& key, const std::strin
         std::size_t pos = 0;
         while (pos <= cv.size()) {
           const std::size_t e = cv.find(',', pos);
-          v.push_back(std::stoi(cv.substr(pos, e == std::string::npos ? std::string::npos : e - pos)));
+          v.push_back(param_int(key, cv.substr(pos, e == std::string::npos ? std::string::npos : e - pos)));
           if (e == std::string::npos) break;
           pos = e + 1;
         }
@@ -134,17 +135,17 @@ bool set_hydro_backend_param(Config& c, const std::string& key, const std::strin
   // overdensity sf_overdensity loses min(1, sf_efficiency dt / t_ff) of its
   // mass per hydro call (to a star particle with amrex_state = 1)
   if (key == "sf_overdensity") {
-    c.sf_overdensity = std::stod(val);
+    c.sf_overdensity = param_double(key, val);
     if (!(c.sf_overdensity >= 0)) throw std::runtime_error("sf_overdensity must be >= 0 (0 = off)");
     return true;
   }
   if (key == "sf_efficiency") {
-    c.sf_efficiency = std::stod(val);
+    c.sf_efficiency = param_double(key, val);
     if (!(c.sf_efficiency > 0 && c.sf_efficiency <= 1e6)) throw std::runtime_error("sf_efficiency must be > 0");
     return true;
   }
   if (key == "sf_max_fraction") {
-    c.sf_max_fraction = std::stod(val);
+    c.sf_max_fraction = param_double(key, val);
     if (!(c.sf_max_fraction > 0 && c.sf_max_fraction <= 1))
       throw std::runtime_error("sf_max_fraction must be in (0, 1]");
     return true;
