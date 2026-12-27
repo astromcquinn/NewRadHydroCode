@@ -45,11 +45,45 @@ centre instead (movie_slab = t: 3 x t x N^2 x 4 B per field, 3.1 MB at
 three central planes (the movies show one plane); 0: full cubes.
 """
 import argparse
+import math
 import os
 import subprocess
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
+
+
+def light_per_step_check(a):
+    """Warn where the step caps leave less than one RT substep of light per hydro step.
+
+    x = dl_c / (k dl_rt) * c_reduced (calc_timestep): below 1 every step still takes one
+    substep, so the radiation moves at c_reduced / x (docs/rt_substep_carry.md). Only the
+    caps written here are checked (dt_max_myr, plane_couple_courant), at the slowest speed
+    of the schedule and the last zdata1; the CFL step gives x = c_reduced c / (k cmax).
+    """
+    c_kms = 2.99792458e5
+    om = a.omegam if a.omegam is not None else 0.27
+    h = a.hubble0 if a.hubble0 is not None else 0.70
+    speeds = [a.c_reduced]
+    if a.c_schedule not in ("", "none"):
+        speeds = [float(v) for v in a.c_schedule.split(",")[0::2]]
+    cmin, k = min(speeds), a.rt_cells_per_substep
+    found = []
+    if a.plane_parallel and a.plane_couple_courant > 0:
+        # c_hot of plane_turnon_temp = 2e4 K (timestep_core)
+        c_hot = math.sqrt(5.0 / 3 * 1.380649e-16 * 2e4 * (2 * 0.76 + 3 * 0.24 / 4) / 1.6726e-24) / 1e5
+        found.append((a.plane_couple_courant * cmin * c_kms / (k * c_hot),
+                      f"plane_couple_courant = {a.plane_couple_courant:g}"))
+    if a.dt_max_myr > 0:
+        aa = 1 / (1 + float(a.zdata1.split()[-1]))
+        da = aa * 100e5 * h / 3.0856775807e24 * math.sqrt(om / aa ** 3 + 1 - om) * a.dt_max_myr * 1e6 * 3.15576e7
+        cells = 2 * c_kms / (100 * math.sqrt(om)) * (math.sqrt(aa + da) - math.sqrt(aa)) * a.N / a.box
+        found.append((cells * cmin / k, f"dt_max_myr = {a.dt_max_myr:g} at z = {a.zdata1.split()[-1]}"))
+    for x, what in found:
+        if x < 1:
+            print(f"warning: {what}: light at c_reduced = {cmin:g} crosses {x:.3g} RT substeps "
+                  f"({k} RT cell{'s' if k > 1 else ''} each) per hydro step; every step takes one substep, "
+                  f"so the radiation will move at about {cmin / x:.3g} c (docs/rt_substep_carry.md)")
 
 
 def main():
@@ -260,6 +294,11 @@ def main():
                     help="cap on the hydro step in Myr from the turn-on (0: off; the T4 test)")
     ap.add_argument("--rt-substeps-max", type=int, default=0,
                     help="cap on the RT substeps per hydro step from the turn-on (0: off; the T4 test)")
+    ap.add_argument("--rt-carry-debt-max", type=float, default=0.0,
+                    help="rt_carry_debt_max: the substep carry's debt is at most this many substeps "
+                         "(docs/rt_substep_carry.md; 1.5 is the most one short step can leave; 0: no limit, the default)")
+    ap.add_argument("--rt-light-diag", type=int, default=0, choices=(0, 1),
+                    help="1: rt_light_diag = 1, the light travel of every RT step in timing.txt (output only)")
     a = ap.parse_args()
     if a.plane_parallel:
         # DM20's adaptive speed of light unless given: 0.1 c until x_HI,V < 1 per cent, then 0.01 c
@@ -296,6 +335,7 @@ def main():
     if float(a.zdata1.split()[0]) < 15 and not a.plane_parallel:
         print(f"warning: --zdata1 starts at {a.zdata1.split()[0]}: the RT starts at the first "
               f"zdata1 redshift, so sources before it do not shine; start the list at >= 15")
+    light_per_step_check(a)
     os.makedirs(a.outdir, exist_ok=True)
     ics = os.path.join(a.outdir, "ics")
     if not a.no_ics and not os.path.exists(os.path.join(ics, "u_gas.init")):
@@ -436,6 +476,11 @@ def main():
         lines.append(f"dt_max_myr = {a.dt_max_myr:g}")
     if a.rt_substeps_max > 0:
         lines.append(f"rt_substeps_max = {a.rt_substeps_max}")
+    if a.rt_carry_debt_max > 0:
+        lines += ["# the substep carry's debt limit (docs/rt_substep_carry.md)",
+                  f"rt_carry_debt_max = {a.rt_carry_debt_max:g}"]
+    if a.rt_light_diag:
+        lines.append("rt_light_diag = 1")
     if a.am_params:
         if not a.f_esc > 0:
             sys.exit("--am-params needs --f-esc")

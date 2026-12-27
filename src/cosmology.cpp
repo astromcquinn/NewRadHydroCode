@@ -379,11 +379,28 @@ TimestepInfo timestep_core(const Config& cfg, TimestepMode mode, double da_fixed
   const double dl_sub = dl_rt * cfg.rt_cells_per_substep;  // = dl_rt for k = 1
   t.ns_rt = f::nint(dl_c / dl_rt);
   clk.nstep_rt = f::nint(dl_c / dl_sub * cscale);
+  // the step's light travel for RtLightDiag (output only)
+  t.rt_dl_c = dl_c;
+  t.rt_dl_sub = dl_sub;
+  t.rt_x = dl_c / dl_sub * cscale;
+  t.rt_want = t.rt_x;
+  t.rt_guard = clk.nstep_rt < 1;
   if (cfg.rt_substep_carry) {
     // light substeps of this step plus the remainder of the previous steps
     const double want = dl_c / dl_sub * cscale + clk.rt_carry;
     clk.nstep_rt = f::max(f::nint(want), 1);
     clk.rt_carry = want - clk.nstep_rt;
+    t.rt_want = want;
+    // nint(want) < 1: the step takes one substep although less than half a
+    // substep of light is due, and the carry falls below -0.5. Nothing is
+    // printed here (RtLightDiag counts and warns; docs/rt_substep_carry.md).
+    t.rt_guard = f::nint(want) < 1;
+    // rt_carry_debt_max = D > 0 (config.hpp; default 0 = off): the debt is
+    // at most D substeps; what the rule added beyond it is not repaid
+    if (cfg.rt_carry_debt_max > 0 && clk.rt_carry < -cfg.rt_carry_debt_max) {
+      t.rt_debt_cut = -cfg.rt_carry_debt_max - clk.rt_carry;
+      clk.rt_carry = -cfg.rt_carry_debt_max;
+    }
   }
   if (clk.nstep_rt < 1) {
     // Light (at c_reduced) moves less than half an RT cell in this hydro
@@ -401,8 +418,10 @@ TimestepInfo timestep_core(const Config& cfg, TimestepMode mode, double da_fixed
   // RT steps take a fixed count (no rays to carry); the carry above is kept
   // for the steps after the turn-on
   if (cfg.plane_parallel && cfg.plane_z_re >= 0 && cfg.plane_xray_substeps > 0 &&
-      a < 1 / (1 + cfg.plane_z_re) * (1 - 1e-9))
+      a < 1 / (1 + cfg.plane_z_re) * (1 - 1e-9)) {
     clk.nstep_rt = cfg.plane_xray_substeps;
+    t.rt_fixed = true;
+  }
   clk.dt_rt = clk.dt_sim / clk.nstep_rt;
   clk.dtyr_rt = clk.dt_yr * (clk.dt_rt / clk.dt_sim);
   clk.dtsec_rt = clk.dt_sec * (clk.dt_rt / clk.dt_sim);
@@ -464,8 +483,89 @@ TimestepInfo calc_timestep(const Config& cfg, const Units& u, TimestepMode mode,
   return t;
 }
 
-int calc_timestep(const Config& cfg, double da_fixed, SimClock& clk) {
-  return timestep_core(cfg, TimestepMode::Fixed, da_fixed, clk).ns_rt;
+int calc_timestep(const Config& cfg, double da_fixed, SimClock& clk, TimestepInfo* info) {
+  const TimestepInfo t = timestep_core(cfg, TimestepMode::Fixed, da_fixed, clk);
+  if (info) *info = t;
+  return t.ns_rt;
+}
+
+// RtLightDiag (cosmology.hpp; docs/rt_substep_carry.md)
+bool RtLightDiag::add(const Config& cfg, const SimClock& clk_, const TimestepInfo& t) {
+  if (t.rt_fixed) return false;
+  ++steps;
+  istep = clk_.istep;
+  nstep_rt = clk_.nstep_rt;
+  x = t.rt_x;
+  want = t.rt_want;
+  guard = t.rt_guard;
+  c_req = cfg.c_reduced;
+  c_eff = t.rt_dl_c > 0 ? nstep_rt * t.rt_dl_sub / t.rt_dl_c : 0.0;
+  light += t.rt_dl_c;
+  requested += cfg.c_reduced * t.rt_dl_c;
+  actual += nstep_rt * t.rt_dl_sub;
+  if (steps == 1 || x < x_min) x_min = x;
+  if (x < 1) ++low_steps;
+  carry = cfg.rt_substep_carry ? clk_.rt_carry : 0.0;
+  if (steps == 1 || carry < carry_min) carry_min = carry;
+  if (steps == 1 || carry > carry_max) carry_max = carry;
+  debt_cut += t.rt_debt_cut;
+  if (!guard) {
+    guard_run = 0;
+    return false;
+  }
+  ++guard_steps;
+  ++guard_run;
+  if (guard_run > guard_run_max) guard_run_max = guard_run;
+  if (!cfg.rt_substep_carry) return false;  // calc_timestep warned (every step)
+  long p = 1;
+  while (p < guard_steps) p *= 10;
+  return p == guard_steps;
+}
+
+std::string RtLightDiag::warning(const Config& cfg) const {
+  char buf[640];
+  std::snprintf(buf, sizeof buf,
+                " calc_timestep: warning: step %d: light moves %.3g RT substeps (of %d RT cell%s) in "
+                "this hydro step at c_reduced = %g and the substep carry is %.3g; the step takes one "
+                "substep, so the radiation moves at %.3g c in it (rt_substep_carry = 1; %ld such "
+                "step%s so far, the next warning at %ld; docs/rt_substep_carry.md)\n",
+                istep, x, cfg.rt_cells_per_substep, cfg.rt_cells_per_substep == 1 ? "" : "s", c_req,
+                carry, c_eff, guard_steps, guard_steps == 1 ? "" : "s", 10 * guard_steps);
+  return buf;
+}
+
+std::string RtLightDiag::step_header() {
+  return "rt_light_step istep c_req c_eff x want nstep_rt guard carry requested_Mpc_h actual_Mpc_h "
+         "guard_steps carry_min";
+}
+
+std::string RtLightDiag::step_line(const Config& cfg) const {
+  const double mpch = Mpc2cm / cfg.cosmo.hubble0;  // cm per comoving Mpc/h
+  char buf[512];
+  std::snprintf(buf, sizeof buf, "rt_light_step %d %.6g %.6g %.6g %.6g %d %d %.6g %.8g %.8g %ld %.6g",
+                istep, c_req, c_eff, x, want, nstep_rt, guard ? 1 : 0, carry, requested / mpch,
+                actual / mpch, guard_steps, carry_min);
+  return buf;
+}
+
+std::string RtLightDiag::summary(const Config& cfg) const {
+  const double mpch = Mpc2cm / cfg.cosmo.hubble0;
+  char buf[768];
+  std::snprintf(buf, sizeof buf,
+                "rt_light steps %ld requested_Mpc_h %.8g actual_Mpc_h %.8g actual_over_requested %.6g "
+                "c_req_mean %.6g c_eff_mean %.6g guard_steps %ld guard_run_max %ld x_lt_1_steps %ld "
+                "x_min %.6g carry %.6g carry_min %.6g carry_max %.6g debt_cut %.6g",
+                steps, requested / mpch, actual / mpch, requested > 0 ? actual / requested : 0.0,
+                light > 0 ? requested / light : 0.0, light > 0 ? actual / light : 0.0, guard_steps,
+                guard_run_max, low_steps, x_min, carry, carry_min, carry_max, debt_cut);
+  return buf;
+}
+
+void check_rt_carry_param(const Config& cfg) {
+  if (cfg.rt_carry_debt_max == 0) return;
+  if (!(cfg.rt_carry_debt_max >= 0.5))
+    throw std::runtime_error("rt_carry_debt_max must be 0 (off) or >= 0.5 substeps");
+  if (!cfg.rt_substep_carry) throw std::runtime_error("rt_carry_debt_max needs rt_substep_carry = 1");
 }
 
 double rt_path_fraction(const Config& cfg, const SimClock& clk) {
@@ -521,6 +621,20 @@ bool set_cosmology_param(Config& cfg, const std::string& key, const std::string&
     cfg.T_max_low_z = v == 1;
     return true;
   }
+  // the substep carry's debt limit and the light-travel record
+  // (docs/rt_substep_carry.md); checked by check_rt_carry_param
+  if (key == "rt_carry_debt_max") {
+    const double v = std::stod(val);
+    if (!(v == 0 || v >= 0.5)) throw std::runtime_error("rt_carry_debt_max must be 0 (off) or >= 0.5 substeps");
+    cfg.rt_carry_debt_max = v;
+    return true;
+  }
+  if (key == "rt_light_diag") {
+    const int v = std::stoi(val);
+    if (v != 0 && v != 1) throw std::runtime_error("rt_light_diag must be 0 or 1");
+    cfg.rt_light_diag = v == 1;
+    return true;
+  }
   if (key == "T_min" || key == "z_floor") {
     std::size_t n = 0;
     const double v = std::stod(val, &n);
@@ -542,6 +656,8 @@ void copy_cosmology_param(const Config& from, Config& to) {
   to.z_floor = from.z_floor;
   to.T_max = from.T_max;
   to.T_max_low_z = from.T_max_low_z;
+  to.rt_carry_debt_max = from.rt_carry_debt_max;
+  to.rt_light_diag = from.rt_light_diag;
   if (to.T_min > 0 && !(to.z_floor >= 0))
     throw std::runtime_error("T_min > 0 needs z_floor >= 0: the floor applies at z < z_floor");
 }

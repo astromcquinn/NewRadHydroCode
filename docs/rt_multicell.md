@@ -109,8 +109,9 @@ substep that crosses the frame redshift: k times coarser in time).
 Restrictions: `legacy_rt = 0` (the legacy mode is the Fortran's, and its 3
 segments cannot cover even one cell, B8), `rt_method = rays` (the moment
 solvers keep k = 1 and refuse k > 1), 1 ≤ k ≤ 16. **Light must cross at
-least k cells per hydro step**: otherwise the nstep_rt ≥ 1 guard (with the
-substep carry it is applied silently) makes the radiation faster than ĉ.
+least k cells per hydro step**: otherwise the nstep_rt ≥ 1 guard makes the
+radiation faster than ĉ (with the substep carry it was applied silently
+until 2026-12-27; now it warns and is recorded, `docs/rt_substep_carry.md`).
 The `ifront_rsla` problem at 0.1c has 2.3 cells of light per hydro step, so
 k = 4 runs at 1.7 ĉ there (§4).
 
@@ -777,7 +778,7 @@ and printed in the summary line only when not the default):
 
 | key | default | meaning |
 |---|---|---|
-| `rt_cells_per_substep` | 1 (original) | k, 1–16; `legacy_rt = 0` and `rt_method = rays` only, refused otherwise; light should cross ≥ k cells per hydro step (§1.2; the ≥ 1 guard warns only without `rt_substep_carry`) |
+| `rt_cells_per_substep` | 1 (original) | k, 1–16; `legacy_rt = 0` and `rt_method = rays` only, refused otherwise; light should cross ≥ k cells per hydro step (§1.2; the ≥ 1 guard warns in every such step without `rt_substep_carry`, and at the 1st, 10th, 100th, … with it, `docs/rt_substep_carry.md`) |
 | `photon_conserve` | −1 = follow `legacy_physics` (on with the fixed physics since 2026-10-14; 0 = original) | iterate `photo_gas_cell` until no frequency group is photon-limited (B17, §2.1); any k, both legacy modes |
 | `ray_deposit` | `share` (original) | `exposure`: §2.2; `legacy_rt = 0` |
 

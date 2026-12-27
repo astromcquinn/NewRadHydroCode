@@ -829,6 +829,7 @@ int main(int argc, char** argv) {
       if (s.cfg.legacy_rt) throw std::runtime_error("rt_substep_carry requires legacy_rt = 0");
       s.cfg.rt_substep_carry = true;
     }
+    check_rt_carry_param(s.cfg);  // rt_carry_debt_max (docs/rt_substep_carry.md)
     s.raylog = io ? &raylog : nullptr;
     s.out = out;
     const Config& cfg = s.cfg;
@@ -2175,6 +2176,11 @@ int main(int argc, char** argv) {
     if (restart_from.empty())
       timing << "# istep redshift nstep_rt Nsource nray_active t_hydro t_pm t_halos t_rt "
                 "t_summaries t_io t_total [s, this step]\n";
+    // The light travel of the radiation against c_reduced (RtLightDiag,
+    // docs/rt_substep_carry.md): output only, not in the checkpoints (the
+    // sums of a restarted run start at the restart)
+    RtLightDiag rtl;
+    if (cfg.rt_light_diag) timing << "# " << RtLightDiag::step_header() << "\n";
 
     // ------------------------------------------------------------------
     // Time stepping
@@ -2189,6 +2195,7 @@ int main(int argc, char** argv) {
 
       calc_sim_var(cfg, s.clk, s.units);
       apply_sched();
+      bool rt_ran = false;  // the rays (or moments) are transported in this step
       // land_outputs = 1: the step ends on the next zdata1 output (config.hpp)
       s.cfg.land_a = (cfg.land_outputs && idata1 <= Ndata1) ? adata1[idata1 - 1] : 0.0;
       const TimestepInfo ti =
@@ -2274,6 +2281,7 @@ int main(int argc, char** argv) {
             balance_log(moved, e0, e1);
           }
           radiative_transfer(s);
+          rt_ran = s.plane.active;  // not the X-ray-only steps before the turn-on
           T.rt += std::chrono::duration<double>(Clock::now() - th).count();
         }
       } else if (idata1 > 1) {
@@ -2302,9 +2310,13 @@ int main(int argc, char** argv) {
           }
           if (P.tensor_dump && data1_out) tensor_diag_begin(s);  // diagnostic
           radiative_transfer(s);
+          rt_ran = true;
           T.rt += std::chrono::duration<double>(Clock::now() - th).count();
         }
       }
+      // the step's light travel; the warning calc_timestep cannot give with
+      // rt_substep_carry = 1 (the 1st, 10th, 100th, ... step the rule acts in)
+      if (rt_ran && rtl.add(cfg, s.clk, ti) && io) std::fputs(rtl.warning(cfg).c_str(), stderr);
 
       // Summarize variables
       summaries();
@@ -2420,7 +2432,9 @@ int main(int argc, char** argv) {
                       static_cast<long long>(s.rays.Nray - s.rays.save.nfree),
                       T.hydro - T0.hydro, T.pm - T0.pm, T.halos - T0.halos, T.rt - T0.rt,
                       T.summaries - T0.summaries, T.io - T0.io, tstep);
-        timing << buf << std::flush;
+        timing << buf;
+        if (cfg.rt_light_diag && rt_ran) timing << "# " << rtl.step_line(cfg) << "\n";
+        timing << std::flush;
         if (quiet && io) {
           std::printf(" step %4d  z = %9.5f  nstep_rt = %5d  Nsource = %5lld  %.3f s\n",
                       s.clk.istep, s.clk.redshift, s.clk.nstep_rt,
@@ -2506,6 +2520,9 @@ int main(int argc, char** argv) {
       if (use_amrex_hydro(cfg)) std::printf(" %s\n", amrex_hydro_timers().c_str());
       if (cfg.amrex_balance) std::printf(" balance: remapped in %lld of %lld RT steps\n",
                                          static_cast<long long>(balance_moves), static_cast<long long>(s.clk.istep));
+      // only when there is something to report, so that the output of the
+      // other runs is the one of before
+      if (rtl.guard_steps > 0 || cfg.rt_light_diag) std::printf(" %s\n", rtl.summary(cfg).c_str());
       if (output_write_failures() > 0)
         std::fprintf(stderr, "radhydro: error: %lld snapshot/movie writes failed during the run (see above)\n",
                      output_write_failures());
@@ -2536,6 +2553,7 @@ int main(int argc, char** argv) {
                << " gas_fraction " << U.sink_mass / static_cast<double>(cfg.Ncell) << "\n";
     }
     timing << "# " << format_rt_timers(s.timers) << "\n";
+    if (rtl.steps > 0) timing << "# " << rtl.summary(cfg) << "\n";
     if (use_amrex_hydro(cfg)) timing << "# " << amrex_hydro_timers() << "\n";
     timing << "# total " << total << " hydro " << T.hydro << " pm " << T.pm << " pk " << T.pk
            << " halos " << T.halos << " rt " << T.rt << " summaries " << T.summaries << " io "

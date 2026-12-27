@@ -115,6 +115,7 @@ int main(int argc, char** argv) {
     // The runtime cosmology and the preheating floor (cosmology.hpp);
     // init_simulation set the clock in the default cosmology: again here
     copy_cosmology_param(P.rtm, s.cfg);
+    check_rt_carry_param(s.cfg);  // rt_carry_debt_max (docs/rt_substep_carry.md)
     init_variables(s.cfg.cosmo, P.z_init, s.clk);
     calc_sim_var(s.cfg, s.clk, s.units);
     copy_rt_backend_param(P.rtm, s.cfg);  // rt_backend = serial | amrex
@@ -181,10 +182,18 @@ int main(int argc, char** argv) {
 
     calc_sim_var(s.cfg, s.clk, s.units);
     if (io) plane_write_spectrum(odir, s);  // plane_parallel = 1: the bins and fluxes
+    // The light travel of the radiation against c_reduced (RtLightDiag,
+    // docs/rt_substep_carry.md): output only
+    RtLightDiag rtl;
+    if (io && s.cfg.rt_light_diag) std::cout << " " << RtLightDiag::step_header() << "\n";
     for (int step = 1; step <= P.nsteps; ++step) {
       calc_sim_var(s.cfg, s.clk, s.units);
       const double z1 = s.clk.redshift;
-      calc_timestep(s.cfg, P.da_sim, s.clk);
+      TimestepInfo ti;
+      calc_timestep(s.cfg, P.da_sim, s.clk, &ti);
+      // the warning calc_timestep cannot give with rt_substep_carry = 1 (the
+      // 1st, 10th, 100th, ... step the at-least-one-substep rule acts in)
+      if (rtl.add(s.cfg, s.clk, ti) && io) std::fputs(rtl.warning(s.cfg).c_str(), stderr);
       advance_clock_hydro_step(s.cfg, s.clk, s.units);
       calc_halo(s, sources);
       radiative_transfer(s);
@@ -194,6 +203,7 @@ int main(int argc, char** argv) {
                   << " Redshift     : " << z1 << " -> " << s.clk.redshift << "\n"
                   << " RT           : " << s.clk.nstep_rt << "  dtyr_rt = "
                   << static_cast<float>(s.clk.dtyr_rt) << "\n";
+      if (io && s.cfg.rt_light_diag) std::cout << " " << rtl.step_line(s.cfg) << "\n";
       summarize_rt(s);
 
       if (io) {
@@ -211,7 +221,9 @@ int main(int argc, char** argv) {
       std::cout << "\n Simulation completed in " << secs << " s\n " << format_rt_timers(s.timers)
                 << "\n ray pool guard: split limited in " << s.rays.npool_limited
                 << " substeps, merging forced in " << s.rays.npool_forced << "\n"
-                << (use_amrex(s.cfg) ? " " + amrex_rt_timers(s) + "\n" : std::string());
+                << (use_amrex(s.cfg) ? " " + amrex_rt_timers(s) + "\n" : std::string())
+                // only when there is something to report (the output of the other runs is unchanged)
+                << (rtl.guard_steps > 0 || s.cfg.rt_light_diag ? " " + rtl.summary(s.cfg) + "\n" : std::string());
   } catch (const std::exception& e) {
     std::fprintf(stderr, "rt_driver: error: %s\n", e.what());
     backend_abort(1);  // more than one rank: end the job (the others would wait)

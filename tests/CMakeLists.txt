@@ -417,6 +417,23 @@ if(Python3_Interpreter_FOUND)
                    ${CMAKE_CURRENT_BINARY_DIR}/redshift_distance)
   set_tests_properties(redshift_distance_smoke PROPERTIES TIMEOUT 600 LABELS physics)
 
+  # The at-least-one-substep rule of calc_timestep with rt_substep_carry = 1
+  # (docs/rt_substep_carry.md): the light-travel record (TimestepInfo::rt_*,
+  # RtLightDiag), the warning, and the debt limit rt_carry_debt_max. The
+  # unit test; then rt_driver (and radhydro's timing.txt, with the PM)
+  add_executable(test_rt_substep_carry test_rt_substep_carry.cpp)
+  target_link_libraries(test_rt_substep_carry PRIVATE radray)
+  add_test(NAME rt_substep_carry COMMAND test_rt_substep_carry)
+  set(RT_CARRY_FULL "")
+  if(RADRAY_HAVE_PM)
+    set(RT_CARRY_FULL $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke)
+  endif()
+  add_test(NAME rt_substep_carry_smoke
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rt_substep_carry_check.py
+                   $<TARGET_FILE:rt_driver> ${CMAKE_CURRENT_SOURCE_DIR}/problems/uniform_1src
+                   ${CMAKE_CURRENT_BINARY_DIR}/rt_substep_carry ${RT_CARRY_FULL})
+  set_tests_properties(rt_substep_carry_smoke PROPERTIES TIMEOUT 600 LABELS physics)
+
   # (radhydro: built only with FFTW3f, RADRAY_HAVE_PM)
   if(RADRAY_HAVE_PM)
   # cool_suppress_overdensity (Stage F, docs/stage_f.md section 2): 200 is
