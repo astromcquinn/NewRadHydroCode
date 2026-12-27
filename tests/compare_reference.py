@@ -8,11 +8,16 @@ For every step_* directory of REF_DIR and every file in it:
   stats.txt, rt_stats.txt   every numeric value must agree to rtol
                             (default 0: identical doubles; both sides
                             print 17 significant digits)
+A NaN agrees with a NaN, an infinity with the same infinity and +0 with -0.
+A NaN or an infinity against anything else is a mismatch with every rtol
+(its relative difference is reported as inf), as tools/compare/compare.py
+has it for the stats.
 Files present only in NEW_DIR are ignored (the stored reference subset in
 reference/harness/outputs has fields for the last step only).
 Exit 0 if everything agrees, 1 otherwise, 2 on missing files.
 """
 import glob
+import math
 import os
 import sys
 
@@ -27,9 +32,23 @@ def parse(fn):
     return d
 
 
+def rel_diff(x, y):
+    """|x - y| / max(|x|, |y|); 0 for the same number (equal, or both NaN),
+    inf for a difference no tolerance covers: a NaN or an infinity on one
+    side only, infinities of opposite sign. (The plain formula gives NaN
+    there, and a NaN compares false with every tolerance.)"""
+    if x == y or (math.isnan(x) and math.isnan(y)):
+        return 0.0
+    if not (math.isfinite(x) and math.isfinite(y)):
+        return math.inf
+    return abs(x - y) / max(abs(x), abs(y))
+
+
 def main():
     ref, new = sys.argv[1], sys.argv[2]
     rtol = float(sys.argv[3]) if len(sys.argv) > 3 else 0.0
+    if not (rtol >= 0.0 and math.isfinite(rtol)):
+        sys.exit(f"rtol = {rtol}: the tolerance must be finite and >= 0")
     steps = sorted(glob.glob(os.path.join(ref, "step_*")))
     if not steps:
         print("no steps in", ref)
@@ -58,10 +77,10 @@ def main():
                         continue
                     for x, y in zip(va, vb):
                         nval += 1
-                        r = 0.0 if x == y else abs(x - y) / max(abs(x), abs(y))
+                        r = rel_diff(x, y)
                         key = f"{fn}:{k}"
                         worst[key] = max(worst.get(key, 0.0), r)
-                        if r > rtol:
+                        if not (r <= rtol):
                             bad.append(f"{step}/{fn}: {k} ref={x!r} new={y!r} rel={r:.3e}")
     print(f"{ref}: {len(steps)} steps, {nbin} binary files, {nval} stat values compared")
     nonzero = {k: v for k, v in worst.items() if v > 0}
