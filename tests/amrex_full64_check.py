@@ -114,11 +114,11 @@ def main():
             continue
         b = read_kv(bp)
         for k in worst:
-            if a[k] > 1e-3:
-                worst[k] = max(worst[k], abs(b[k] / a[k] - 1))
+            if not (a[k] <= 1e-3):  # np.maximum keeps a NaN, max() drops it
+                worst[k] = float(np.maximum(worst[k], abs(b[k] / a[k] - 1)))
     for k, v in worst.items():
         print(f"  {k:7s} max rel diff {v:.3e} (tol {tol[k]})")
-        if v > tol[k]:
+        if not (v <= tol[k]):  # a NaN fails
             bad.append(f"{k} differs by {v:.3e}")
     # tau_es from the frames
     sys.path.insert(0, os.path.join(tools, "analysis"))
@@ -131,7 +131,7 @@ def main():
         taus[name] = reion.tau_history(z, xM)[1][-1]
     dtau = abs(taus["amrex"] / taus["serial"] - 1)
     print(f"  tau_es  serial {taus['serial']:.5f} amrex {taus['amrex']:.5f} rel diff {dtau:.3e} (tol {tol['tau']})")
-    if dtau > tol["tau"]:
+    if not (dtau <= tol["tau"]):
         bad.append(f"tau_es differs by {dtau:.3e}")
     # per-cell fields of the last step
     last = steps[-1]
@@ -141,7 +141,7 @@ def main():
         y = np.fromfile(os.path.join(work, "amrex", last, f + ".bin"), dtype="<f4").astype(float)
         rms = np.sqrt(np.mean((y - x) ** 2)) / np.sqrt(np.mean(x ** 2))
         print(f"  {f:5s} last step rms rel diff {rms:.3e} (tol {tol[key]})")
-        if rms > tol[key]:
+        if not (rms <= tol[key]):
             bad.append(f"{f} rms differs by {rms:.3e}")
     for x in bad:
         print("  FAIL", x)

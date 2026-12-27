@@ -232,7 +232,7 @@ def check_sound(root, fails):
     print(f"sound_x: t = {ts[-1]:.3f}, phase speed {c_meas:.5f} (expected c0+vbx = "
           f"{c0 + vbx:.3f}, rel err {rel:+.2e}), amplitude {amp[0]:.3e} -> {amp[-1]:.3e} "
           f"(ratio {decay:.4f})")
-    if abs(rel) > 0.02:
+    if not (abs(rel) <= 0.02):  # a NaN fails
         fails.append(f"sound_x: phase speed off by {rel:.3e}")
     if not (0.8 < decay <= 1.0001):
         fails.append(f"sound_x: amplitude ratio {decay}")
@@ -258,13 +258,13 @@ def check_conservation(root, fails):
               f"w {dw.max():.2e}")
         # mass: conservative fluxes, only float32 round-off (and the
         # Dgas_min clamps of smooth_cells/summarize_gas, none here)
-        if abs(dm) > 1e-6:
+        if not (abs(dm) <= 1e-6):  # a NaN fails, here and below
             fails.append(f"{name}: mass not conserved ({dm:.3e})")
         # lab-frame momentum and energy are NOT conserved exactly by the MF
         # scheme (frame-velocity source terms, the T floor of check_temp,
         # smooth_cells); require only that the drift stays small
         tol = 1e-6 if name.startswith("sound") else 1e-2
-        if dp > tol or abs(de) > tol:
+        if not (dp <= tol and abs(de) <= tol):
             fails.append(f"{name}: momentum/energy drift {dp:.3e} / {de:.3e} > {tol}")
 
 

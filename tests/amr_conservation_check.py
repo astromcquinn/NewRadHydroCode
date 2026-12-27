@@ -63,7 +63,7 @@ def main():
                 scale = max(scale, abs(r["mass"][0]) * 1e-3)  # momenta sum to ~0: relative to a velocity scale
             tol = a.energy_rtol if (k == "energy" and a.energy_rtol is not None) else a.rtol
             for x, y in zip(r[k], n[k]):
-                if abs(x - y) > tol * scale:
+                if not (abs(x - y) <= tol * scale):  # a NaN fails
                     print(f"{s}: {k} {x!r} vs {y!r} (diff {abs(x - y):.3e}, allowed {tol * scale:.3e})")
                     bad += 1
     if a.levels > 0:

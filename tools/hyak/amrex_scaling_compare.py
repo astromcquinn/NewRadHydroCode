@@ -55,7 +55,7 @@ def main():
             rel = np.abs(y - x) / np.maximum(np.abs(x), 1e-6 * np.max(np.abs(x)))
         frac = np.mean(rel > a.rtol)
         print(f"  {f[:-4]:8s} {rms:9.3e} {rel.max():9.3e} {frac:9.3e}  ({x.size})")
-        if rms > a.rtol:
+        if not (rms <= a.rtol):  # a NaN fails
             bad.append(f)
     # stats.txt: the lines that differ
     try:
