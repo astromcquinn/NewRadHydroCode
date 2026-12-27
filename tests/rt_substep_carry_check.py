@@ -70,7 +70,7 @@ def tree(d, skip=()):
     for root, _, fs in os.walk(d):
         for f in fs:
             rel = os.path.relpath(os.path.join(root, f), d)
-            if rel not in skip:
+            if rel not in skip and f != "params_effective.txt":  # names the flags compared
                 out.append(rel)
     return sorted(out)
 
