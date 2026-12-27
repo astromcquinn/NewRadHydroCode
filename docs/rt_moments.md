@@ -3538,3 +3538,13 @@ Nothing is written into the paper's repository.
 **Not done:** the split run with injection 2 (not asked; the paper's
 split stays at 1); the refined pair (the user's decision); the second
 order at 256³; the code's default (`moment_inject = 1`, unchanged).
+
+## Ray pool (2026-12-27)
+
+`rt_method = m1 | otvet` reserves no ray pool, with any backend and in both
+drivers: `nray_max_factor` and the int32 link limit (`nray_max_factor`·N³ <
+2³¹) apply to the rays only. Before, the serial moments reserved the pool as
+virtual memory (11.5 GB at 32³ with a factor of 4000, about 17 MB resident)
+and refused to start above the limit. The results are unchanged (ctest
+`moment_pool`). A checkpoint still records `Nray_max`, so a restart needs the
+same `nray_max_factor`.

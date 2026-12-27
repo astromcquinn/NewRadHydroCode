@@ -128,7 +128,7 @@ int main(int argc, char** argv) {
 
     auto sim = std::make_unique<Simulation>();
     Simulation& s = *sim;
-    init_simulation(s, P.N, P.nray_max_factor, P.z_init, P.box);
+    init_simulation(s, P.N, P.nray_max_factor, P.z_init, P.box, P.rtm.rt_method);
     s.cfg.legacy_rt = (P.legacy_rt == 1);
     s.cfg.legacy_physics = (P.legacy_physics == 1);
     s.cfg.c_reduced = P.c_reduced;

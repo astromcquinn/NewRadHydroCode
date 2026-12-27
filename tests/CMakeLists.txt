@@ -2923,3 +2923,11 @@ endforeach()
 if(RADRAY_HAVE_PM)
   add_subdirectory(hydro_suite)
 endif()
+
+# The moment methods hold no rays: nray_max_factor does not limit them
+if(Python3_Interpreter_FOUND)
+  add_test(NAME moment_pool
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/moment_pool_check.py $<TARGET_FILE:rt_driver>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/problems/uniform_1src ${CMAKE_CURRENT_BINARY_DIR}/moment_pool_runs)
+  set_tests_properties(moment_pool PROPERTIES TIMEOUT 600)
+endif()

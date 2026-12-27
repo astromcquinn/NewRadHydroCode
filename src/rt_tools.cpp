@@ -301,8 +301,9 @@ void init_rt(Simulation& s) {
   calc_atomic_rates(s.rates, s.cfg.legacy_physics);
 }
 
-void init_simulation(Simulation& s, int N, int nray_max_factor, double z_init, double box) {
+void init_simulation(Simulation& s, int N, int nray_max_factor, double z_init, double box, RTMethod method) {
   s.cfg = Config::make(N, nray_max_factor, -1, box);
+  s.cfg.rt_method = method;  // before init_ray_tracing: the moments need no ray pool
   init_variables(s.cfg.cosmo, z_init, s.clk);
   init_domain_rt(s.cfg, s.dom);
   s.gas.allocate(s.cfg.Ngas);
@@ -460,7 +461,7 @@ void radiative_transfer(Simulation& s) {
 
     const std::int64_t nr = s.rays.Nray - s.rays.save.nfree;
     const float fnr = static_cast<float>(static_cast<double>(nr) /
-                                         static_cast<double>(s.rays.Nray_max));
+                                         static_cast<double>(s.cfg.Nray_max));
     if (L && moments) {
       // rt_method = m1 | otvet (rt_moments.hpp): no rays
       *L << " Sources    : " << s.rt_save.nsfill << " "
@@ -1421,8 +1422,8 @@ void summarize_rt(Simulation& s) {
      << static_cast<float>(v.nsfill / s.cfg.nrtcr) << "\n";
   *O << " RT      : " << s.cfg.Nrtc << " " << v.ngfill << " "
      << static_cast<float>(v.ngfill / s.cfg.nrtcr) << "\n";
-  *O << " Ray     : " << s.rays.Nray_max << " " << s.rays.Nray << " "
-     << static_cast<float>(s.rays.Nray / static_cast<double>(s.rays.Nray_max)) << "\n";
+  *O << " Ray     : " << s.cfg.Nray_max << " " << s.rays.Nray << " "
+     << static_cast<float>(s.rays.Nray / static_cast<double>(s.cfg.Nray_max)) << "\n";
   *O << " Luv     : " << static_cast<float>(v.Luv) << "\n";
   *O << " SFR     : " << static_cast<float>(v.sfr) << "\n";
   arr("ngam    : ", v.ngam);
