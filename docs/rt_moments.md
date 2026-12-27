@@ -1640,6 +1640,101 @@ at 512³; the 256³ result of §8.1 was not re-examined (its 20 % is at the
 fundamental mode of a 20 Mpc/h box, and why it differs from this box is
 not established).
 
+### 8.13 How cheap can the rays be made, and what do they lose
+
+*Asked by the user on 2026-12-27, for the closure paper (which is not
+changed). Scripts: `tools/hyak/ray_cost.sh` (the runs),
+`tools/analysis/ray_cost_stats.py` (logs and timers),
+`tools/analysis/ray_cost_table.py` (the table). Runs:
+`$RUNS/raycost_N256_*`, `$RUNS/reion512late_rc_*`; analysis in
+`$RUNS/raycost/ana`. **State: step 0 and the keys done; the 256³ scan
+(step 1) running.***
+
+RESULT_PLACEHOLDER
+
+**Step 0: where the time goes** (no new runs; `ray_cost_stats.py --fit` on
+the logs of the paper's runs, 512³, 40 Mpc/h, one cpu-g2 node, 192
+threads; data: `docs/figures/ray_cost_step0.txt`).
+
+| | Rays `reion512late` (f = 15) | Rays `reion512late_f64` | M1 `reion512late_m1` (`moment_inject = 1`) | M1 `reion512late_m1_fc` (`moment_inject = 2`) |
+|---|---|---|---|---|
+| binary | `rt_late512_bin2` (6658086) | `rayf64/bin_build64` (2456dcc) | `rt_late512_bin2` | `inject2-suite` build, injection not threaded |
+| wall | 20:59 h | 45:33 h | 9:10 h | 12:16 h |
+| RT [s] | 51 230 | 115 154 | 21 894 | 31 848 |
+| `ray_tracing_1` (rays: emission, merging, splitting, deposit; moments: injection and transport) | 20 770 (40.5 %) | 51 214 | 10 680 (48.8 %) | 20 188 (63.4 %) |
+| `ray_tracing_3` (rays: attenuation, advance, relinking) | 18 499 (36.1 %) | 47 969 | 814 | 855 |
+| `calc_ray_1` (histogram of the pool) | 1 782 (3.5 %) | 4 762 | 0 | 0 |
+| `radiative_physics` (photochemistry) | 8 632 (16.8 %) | 8 560 | 9 232 (42.2 %) | 9 749 (30.6 %) |
+| the rest of the RT (`calc_rt_1`, sync, `post_rt`) | 1 547 (3.0 %) | 2 649 | 1 167 | 1 056 |
+| output (`io`: cubes, movie frames, checkpoints) [s] | 14 622 | 38 721 | 1 609 | 1 682 |
+| PM + P(k), halos, hydro, summaries [s] | 9 372 | 9 404 | 9 257 | 10 368 |
+| peak RSS | 485 GB | 717 GB | 376 GB | 376 GB |
+| casts | 5.72 · 10¹² | 1.51 · 10¹³ | – | – |
+| ray timers per cast | 7.18 ns | 6.90 ns | – | – |
+
+- **The starting numbers hold**, with one correction: the photochemistry
+  is 16.8 % of the rays' RT in the paper's box, not 22 % (that is the 512³
+  run of the 20 Mpc/h box, §8.5). It costs the same 8 600–9 700 s in every
+  run, rays or moments.
+- **The rays' RT is 80 % ray-proportional** (`ray_tracing_1`,
+  `ray_tracing_3`, `calc_ray_1`: 41 050 s) at 7.2 ns of wall time per cast
+  (6.9 ns with 2.6 times the casts: no fixed part is visible in those
+  timers), and 20 % grid-proportional (10 180 s).
+- **The target.** M1's RT is 21 900 s with `moment_inject = 1`. With
+  `moment_inject = 2` it was 31 850 s before the injection was threaded
+  (§10.4; the fit over its steps gives 4.2 s per substep plus 1.0 s per
+  substep and 10⁵ source cells, against 4.1 and 0.5 with
+  `moment_inject = 1`); the threaded cost at 512³ has not been measured.
+  Rays with the RT of M1 at 21 900 s may spend 11 700 s on rays, 0.285 of
+  `reion512late`'s casts: **3.5 times fewer casts**. Against the unthreaded
+  31 850 s: 1.9 times fewer.
+- **The casts are set by the pool and by nothing else.** The merge and
+  split thresholds are quantiles of the pool (`calc_ngam_ray`: rays outside
+  the brightest quarter of `Nray_max` merge, only the brightest half may
+  split), so the live rays settle at a fraction of `nray_max_factor`: 0.43
+  of the pool at z = 9, 0.60 at z = 7, 0.76 at the end for f = 15 (mean
+  over the substeps 8.8 rays per cell). A pool of 4–5 should give the
+  3.5 times fewer casts, as the user estimated, if the live fraction stays
+  the same.
+- **Source cells and their rays.** 1.4 · 10⁵ source cells at z = 10,
+  4.6 · 10⁵ at z = 7, 5.0 · 10⁵ at z = 5 (0.37 % of the cells), each
+  emitting 192 rays per substep: 2.7 · 10⁷, 8.8 · 10⁷ and 9.5 · 10⁷ rays per
+  substep, **3.5 %, 7.3 % and 6.2 % of the live rays**. Splits per emitted
+  ray: 7.6 at z = 10, 2.1 at z = 7, 0.7 at z = 5: late in the run most
+  rays are merged before their first split at r = 3.9 cells.
+- **Rays near their source** (upper bounds from the logs: a ray moves one
+  cell per substep and stays at the emission level until r = 3.9 cells, so
+  at most 4 × and 8 × the emitted rays are within 4 and 8 cells of their
+  emission, before absorption, and before the splits for 8): ≤ 14 % and
+  ≤ 28 % of the live rays at z = 10, ≤ 29 % and ≤ 58 % at z = 7, ≤ 25 % and
+  ≤ 50 % at z = 5 for f = 15; ≤ 10 % and ≤ 20 % for f = 64. The share
+  itself is not in the logs; MEASURED_SHARE_PLACEHOLDER
+
+**Which knob can matter** (said before any run):
+
+- **(a) `nray_max_factor` is the cost knob.** Casts follow the pool.
+- **(c) the rays emitted per source cell cannot save much by itself**: at
+  most the 6–7 % of the casts that are fresh rays, and less, because the
+  pool refills to its quantiles with rays that would otherwise have merged.
+  With `ray_per_cell = 1` a level-0 ray (12 per cell) splits after one cell
+  and a level-1 ray (48) after two, so from r = 2 cells on the rays are
+  back at 192 per source. It matters in another way: **at a small pool the
+  fresh rays alone fill it.** 192 rays × 5 · 10⁵ sources × 4 substeps is
+  3.8 · 10⁸ rays, 71 % of a pool of 4 · 512³ and more than a pool of 2; the
+  guard counts 192 rays per source against 0.9 `Nray_max` and forces every
+  other ray to merge once that is exceeded. Fewer emitted rays are then
+  what lets a small pool carry anything but fresh rays.
+- **(d) `ray_per_cell`** was to be built only if (c) cannot save much, which
+  is the case, so it is built. By itself it moves no cost either at a
+  pool that is quantile-limited; it decides, with (c), where a small pool's
+  rays sit (0.25 doubles every split radius: 12 rays to r = 2 cells, 48 to
+  3.9, 192 to 7.8).
+- **(b) `nside_merge = 1`** changes the number of merged rays a crowded
+  cell keeps (12 instead of 48), hence the live count at a given pool,
+  and the angular resolution of the merged field.
+- The output is the second cost: 14 600 s against M1's 1 600 s, mostly the
+  ten checkpoints of the ray pool (88 B per ray). It scales with the pool.
+
 ## 9. Second-order transport (`moment_order = 2`)
 
 §7 found that M1's small-scale power is set by two numerical terms: the

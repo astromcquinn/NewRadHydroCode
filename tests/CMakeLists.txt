@@ -370,6 +370,18 @@ if(Python3_Interpreter_FOUND)
                    ${CMAKE_CURRENT_SOURCE_DIR}/problems/lognormal_16src_smallbuf --set legacy_rt=0
                    --set legacy_physics=0 --set ray_rotate=3)
   set_tests_properties(nside_merge_key PROPERTIES TIMEOUT 900 LABELS "physics")
+  # the ray_lside_init and ray_per_cell keys (the rays of an emission, the
+  # split radii; docs/rt_moments.md section 8.13): the default = no key
+  # bitwise, the other values reach the emission and the splits, bad values
+  # and unsupported combinations are refused
+  foreach(key ray_lside_init ray_per_cell)
+    add_test(NAME ${key}_key
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_geo_check.py ${key}
+                     ${CMAKE_CURRENT_BINARY_DIR}/${key}_key $<TARGET_FILE:rt_driver>
+                     ${CMAKE_CURRENT_SOURCE_DIR}/problems/lognormal_16src_smallbuf --set legacy_rt=0
+                     --set legacy_physics=0 --set ray_rotate=3)
+    set_tests_properties(${key}_key PROPERTIES TIMEOUT 900 LABELS "physics")
+  endforeach()
 
   # Stromgren sphere: case A, case B and case A + recombination radiation
   # (docs/recomb_radiation.md section 3); ~10 min with 4 threads

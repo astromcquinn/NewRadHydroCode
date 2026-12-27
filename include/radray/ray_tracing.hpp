@@ -77,6 +77,9 @@ double rmax_from_nside(int nside);
 // substep: grid size, units, segment count (B8), merge cone nside and the
 // ngam_ray thresholds. Built where ray_tracing_1/3 start.
 rrk::RTP rt_params(const Simulation& s);
+// The rays' geometry of a configuration (ray_lside_init, ray_per_cell; the
+// original's by default)
+rrk::RayGeo ray_geo(const Config& c);
 
 // ray_tracing_tools.f90: ray_redshifting (non-FREQ1 redshift_ray)
 void ray_redshifting(Simulation& s);

@@ -105,6 +105,18 @@ RR_HD long long to_fx(double v, double S) {
 }
 RR_HD double from_fx(long long a, double S) { return static_cast<double>(a) / S; }
 
+// The rays' HEALPix geometry (config.hpp ray_lside_init, ray_per_cell): the
+// level of a stellar emission, the lowest level of any ray (the floor of
+// lside_from_radius, hence of merged rays) and the rays per cell face that
+// set the split radii. The defaults are the original's module parameters
+// (constants.hpp rayp::), with which every function below gives the
+// original's values bit for bit.
+struct RayGeo {
+  int lside_init = radray::rayp::lside_init;  // 2: 192 rays per emission
+  int lside_min = radray::rayp::lside_min;    // 2; min(2, lside_init)
+  double ray_per_cell = radray::rayp::ray_per_cell;  // 1
+};
+
 // Run-time parameters of one RT substep (from Config/Units/SimClock).
 struct RTP {
   int N = 0;
@@ -129,6 +141,7 @@ struct RTP {
   // cast and merged as any ray and never split again); 0 deletes it (the
   // original)
   int cap_keep = 0;
+  RayGeo geo;  // ray_lside_init, ray_per_cell (the original's by default)
   double ngam_ray16 = 0, ngam_ray32 = 0;  // ngam_ray(16), ngam_ray(32)
   // B16 fix ray_rotate (config.hpp): the mode, the seed, the bits of the
   // scale factor and the substep that key the per-emission frame rotation
@@ -156,30 +169,32 @@ RR_HD int cell_of(double x, int N) { return rrf::mod(rrf::int4(x), N); }
 
 // ray_tracing_tools.f90: lside_from_radius. log(4.) is real(4).
 // lside_max: the deepest level (RTP::lside_max; 13 in the original)
-RR_HD int lside_from_radius(double r, int lside_max = radray::rayp::lside_max) {
+// g: the geometry (RayGeo; the original's by default)
+RR_HD int lside_from_radius(double r, int lside_max = radray::rayp::lside_max,
+                            const RayGeo& g = RayGeo()) {
   using namespace radray;
-  if (r < 1) return rayp::lside_min;
+  if (r < 1) return g.lside_min;
   const int lside = rrf::ceiling4(
-      std::log(pc::pi * rayp::ray_per_cell / 3.0 * rrf::pow2(r)) / folded::log4_r4);
-  return rrf::min(rrf::max(lside, rayp::lside_min), lside_max);
+      std::log(pc::pi * g.ray_per_cell / 3.0 * rrf::pow2(r)) / folded::log4_r4);
+  return rrf::min(rrf::max(lside, g.lside_min), lside_max);
 }
-RR_HD int nside_from_radius(double r, int lside_max = radray::rayp::lside_max) {
-  return 1 << lside_from_radius(r, lside_max);
+RR_HD int nside_from_radius(double r, int lside_max = radray::rayp::lside_max,
+                            const RayGeo& g = RayGeo()) {
+  return 1 << lside_from_radius(r, lside_max, g);
 }
 // The rays of an emission (int: an emission's nside is small, emit_nside)
-RR_HD int nray_from_nside(int nside) {
-  using namespace radray;
-  if (nside < rayp::nside_min) return rayp::nray_init;
+RR_HD int nray_from_nside(int nside, const RayGeo& g = RayGeo()) {
+  if (nside < (1 << g.lside_min)) return 12 * (1 << g.lside_init) * (1 << g.lside_init);
   return 12 * nside * nside;
 }
-RR_HD double rmin_from_nside(int nside) {
+RR_HD double rmin_from_nside(int nside, const RayGeo& g = RayGeo()) {
   using namespace radray;
-  if (nside == rayp::nside_min) return 0;
-  return (nside / 2) * std::sqrt(3 / (pc::pi * rayp::ray_per_cell));
+  if (nside == (1 << g.lside_min)) return 0;
+  return (nside / 2) * std::sqrt(3 / (pc::pi * g.ray_per_cell));
 }
-RR_HD double rmax_from_nside(int nside) {
+RR_HD double rmax_from_nside(int nside, const RayGeo& g = RayGeo()) {
   using namespace radray;
-  return nside * std::sqrt(3 / (pc::pi * rayp::ray_per_cell));
+  return nside * std::sqrt(3 / (pc::pi * g.ray_per_cell));
 }
 
 // Most RT cells a ray may cross per substep (rt_cells_per_substep), and the
@@ -447,8 +462,8 @@ RR_HD void split(const RayP& p, const RTP& P, RayP child[4], bool* clamped = nul
   for (int d = 0; d < 3; ++d) dc[d] = dx[d] - dc[d];
   // Daughter rays
   nside = rrf::min(2 * nside, 1 << P.lside_max);
-  const double rmin = rmin_from_nside(nside);
-  const double rmax = rmax_from_nside(nside);
+  const double rmin = rmin_from_nside(nside, P.geo);
+  const double rmax = rmax_from_nside(nside, P.geo);
   const double r_parent = r;
   // [rmin, rmin + 1]: a ray past its split radius has moved at most one
   // substep beyond it, P.cells RT cells (1 in the original)
@@ -553,9 +568,9 @@ RR_HD RayP merge_finish(const MergeAcc& a, const float cc[3], const RTP& P) {
     }
   }
   // nside from mean radius, then distance from splitting, final radius
-  const int nside = nside_from_radius(r, P.lside_max);
-  const double rmin = rmin_from_nside(nside);
-  const double rmax = rmax_from_nside(nside);
+  const int nside = nside_from_radius(r, P.lside_max, P.geo);
+  const double rmin = rmin_from_nside(nside, P.geo);
+  const double rmax = rmax_from_nside(nside, P.geo);
   r = rrf::max(rmax - dr, rmin);
   const double drn = rmax - r;
   RayP o;
@@ -683,9 +698,10 @@ RR_HD void source_thick_deposit(float Luv, const RTP& P, double v[kNdep]) {
 // (k = 8: about 4 cells^2 per ray at r = 8, against ray_per_cell = 1). The
 // smallest nside >= nside_init with rmax(nside) >= k - 1; from there one
 // split per substep keeps up (rmax doubles, r grows by k). k <= 4: nside_init.
-RR_HD int emit_nside(int cells) {
-  int n = radray::rayp::nside_init;
-  while (rmax_from_nside(n) < cells - 1 && n < radray::rayp::nside_max) n *= 2;
+// g.lside_init (ray_lside_init) replaces nside_init.
+RR_HD int emit_nside(int cells, const RayGeo& g = RayGeo()) {
+  int n = 1 << g.lside_init;
+  while (rmax_from_nside(n, g) < cells - 1 && n < radray::rayp::nside_max) n *= 2;
   return n;
 }
 
@@ -695,10 +711,10 @@ RR_HD int emit_nside(int cells) {
 RR_HD SourceSpec source_spec(int i, int j, int k, float Luv, const RTP& P) {
   using namespace radray;
   SourceSpec s;
-  s.nside = emit_nside(P.cells);
+  s.nside = emit_nside(P.cells, P.geo);
   cell_centre(i, j, k, s.x);
-  s.dr = static_cast<float>(rmax_from_nside(s.nside));
-  const int nray = nray_from_nside(s.nside);
+  s.dr = static_cast<float>(rmax_from_nside(s.nside, P.geo));
+  const int nray = nray_from_nside(s.nside, P.geo);
   double ngam[NF];
   source_photons(Luv, P, ngam);
   for (int n = 0; n < NF; ++n) {
@@ -906,7 +922,7 @@ RR_HD int step1_count(const RayP* in, int n, const SourceSpec* src, const RTP& P
   }
   if (src) {
     const RayP s0 = source_ray(*src, 0);  // all rays of an emission have equal ngam
-    const int nr = nray_from_nside(src->nside);
+    const int nr = nray_from_nside(src->nside, P.geo);
     if (classify(s0, P) == kRemove) {
       st.ndel += nr;
     } else {
@@ -982,7 +998,7 @@ RR_HD int step1_write(const RayP* in, int n, const SourceSpec* src, int i, int j
   if (src) {
     const RayP s0 = source_ray(*src, 0);
     if (classify(s0, P) != kRemove) {
-      const int nr = nray_from_nside(src->nside);
+      const int nr = nray_from_nside(src->nside, P.geo);
       for (int ip = 0; ip < nr; ++ip) out[w++] = source_ray(*src, ip);
     }
   }
