@@ -1397,6 +1397,32 @@ int main(int argc, char** argv) {
         sched_announced = true;
       }
     };
+    // RADRAY_RANK_CHECK = 1 (a debug check, off by default; rank 0's
+    // environment decides for all): after calc_timestep every rank must hold
+    // the same step. A rank with another c_reduced or nstep_rt runs another
+    // number of collective RT substeps (a hang) or another dt (a wrong
+    // result). Collective: a min and a max over the ranks per quantity.
+    const char* rank_check_env = std::getenv("RADRAY_RANK_CHECK");
+    double rank_check_on = (io && rank_check_env && std::atoi(rank_check_env) != 0) ? 1 : 0;
+    backend_bcast(&rank_check_on, 1);
+    auto rank_check = [&]() {
+      if (rank_check_on == 0 || backend_nranks() < 2) return;
+      const char* names[] = {"istep", "sched_x", "c_reduced", "nstep_rt", "dt_sim", "da_sim", "scalefactor"};
+      const double mine[] = {static_cast<double>(s.clk.istep), sched_x, s.cfg.c_reduced,
+                             static_cast<double>(s.clk.nstep_rt), s.clk.dt_sim, s.clk.da_sim, s.clk.scalefactor};
+      std::string bad;
+      for (std::size_t i = 0; i < sizeof mine / sizeof mine[0]; ++i) {
+        double lo = mine[i], hi = mine[i];
+        backend_reduce_minmax(lo, hi);
+        if (lo == hi) continue;
+        char buf[160];
+        std::snprintf(buf, sizeof buf, " %s = %.17g (over the ranks: %.17g to %.17g);", names[i], mine[i], lo, hi);
+        bad += buf;
+      }
+      if (!bad.empty())
+        throw std::runtime_error("RADRAY_RANK_CHECK: the ranks disagree on step " + std::to_string(s.clk.istep) +
+                                 "; rank " + std::to_string(backend_rank()) + " has" + bad);
+    };
 
     // The fields of fields_every / fields_at_data1 (fields: the list; empty:
     // all but the optional ones)
@@ -2155,6 +2181,7 @@ int main(int argc, char** argv) {
       s.cfg.land_a = (cfg.land_outputs && idata1 <= Ndata1) ? adata1[idata1 - 1] : 0.0;
       const TimestepInfo ti =
           calc_timestep(cfg, s.units, TimestepMode::Original, 0.0, s.clk, out);
+      rank_check();  // RADRAY_RANK_CHECK = 1 (debug)
       // Set IO flags (calc_timestep)
       if (idata1 <= Ndata1 && ti.a2 >= adata1[idata1 - 1]) data1_out = true;
       if (idata2 <= Ndata2)

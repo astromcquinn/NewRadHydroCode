@@ -285,6 +285,13 @@ restarts are exact; each change is printed and `stats.txt` carries the
 step's `c_reduced`. `make_production.py --c-schedule-interp 1`. Test:
 `c_schedule` (the rule against the previous step's `xHII_V`).
 
+`RADRAY_RANK_CHECK=1` in the environment (a debug check, off by default)
+compares the step over the ranks after every `calc_timestep`: `istep`, the
+schedule's x, `c_reduced`, `nstep_rt`, `dt_sim`, `da_sim` and the scale
+factor. A disagreement ends the run with an error that gives the rank's
+values and their range over the ranks, instead of a hang or a silent
+drift. It costs fourteen scalar reductions per hydro step.
+
 `make_production.py` writes this schedule by default (`--c-schedule`;
 `--c-schedule none --c-reduced C`, or `--c-reduced C` alone, for a constant
 speed). `calibrate_fesc.py` and the stored-tolerance AMReX test keep their
