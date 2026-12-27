@@ -285,12 +285,41 @@ restarts are exact; each change is printed and `stats.txt` carries the
 step's `c_reduced`. `make_production.py --c-schedule-interp 1`. Test:
 `c_schedule` (the rule against the previous step's `xHII_V`).
 
+**Across MPI ranks (fixed 2026-12-27).** Only rank 0 sums x (over its
+host grid, or over the level's planes streamed to it with `amrex_state = 1`),
+and every rank then takes rank 0's value (`update_sched_x` in
+`apps/radhydro.cpp`: one broadcast per hydro step, also at the start and
+after a restart). Until this fix the broadcast was made only with
+`amrex_state = 1`. With the host grids on every rank (`amrex_state = 0`, any
+of `rt_backend`, `hydro_backend`, `pm_backend = amrex`) on more than one
+rank, the other ranks kept x = 0 and so c0 for the whole run. From the
+first switch they held another ĉ than rank 0 and so another `nstep_rt`
+(`calc_timestep`), and with `rt_substeps_max` another dt. In the smoke
+problem on 2 ranks with `0.3 0.005 0.6 0.01 1` rank 0 took 296 substeps at
+step 14 and rank 1 took 148: rank 1 was in the collective calls of the RT's
+`post` while rank 0 was still in a substep's, and the run hung there. With
+the serial RT on every rank and only the hydro on the level
+(`hydro_backend = amrex`) there is no collective call of the RT to hang in:
+the same problem on 2 ranks ran to the end with other fields than the
+1-rank run (x_HII,V = 0.020542 against 0.020555 at step 15).
+`docs/STATUS.md` records such a drift of 1.8 % in x_HII,V after four steps
+of a 256³ moment run on several ranks. Not affected: runs on one rank, runs
+with `amrex_state = 1`, runs with a constant `c_reduced` or a one-speed
+schedule, and any run before its first switch. No flag: a run on several
+ranks now equals the run on one rank, which is unchanged. Tests:
+`amrex_c_schedule_ranks_state{0,1}_interp{0,1}` (1, 2 and 3 ranks
+byte-identical), `amrex_c_schedule_restart_ranks_state{0,1}` (a restart
+on 3 ranks from the 1-rank run's checkpoint) and
+`amrex_hydro_c_schedule_ranks` (the serial RT with the hydro backend, 1 and
+2 ranks).
+
 `RADRAY_RANK_CHECK=1` in the environment (a debug check, off by default)
 compares the step over the ranks after every `calc_timestep`: `istep`, the
 schedule's x, `c_reduced`, `nstep_rt`, `dt_sim`, `da_sim` and the scale
 factor. A disagreement ends the run with an error that gives the rank's
 values and their range over the ranks, instead of a hang or a silent
-drift. It costs fourteen scalar reductions per hydro step.
+drift. It costs fourteen scalar reductions per hydro step. The tests above
+with the RT backend set it.
 
 `make_production.py` writes this schedule by default (`--c-schedule`;
 `--c-schedule none --c-reduced C`, or `--c-reduced C` alone, for a constant

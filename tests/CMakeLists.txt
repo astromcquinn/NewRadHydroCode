@@ -2559,6 +2559,61 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                      --set amrex_max_grid_size=8)
     set_tests_properties(amrex_state_c_schedule_r2 PROPERTIES TIMEOUT 1800
                          LABELS "amrex;amrex_state" ENVIRONMENT OMP_NUM_THREADS=1 PROCESSORS 2)
+    # c_reduced_schedule across MPI ranks (docs/production_run.md section 1,
+    # "Across MPI ranks"): every rank takes rank 0's x, so 1, 2 and 3 ranks
+    # are byte-identical (fields, checkpoints), for the stepped and the
+    # interpolated schedule, with the host grids on every rank (state0,
+    # amrex_state = 0: until 2026-12-27 the other ranks kept x = 0 and c0,
+    # and the run hung at the first switch) and with the state on the levels
+    # (state1); and a restart on 3 ranks from the 1-rank run's checkpoint of
+    # step 13 (the switches are at steps 14 and 15) equals the 1-rank run.
+    # RADRAY_RANK_CHECK = 1: a disagreement about the step is an error with
+    # the ranks' values instead of a hang until the timeout.
+    set(c_sched_ranks_state0 --set rt_backend=amrex --set amrex_max_grid_size=8)
+    set(c_sched_ranks_state1 --set rt_backend=amrex --set hydro_scheme=unsplit --set hydro_backend=amrex
+                             --set amrex_hydro_max_grid_size=0 --set pm_backend=amrex --set amrex_state=1
+                             --set amrex_max_grid_size=8)
+    foreach(st 0 1)
+      set(c_sched_labels "amrex;full")
+      if(st EQUAL 1)
+        set(c_sched_labels "amrex;amrex_state;full")
+      endif()
+      foreach(interp 0 1)
+        add_test(NAME amrex_c_schedule_ranks_state${st}_interp${interp}
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rank_check.py
+                         ${amrex_runs}/c_schedule_ranks_state${st}_interp${interp} "${RADRAY_MPIEXEC}"
+                         "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro>
+                         ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke --quiet --set legacy_rt=0
+                         --set legacy_physics=0 --set fields_every=1 ${c_sched_ranks_state${st}}
+                         --set restart_every=1 --set restart_keep_latest=0
+                         --set c_reduced_schedule=0.3,0.005,0.6,0.01,1 --set c_reduced_schedule_interp=${interp})
+        set_tests_properties(amrex_c_schedule_ranks_state${st}_interp${interp} PROPERTIES TIMEOUT 1800
+                             LABELS "${c_sched_labels}" ENVIRONMENT "OMP_NUM_THREADS=1;RADRAY_RANK_CHECK=1"
+                             PROCESSORS 3)
+      endforeach()
+      add_test(NAME amrex_c_schedule_restart_ranks_state${st}
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
+                       --launch "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} 1 --restart-np 3
+                       $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
+                       ${amrex_runs}/c_schedule_restart_ranks_state${st} 13 --set legacy_rt=0 --set legacy_physics=0
+                       ${c_sched_ranks_state${st}} --set c_reduced_schedule=0.3,0.005,0.6,0.01,1)
+      set_tests_properties(amrex_c_schedule_restart_ranks_state${st} PROPERTIES TIMEOUT 1800
+                           LABELS "${c_sched_labels};restart" ENVIRONMENT "OMP_NUM_THREADS=1;RADRAY_RANK_CHECK=1"
+                           PROCESSORS 3)
+    endforeach()
+    # the same with the serial RT on every rank and only the hydro on the
+    # level: no collective call of the RT to hang in, so the ranks' different
+    # speeds gave a run that ended with other fields than the 1-rank run
+    # (without RADRAY_RANK_CHECK: the outputs alone must show it)
+    add_test(NAME amrex_hydro_c_schedule_ranks
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rank_check.py
+                     ${amrex_runs}/hydro_c_schedule_ranks "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
+                     ${RADRAY_MPIEXEC_NP} "1 2" $<TARGET_FILE:radhydro>
+                     ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke --quiet --set legacy_rt=0 --set legacy_physics=0
+                     --set fields_every=1 --set hydro_scheme=unsplit --set hydro_backend=amrex
+                     --set amrex_hydro_max_grid_size=8 --set c_reduced_schedule=0.3,0.005,0.6,0.01,1)
+    set_tests_properties(amrex_hydro_c_schedule_ranks PROPERTIES TIMEOUT 1800 LABELS "amrex;amrex_hydro;full"
+                         ENVIRONMENT OMP_NUM_THREADS=1 PROCESSORS 2)
     # a bit-identical restart through the hydro backend
     add_test(NAME amrex_hydro_restart_smoke
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py

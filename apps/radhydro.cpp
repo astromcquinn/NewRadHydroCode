@@ -1348,7 +1348,11 @@ int main(int argc, char** argv) {
     // c_reduced_schedule: x_HII,V of the box at the end of the last step
     // (the RT grid, summed as in write_stats: write_stats' sums when it has
     // just run, else a pass of its own, e.g. after reading a checkpoint) and
-    // the speed it selects for the next step
+    // the speed it selects for the next step. The sums are rank 0's only
+    // (grid_sums), so every rank takes rank 0's x: also with the host grids
+    // on every rank (amrex_state = 0), where the other ranks used to keep
+    // x = 0 and c0, i.e. another nstep_rt than rank 0 after the first switch
+    // (docs/production_run.md section 1, "Across MPI ranks").
     double sched_x = 0;
     auto update_sched_x = [&]() {
       const bool fresh = stats_fresh;
@@ -1357,7 +1361,7 @@ int main(int argc, char** argv) {
       const GridSums g = fresh ? stats_sums : grid_sums();
       double v = 0;
       if (io) v = g.filled ? g.xv / cfg.nrtcr : 0;  // before the first RT step: c0
-      if (on_level) backend_bcast(&v, 1);
+      backend_bcast(&v, 1);  // (the identity on one rank and without MPI)
       sched_x = v;
     };
     bool sched_announced = false;
