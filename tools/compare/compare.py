@@ -18,6 +18,14 @@ of 4*N^3 bytes is compared as well (as an "extra" field).
 
 Exit status: 0 = all within tolerance, 1 = tolerance exceeded,
 2 = structural problem (missing steps/files, size mismatch, bad arguments).
+
+Two kinds of equality (README.md, "Exact comparisons"):
+  numerical  |new - ref| <= atol + rtol * max(|ref|, |new|). A NaN matches a
+             NaN, an infinity the same infinity, +0 equals -0; a NaN or an
+             infinity on one side only never passes, whatever the tolerance.
+  bitwise    the float32 values are the same bytes (signed zeros and the
+             bits of a NaN included). It is what --rtol 0 --atol-frac 0
+             checks, or --bitwise with any tolerance.
 """
 
 from __future__ import annotations
@@ -195,11 +203,13 @@ class FieldResult:
     mean_abs: float = 0.0
     n_diff: int = 0          # cells (values) that differ at all
     n_fail: int = 0          # values exceeding tolerance
+    n_bitwise: int = 0       # values equal numerically but not as bytes (+0/-0, NaN bits)
     n_nan_mismatch: int = 0
     worst: Optional[Dict[str, object]] = None   # location of worst rel diff
     ref_max: float = 0.0
     rtol: float = 0.0
     atol: float = 0.0
+    bitwise: bool = False    # the bytes had to agree
     ok: bool = True
 
 
@@ -214,9 +224,32 @@ class StatResult:
     ok: bool
 
 
+def same_number(x: float, y: float) -> bool:
+    """Numerical identity of two values: equal (so +0 = -0, an infinity the
+    same infinity), or both NaN."""
+    return x == y or (math.isnan(x) and math.isnan(y))
+
+
+def rel_diff(x: float, y: float) -> float:
+    """|x - y| / max(|x|, |y|); 0 for the same number (same_number), inf for
+    a difference no tolerance covers: a NaN or an infinity on one side only,
+    infinities of opposite sign."""
+    if same_number(x, y):
+        return 0.0
+    if not (math.isfinite(x) and math.isfinite(y)):
+        return math.inf
+    return abs(x - y) / max(abs(x), abs(y))
+
+
 def compare_arrays(a: np.ndarray, b: np.ndarray, step: int, name: str,
-                   rtol: float, atol_frac: float) -> FieldResult:
-    """a = reference, b = new; both (nc, N, N, N) float32."""
+                   rtol: float, atol_frac: float,
+                   bitwise: Optional[bool] = None) -> FieldResult:
+    """a = reference, b = new; both (nc, N, N, N) float32.
+
+    bitwise: the bytes must agree as well (None: when rtol and atol_frac are
+    both 0, the bit-for-bit check)."""
+    if bitwise is None:
+        bitwise = rtol == 0.0 and atol_frac == 0.0
     a64 = a.astype(np.float64)
     b64 = b.astype(np.float64)
     nan_a = ~np.isfinite(a64)
@@ -224,36 +257,47 @@ def compare_arrays(a: np.ndarray, b: np.ndarray, step: int, name: str,
     finite = ~(nan_a | nan_b)
     ref_max = float(np.max(np.abs(a64[~nan_a]))) if np.any(~nan_a) else 0.0
     # Absolute floor: values smaller than atol are considered "zero-like".
+    # It is the acceptance threshold and nothing else: 0 forgives nothing.
     atol = atol_frac * ref_max
-    if atol == 0.0:
-        atol = np.finfo(np.float32).tiny
 
     absd = np.where(finite, np.abs(a64 - b64), 0.0)
-    denom = np.maximum(np.maximum(np.abs(a64), np.abs(b64)), atol)
+    big = np.maximum(np.abs(a64), np.abs(b64))
+    # the denominator of the reported relative difference only (never 0):
+    # the floor when there is one, else the values themselves
+    denom = np.maximum(big, atol) if atol > 0.0 else np.where(finite & (big > 0.0), big, 1.0)
     rel = np.where(finite, absd / denom, 0.0)
-    # NaN/Inf: mismatch unless both are identical non-finite values
+    # NaN/Inf: mismatch unless both are the same non-finite number
     same_nonfinite = (nan_a & nan_b) & ((np.isnan(a64) & np.isnan(b64)) | (a64 == b64))
     nan_mis = (nan_a | nan_b) & ~same_nonfinite
+    # the bytes: also +0 against -0 and NaNs of different bits
+    bits = (np.ascontiguousarray(a, dtype="<f4").view("<u4")
+            != np.ascontiguousarray(b, dtype="<f4").view("<u4"))
+    only_bits = bits & (absd == 0.0) & ~nan_mis
 
-    fail = (absd > atol + rtol * np.maximum(np.abs(a64), np.abs(b64))) | nan_mis
-    differ = (a != b) & ~same_nonfinite
+    fail = (absd > atol + rtol * big) | nan_mis
+    if bitwise:
+        fail = fail | bits
 
     r = FieldResult(step=step, field=name, ncomp=a.shape[0], rtol=rtol, atol=atol,
-                    ref_max=ref_max)
+                    ref_max=ref_max, bitwise=bitwise)
     r.max_abs = float(absd.max()) if absd.size else 0.0
     r.max_rel = float(rel.max()) if rel.size else 0.0
     r.mean_abs = float(absd[finite].mean()) if np.any(finite) else 0.0
-    r.n_diff = int(differ.sum())
+    r.n_diff = int(bits.sum())
     r.n_fail = int(fail.sum())
+    r.n_bitwise = int(only_bits.sum())
     r.n_nan_mismatch = int(nan_mis.sum())
     r.ok = r.n_fail == 0
     if r.n_diff:
-        # worst = NaN mismatch if any, else max relative diff (ties -> max abs)
+        # worst = NaN mismatch if any, else max relative diff (ties -> max
+        # abs), else the first value whose bytes differ
         if r.n_nan_mismatch:
             flat = int(np.flatnonzero(nan_mis.ravel(order="F"))[0])
-        else:
+        elif r.max_abs > 0.0:
             score = rel + 1e-300 * absd
             flat = int(np.argmax(score.ravel(order="F")))
+        else:
+            flat = int(np.flatnonzero(bits.ravel(order="F"))[0])
         idx = np.unravel_index(flat, a.shape, order="F")
         if a.ndim == 2:   # particles: (comp, ip)
             loc = {"comp": int(idx[0]) + 1, "ip": int(idx[1]) + 1}
@@ -291,17 +335,22 @@ def compare_stats(sa: Dict[str, str], sb: Dict[str, str], step: int,
         # multi-valued keys (e.g. "momentum = px py pz"): worst component
         ok, d, rel = True, 0.0, 0.0
         for fa, fb in zip(la, lb):
-            dc = fb - fa
-            rc = abs(dc) / max(abs(fa), abs(fb), 1e-300) if dc != 0 else 0.0
-            both_nan = math.isnan(fa) and math.isnan(fb)
-            if both_nan:
-                dc, rc = 0.0, 0.0
-            if k in STATS_INT_KEYS:
-                okc = abs(dc) <= int_tol * max(abs(fa), 1.0) if int_tol > 0 else dc == 0
+            # the same number (a NaN matches a NaN, an infinity the same
+            # infinity, +0 = -0) passes; a NaN or an infinity on one side
+            # only has rc = inf and fails with every tolerance
+            same = same_number(fa, fb)
+            dc = 0.0 if same else fb - fa
+            rc = rel_diff(fa, fb)
+            if same:
+                okc = True
+            elif not math.isfinite(rc):
+                okc = False
+            elif k in STATS_INT_KEYS:
+                okc = int_tol > 0 and abs(dc) <= int_tol * max(abs(fa), 1.0)
             else:
-                okc = rc <= float_rtol or both_nan
+                okc = rc <= float_rtol
             ok = ok and okc
-            if not (abs(rc) <= abs(rel)):
+            if not (rc <= rel):
                 d, rel = dc, rc
         out.append(StatResult(step, k, va, vb, d, rel, ok))
     return out
@@ -454,6 +503,11 @@ def main(argv=None) -> int:
     ap.add_argument("--atol-frac", type=float, default=1e-6,
                     help="absolute floor per field = atol_frac * max|ref field| "
                          "(default 1e-6); values below it count as zero")
+    ap.add_argument("--bitwise", action=argparse.BooleanOptionalAction, default=None,
+                    help="the field bytes must agree too (+0 against -0 and NaNs of "
+                         "different bits then fail). Default: on when the field's rtol "
+                         "and --atol-frac are both 0, the bit-for-bit check; "
+                         "--no-bitwise leaves numerical equality")
     ap.add_argument("--field-rtol", action="append", default=[], metavar="NAME=RTOL",
                     help="per-field rtol override (repeatable)")
     ap.add_argument("--stats-int-tol", type=float, default=0.0,
@@ -486,6 +540,10 @@ def main(argv=None) -> int:
 def run(args) -> int:
     rtol_over = parse_overrides(args.field_rtol)
     stats_rtol = args.rtol if args.stats_rtol is None else args.stats_rtol
+    for nm, v in [("--rtol", args.rtol), ("--atol-frac", args.atol_frac), ("--stats-rtol", stats_rtol),
+                  ("--stats-int-tol", args.stats_int_tol)] + [("--field-rtol " + k, v) for k, v in rtol_over.items()]:
+        if not (v >= 0.0 and math.isfinite(v)):   # (a NaN tolerance would compare false with everything)
+            raise StructureError(f"{nm} = {v}: a tolerance must be finite and >= 0")
     ignore = {s for s in args.ignore.split(",") if s}
 
     ref_steps = list_steps(args.ref_dir)
@@ -530,6 +588,12 @@ def run(args) -> int:
     print(f"N = {N}, Nfreq = {nfreq}, steps = {steps[0]}..{steps[-1]} ({len(steps)}), "
           f"rtol = {args.rtol:g}, atol_frac = {args.atol_frac:g}, "
           f"int-stat tol = {args.stats_int_tol:g}")
+    exact = args.rtol == 0.0 and args.atol_frac == 0.0
+    if args.bitwise or (args.bitwise is None and exact):
+        print("fields: bitwise (the float32 bytes must agree" + (")" if exact else ", and the tolerances hold)"))
+    else:
+        print("fields: numerical (|new - ref| <= atol + rtol * max(|ref|, |new|); "
+              "a NaN matches a NaN, +0 = -0)")
 
     field_results: List[FieldResult] = []
     stat_results: List[StatResult] = []
@@ -582,12 +646,14 @@ def run(args) -> int:
                 b = read_field(pb, N, nc)
             if a.shape != b.shape:
                 raise StructureError(f"step {s}: {n} shape {a.shape} vs {b.shape}")
-            r = compare_arrays(a, b, s, n, rtol_over.get(n, args.rtol), args.atol_frac)
+            r = compare_arrays(a, b, s, n, rtol_over.get(n, args.rtol), args.atol_frac, args.bitwise)
             field_results.append(r)
             if not r.ok:
                 step_ok = False
             if not args.quiet or not r.ok:
                 flag = "" if r.ok else "  <-- FAIL"
+                if not r.ok and r.bitwise and r.n_bitwise:
+                    flag += f" ({r.n_bitwise} equal as numbers but not as bytes: +0/-0 or NaN bits)"
                 prefix = "" if not args.quiet else f"step {s:04d} "
                 print(f"  {prefix}{n:<8} {r.max_abs:11.4e} {r.max_rel:11.4e} "
                       f"{r.mean_abs:11.4e} {r.n_diff:9d} {r.n_fail:8d}  "
@@ -630,8 +696,7 @@ def run(args) -> int:
             if a is None or b is None:
                 print(f"    {s:04d}  ref={a}  new={b}")
                 continue
-            rel = abs(b - a) / max(abs(a), abs(b), 1e-300) if a != b else 0.0
-            print(f"    {s:04d}  {a:16.9e} {b:16.9e} {rel:10.3e}")
+            print(f"    {s:04d}  {a:16.9e} {b:16.9e} {rel_diff(a, b):10.3e}")
 
     # ---- summary
     nfail_fields = sum(1 for r in field_results if not r.ok)

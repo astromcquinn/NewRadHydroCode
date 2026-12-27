@@ -15,6 +15,9 @@ python3 tools/compare/compare.py REF_DIR NEW_DIR [options]
   --nfreq NF           photon groups (default: inferred from the size of ngam)
   --rtol R             relative tolerance on float fields (default 1e-5)
   --atol-frac F        absolute floor per field = F * max|ref field| (default 1e-6)
+  --bitwise / --no-bitwise
+                       the field bytes must agree too; default: on when rtol and
+                       atol-frac are both 0 ("Exact comparisons" below)
   --field-rtol NAME=R  per-field rtol override, repeatable (e.g. dx=1e-4)
   --stats-int-tol R    relative tolerance on integer ray stats (default 0 = exact)
   --stats-rtol R       relative tolerance on float stats (default: --rtol)
@@ -69,16 +72,41 @@ For each step and each field:
 | column | meaning |
 |---|---|
 | `max_abs` | max \|new − ref\| |
-| `max_rel` | max \|new − ref\| / max(\|ref\|, \|new\|, atol) |
+| `max_rel` | max \|new − ref\| / max(\|ref\|, \|new\|, atol) (with atol = 0: / max(\|ref\|, \|new\|), so 0 against anything is 1) |
 | `mean_abs` | mean \|new − ref\| |
 | `n_diff` | number of values that differ at all (bitwise, as float32) |
-| `n_fail` | number of values with \|new−ref\| > atol + rtol·max(\|ref\|,\|new\|), plus NaN/Inf mismatches |
+| `n_fail` | number of values with \|new−ref\| > atol + rtol·max(\|ref\|,\|new\|), plus NaN/Inf mismatches, plus (bitwise) values whose bytes differ |
 | worst | 1-based Fortran location `(c,i,j,k)` of the worst value, with both values (a NaN mismatch takes precedence) |
 
 `atol = atol_frac * max|ref field|`. Values that are tiny compared with the
 field's dynamic range count as zero, so for example a direction component of
 1e-9 that comes out of cancellation does not count as a 100% error. Lower
 `--atol-frac` to make the comparison stricter.
+
+## Exact comparisons
+
+Two kinds of equality are distinguished:
+
+* **numerical**: `|new − ref| <= atol + rtol·max(|ref|, |new|)`. A NaN
+  matches a NaN and an infinity the same infinity; +0 equals −0. A NaN or
+  an infinity on one side only, and infinities of opposite sign, fail with
+  every tolerance (in fields and in `stats.txt`).
+* **bitwise**: the float32 values are the same bytes. +0 against −0 and two
+  NaNs with different bits fail.
+
+`--rtol 0 --atol-frac 0` is the bit-for-bit check: the tolerance forgives
+nothing, and the bytes must agree (the header prints `fields: bitwise`).
+`--no-bitwise` leaves numerical equality with zero tolerance; `--bitwise`
+asks for the bytes together with any tolerance. A field that fails only on
+bytes is marked "equal as numbers but not as bytes".
+
+Until 2026-12-27 an `atol` of 0 was replaced by the smallest normal float32
+(1.18e-38) in the acceptance test, so with both tolerances 0 a difference
+between two subnormal values, or between 0 and one, passed, as did +0
+against −0. `stats.txt` values are text: they are compared as the numbers
+they parse to (`tests/compare_reference.py` follows the same rules).
+
+A tolerance must be finite and >= 0.
 
 For each step and each run, the global histories are:
 
@@ -104,7 +132,10 @@ The test builds synthetic N=8, Nfreq=5 runs and injects these differences:
 a scalar perturbation, a multi-component perturbation, a raw-offset poke that
 checks the Fortran index convention, a NaN, integer and float stat changes,
 missing steps and files, and sub-tolerance round-off. It checks detection,
-worst-cell location, first-divergence step and exit codes.
+worst-cell location, first-divergence step and exit codes; and the exact
+comparisons: subnormal differences, signed zeros, NaN bits, matching and
+mismatching non-finite values in fields and stats. CTest `compare_selftest`
+runs it.
 
 ## Notes on tolerances
 

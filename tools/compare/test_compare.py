@@ -401,5 +401,146 @@ class HydroLayoutTest(unittest.TestCase):
         self.assertIn("(c=3,2,3,4)", out)
 
 
+class ExactTest(unittest.TestCase):
+    """--rtol 0 --atol-frac 0 is the bit-for-bit check (CLAUDE.md, rule 2):
+    nothing may differ, however small, signed zeros and NaN bits included."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="cmp_test_")
+        self.ref = os.path.join(self.tmp, "ref")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def pair(self, mut_ref=None, mut_new=None):
+        write_run(self.ref, mutate=mut_ref)
+        new = os.path.join(self.tmp, "new")
+        write_run(new, mutate=mut_new)
+        return new
+
+    def report(self, new, *extra):
+        js = os.path.join(self.tmp, "rep.json")
+        rc, out = run_compare(self.ref, new, "--json", js, *extra)
+        with open(js) as f:
+            return rc, out, json.load(f)
+
+    @staticmethod
+    def poke(field, value, step=2):
+        def m(s, f):
+            if s == step:
+                f[field][0, 2, 5, 6] = value
+        return m
+
+    def one(self, rep, field="tau", step=2):
+        return [r for r in rep["fields"] if r["field"] == field and r["step"] == step][0]
+
+    def test_zero_against_subnormal_fails(self):
+        # 1e-39 is below the smallest normal float32 (1.18e-38)
+        new = self.pair(self.poke("tau", 0.0), self.poke("tau", np.float32(1e-39)))
+        rc, out, rep = self.report(new, "--rtol", "0", "--atol-frac", "0")
+        self.assertEqual(rc, 1, out)
+        r = self.one(rep)
+        self.assertEqual((r["n_diff"], r["n_fail"]), (1, 1))
+        self.assertEqual(r["max_rel"], 1.0)
+        self.assertEqual((r["worst"]["i"], r["worst"]["j"], r["worst"]["k"]), (3, 6, 7))
+        self.assertIn("bitwise", out)
+
+    def test_two_subnormals_fail(self):
+        new = self.pair(self.poke("tau", np.float32(1e-39)), self.poke("tau", np.float32(5e-39)))
+        rc, out, rep = self.report(new, "--rtol", "0", "--atol-frac", "0")
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.one(rep)["n_fail"], 1)
+
+    def test_subnormal_passes_with_a_tolerance(self):
+        new = self.pair(self.poke("tau", 0.0), self.poke("tau", np.float32(1e-39)))
+        rc, out, rep = self.report(new)   # the default tolerances
+        self.assertEqual(rc, 0, out)
+        r = self.one(rep)
+        self.assertEqual((r["n_diff"], r["n_fail"]), (1, 0))
+
+    def test_signed_zero(self):
+        new = self.pair(self.poke("tau", 0.0), self.poke("tau", np.float32(-0.0)))
+        # bit for bit: +0 and -0 are different bytes
+        rc, out, rep = self.report(new, "--rtol", "0", "--atol-frac", "0")
+        self.assertEqual(rc, 1, out)
+        r = self.one(rep)
+        self.assertEqual((r["n_diff"], r["n_fail"], r["n_bitwise"]), (1, 1, 1))
+        self.assertEqual(r["max_abs"], 0.0)
+        self.assertEqual((r["worst"]["i"], r["worst"]["j"], r["worst"]["k"]), (3, 6, 7))
+        # numerically they are equal
+        rc, out, rep = self.report(new, "--rtol", "0", "--atol-frac", "0", "--no-bitwise")
+        self.assertEqual(rc, 0, out)
+        r = self.one(rep)
+        self.assertEqual((r["n_diff"], r["n_fail"], r["n_bitwise"]), (1, 0, 1))
+        self.assertIn("numerical", out)
+        # and with a tolerance they pass, unless --bitwise asks for the bytes
+        rc, out, rep = self.report(new)
+        self.assertEqual(rc, 0, out)
+        rc, out, rep = self.report(new, "--bitwise")
+        self.assertEqual(rc, 1, out)
+
+    def test_nan_payload(self):
+        qnan = np.array([0x7FC00000], dtype="<u4").view("<f4")[0]
+        other = np.array([0xFFC00001], dtype="<u4").view("<f4")[0]   # sign and payload differ
+        new = self.pair(self.poke("tau", qnan), self.poke("tau", other))
+        rc, out, rep = self.report(new, "--rtol", "0", "--atol-frac", "0")
+        self.assertEqual(rc, 1, out)
+        r = self.one(rep)
+        self.assertEqual((r["n_fail"], r["n_bitwise"], r["n_nan_mismatch"]), (1, 1, 0))
+        # numerically a NaN matches a NaN
+        rc, out, rep = self.report(new, "--rtol", "0", "--atol-frac", "0", "--no-bitwise")
+        self.assertEqual(rc, 0, out)
+        rc, out, rep = self.report(new)
+        self.assertEqual(rc, 0, out)
+
+    def test_matching_nonfinite_pass(self):
+        def m(s, f):
+            f["tau"][0, 1, 1, 1] = np.nan
+            f["tau"][0, 2, 2, 2] = np.inf
+            f["tau"][0, 3, 3, 3] = -np.inf
+        new = self.pair(m, m)
+        for extra in (("--rtol", "0", "--atol-frac", "0"), ()):
+            rc, out, rep = self.report(new, *extra)
+            self.assertEqual(rc, 0, out)
+
+    def test_nonfinite_mismatches_fail(self):
+        for vref, vnew in ((1.0, np.nan), (np.nan, 1.0), (1.0, np.inf), (np.inf, 1.0),
+                           (np.inf, -np.inf), (np.inf, np.nan), (0.0, -np.inf)):
+            shutil.rmtree(self.ref, ignore_errors=True)
+            shutil.rmtree(os.path.join(self.tmp, "new"), ignore_errors=True)
+            new = self.pair(self.poke("tau", vref), self.poke("tau", vnew))
+            for extra in (("--rtol", "0", "--atol-frac", "0"), ("--rtol", "0.5"), ("--rtol", "1e30")):
+                rc, out, rep = self.report(new, *extra)
+                self.assertEqual(rc, 1, f"{vref} vs {vnew} {extra}\n{out}")
+                self.assertEqual(self.one(rep)["n_nan_mismatch"], 1)
+
+    def test_stats_nonfinite(self):
+        def st(value):
+            def m(s, d):
+                if s == 2:
+                    d["ngam_rays_total"] = value
+            return m
+
+        def run(vref, vnew, *extra):
+            for d in (self.ref, os.path.join(self.tmp, "new")):
+                shutil.rmtree(d, ignore_errors=True)
+            write_run(self.ref, mutate_stats=st(vref))
+            new = os.path.join(self.tmp, "new")
+            write_run(new, mutate_stats=st(vnew))
+            return run_compare(self.ref, new, "-q", *extra)
+
+        inf, nan = float("inf"), float("nan")
+        for vref, vnew in ((nan, nan), (inf, inf), (-inf, -inf), (0.0, -0.0), (0.0, 0.0)):
+            for extra in (("--rtol", "0", "--atol-frac", "0"), ()):
+                rc, out = run(vref, vnew, *extra)
+                self.assertEqual(rc, 0, f"{vref} vs {vnew} {extra}\n{out}")
+        for vref, vnew in ((1e4, nan), (nan, 1e4), (1e4, inf), (1e4, -inf), (inf, -inf),
+                           (inf, nan), (0.0, 1e-300)):
+            for extra in (("--rtol", "0", "--atol-frac", "0"), ("--rtol", "0.5")):
+                rc, out = run(vref, vnew, *extra)
+                self.assertEqual(rc, 1, f"{vref} vs {vnew} {extra}\n{out}")
+                self.assertIn("stat ngam_rays_total", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
