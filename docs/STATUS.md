@@ -16,6 +16,24 @@ The sections are in the order they were written. By topic:
 - **Performance:** cache, TLB and NUMA locality of the RT, the prefetch of the ray chains (2026-12-18, `rt-cache-locality`).
 - **Repository:** the Fortran split for a public repository (2026-10-26, `fortran-split`); branches and PRs merged on 2026-10-09; "Threads to launch"; Next; Open questions for the user; Known limits.
 
+## 2026-12-27: how cheap can the rays be made (branch `ray-cost-scan`, in progress)
+
+Details: `docs/rt_moments.md` §8.13; choices to confirm in `docs/PLAN.md`
+("Cheap ray configurations"). On klone; runs `$RUNS/raycost_N256_*`,
+analysis `$RUNS/raycost/ana`, frozen binary `$RUNS/raycost/bin/radhydro`.
+- **Step 0 (logs of the paper's runs, done):** the rays' RT at 512³ is
+  80 % ray-proportional (7.2 ns per cast) and the casts follow the pool,
+  whose merge and split thresholds are its quantiles; the rays a source
+  emits are 6–7 % of the live rays. M1's RT needs 3.5 times fewer casts,
+  a pool of 4–5. The emission count matters only because 192 rays per
+  source fill a small pool.
+- **Keys (done):** `ray_lside_init` (12 · 4^level rays per source cell;
+  default 2) and `ray_per_cell` (default 1), serial ray tracer only,
+  defaults byte-identical; ctests `ray_lside_init_key`, `ray_per_cell_key`.
+- **Step 1 (running):** the 256³ scan, jobs 44823757–68 on cpu-g2.
+- **Step 2 (not started):** 512³ siblings of `reion512late`, only for
+  configurations that pass step 1.
+
 ## 2026-12-18: cache, TLB and NUMA locality of the RT (branch `rt-cache-locality`)
 
 Details: `docs/cache_locality.md`. Runs, binaries and scripts are in
