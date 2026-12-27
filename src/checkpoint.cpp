@@ -8,12 +8,18 @@
 #include "radray/rt_moments.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <type_traits>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace radray {
 
@@ -228,10 +234,130 @@ void ray_stat_io(In& in, RayStat& r, int link) {
   links_in(in, r.ifree, link);
 }
 
+// ---- Publication helpers (checkpoint.hpp, "Publication") -------------------
+
+namespace fs = std::filesystem;
+
+constexpr char kCommitName[] = "Commit";
+constexpr char kCommitTag[] = "radray checkpoint levels 1";
+
+std::string parent_of(const std::string& path) {
+  const std::string d = fs::path(path).parent_path().string();
+  return d.empty() ? "." : d;
+}
+
+// fsync of a regular file; returns its size. A file system that reports a
+// failed write late (delayed allocation, quotas, network file systems)
+// reports it here.
+std::uintmax_t sync_file(const std::string& fn) {
+  const int fd = ::open(fn.c_str(), O_RDONLY);
+  if (fd < 0) throw std::runtime_error("cannot open " + fn + " to sync it: " + std::strerror(errno));
+  struct stat st {};
+  const bool ok = ::fsync(fd) == 0 && ::fstat(fd, &st) == 0;
+  const int err = errno;
+  ::close(fd);
+  if (!ok) throw std::runtime_error("error syncing " + fn + " to disk: " + std::strerror(err));
+  return static_cast<std::uintmax_t>(st.st_size);
+}
+// fsync of a directory, so that a rename in it survives a crash of the
+// node. Best effort: some file systems do not sync directories.
+void sync_dir(const std::string& dir) {
+  const int fd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY);
+  if (fd < 0) return;
+  (void)::fsync(fd);
+  ::close(fd);
+}
+
+// The identity of a checkpoint file in the Commit record of its levels
+// directory: its size and a hash (FNV-1a, 64 bit) of its first and last
+// 64 KiB. The head holds the header and the clock (step, time, redshift),
+// the tail the run's counters and statistics, so the files of two steps or
+// of two runs differ in it; reading 128 KiB costs nothing next to a
+// checkpoint of many GB.
+struct MainId {
+  std::uintmax_t bytes = 0;
+  std::uint64_t hash = 0;
+  bool operator==(const MainId& o) const { return bytes == o.bytes && hash == o.hash; }
+};
+MainId main_id(const std::string& fn) {
+  std::ifstream f(fn, std::ios::binary);
+  if (!f) throw std::runtime_error("cannot open checkpoint " + fn);
+  MainId id;
+  f.seekg(0, std::ios::end);
+  id.bytes = static_cast<std::uintmax_t>(f.tellg());
+  constexpr std::uintmax_t kPart = 65536;
+  std::uint64_t h = 14695981039346656037ull;
+  std::vector<char> buf(static_cast<std::size_t>(kPart));
+  auto part = [&](std::uintmax_t at, std::uintmax_t n) {
+    f.seekg(static_cast<std::streamoff>(at));
+    f.read(buf.data(), static_cast<std::streamsize>(n));
+    if (!f) throw std::runtime_error("cannot read checkpoint " + fn);
+    for (std::uintmax_t i = 0; i < n; ++i) h = (h ^ static_cast<unsigned char>(buf[i])) * 1099511628211ull;
+  };
+  part(0, std::min(id.bytes, kPart));
+  if (id.bytes > kPart) part(std::max(kPart, id.bytes - kPart), id.bytes - std::max(kPart, id.bytes - kPart));
+  id.hash = h;
+  return id;
+}
+std::string hex16(std::uint64_t x) {
+  char b[17];
+  std::snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(x));
+  return b;
+}
+
+// <dir>/Commit: the checkpoint file the directory belongs to and its files
+struct Commit {
+  MainId main;
+  std::vector<std::pair<std::string, std::uintmax_t>> files;  // relative name, bytes
+};
+// false: no record. A record that does not parse (another format, cut
+// short) is returned with an identity that matches no file.
+bool read_commit(const std::string& dir, Commit& c) {
+  std::ifstream f(dir + "/" + kCommitName);
+  if (!f) return false;
+  c = Commit{};
+  c.main = MainId{static_cast<std::uintmax_t>(-1), 0};
+  MainId id;
+  std::string line, key, hash;
+  std::size_t n = 0;
+  if (!std::getline(f, line) || line != kCommitTag) return true;
+  if (!(f >> key >> id.bytes >> hash) || key != "main" || hash.size() != 16) return true;
+  id.hash = std::strtoull(hash.c_str(), nullptr, 16);
+  if (!(f >> key >> n) || key != "files") return true;
+  for (std::size_t i = 0; i < n; ++i) {
+    std::uintmax_t bytes = 0;
+    std::string name;
+    if (!(f >> bytes) || !std::getline(f >> std::ws, name)) return true;
+    c.files.emplace_back(name, bytes);
+  }
+  if (!(f >> key) || key != "end") return true;
+  c.main = id;
+  return true;
+}
+
+// Fault injection for the tests of the publication (tests/checkpoint_crash_check.py):
+// RADRAY_CKPT_CRASH = "<point>[@k]" ends the process (exit code 77, no
+// cleanup, as a kill would) at the named point of the k-th checkpoint this
+// process writes (default: the first). Points, in order: main_tmp,
+// levels_tmp, committed, main_renamed, old_removed. Unset: no effect.
+int g_ckpt_count = 0;
+void crash_point(const char* point) {
+  static const char* env = std::getenv("RADRAY_CKPT_CRASH");
+  if (!env || !*env) return;
+  const std::string e(env);
+  const std::size_t at = e.find('@');
+  const int k = at == std::string::npos ? 1 : std::atoi(e.c_str() + at + 1);
+  if (e.substr(0, at) == point && k == g_ckpt_count) {
+    std::fprintf(stderr, " checkpoint: RADRAY_CKPT_CRASH: stopping at %s of checkpoint %d\n", point, g_ckpt_count);
+    std::fflush(nullptr);
+    ::_exit(77);
+  }
+}
+
 }  // namespace
 
 void write_checkpoint(const std::string& path, const Simulation& s, const HydroState& hs,
-                      const pm::PMState& pm, const DriverState& d) {
+                      const pm::PMState& pm, const DriverState& d, bool publish) {
   // rt_backend = amrex: the rays live on the level; rank 0 receives them in
   // chunks while it writes (collective: every rank takes part in the count
   // and the gather, only io_rank() writes; rank 0's transient is one chunk).
@@ -253,6 +379,7 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
     return;
   }
   const std::string tmp = path + ".tmp";
+  ++g_ckpt_count;
   {
     Out o;
     o.f.open(tmp, std::ios::binary);
@@ -421,13 +548,161 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
       o.pod(lmax);
     }
     o.f.write(kMagic, 8);
+    // the last buffer goes out at the flush, and a full disk or a quota can
+    // show only there or at the close: check both before the file is used
+    o.f.flush();
     if (!o.f) throw std::runtime_error("error writing " + tmp);
+    o.f.close();
+    if (o.f.fail()) throw std::runtime_error("error closing " + tmp);
   }
-  if (std::rename(tmp.c_str(), path.c_str()) != 0)
-    throw std::runtime_error("cannot rename " + tmp + " to " + path);
+  sync_file(tmp);  // on disk before it replaces the previous checkpoint
+  crash_point("main_tmp");
+  if (publish) publish_checkpoint(path, false);
 }
 
-namespace fs = std::filesystem;
+// ---- Publication (checkpoint.hpp) -------------------------------------------
+
+std::string checkpoint_levels_tmp(const std::string& path) { return path + ".amr.tmp"; }
+
+void checkpoint_sync_tree(const std::string& dir) {
+  std::error_code ec;
+  if (!fs::is_directory(dir, ec)) return;
+  for (const auto& e : fs::recursive_directory_iterator(dir))
+    if (e.is_regular_file()) sync_file(e.path().string());
+}
+
+void checkpoint_levels_begin(const std::string& path) {
+  const std::string tmp = checkpoint_levels_tmp(path);
+  const std::string ext = ".amr.tmp";
+  std::error_code ec;
+  // A publication interrupted after the rename of its file left the levels
+  // in <file>.amr.tmp. Finish it: for `path`, or this write would destroy
+  // them while `path` is still the newest complete checkpoint; for the
+  // other checkpoints of the directory (numbered ones are not rewritten),
+  // so that they do not keep the temporary name.
+  bool mine = false;
+  std::vector<std::string> staged;
+  for (const auto& e : fs::directory_iterator(parent_of(path), ec)) {
+    const std::string d = e.path().string();
+    if (d.size() > ext.size() && d.compare(d.size() - ext.size(), ext.size(), ext) == 0 && e.is_directory())
+      staged.push_back(d);
+  }
+  for (const std::string& d : staged) {
+    const std::string file = d.substr(0, d.size() - ext.size());
+    Commit c;
+    if (fs::is_regular_file(file, ec) && read_commit(d, c) && c.main == main_id(file)) {
+      fs::remove_all(file + ".amr");
+      fs::rename(d, file + ".amr");
+      mine = mine || d == tmp;
+    }
+  }
+  if (!staged.empty()) sync_dir(parent_of(path));
+  // anything else under this checkpoint's temporary name is a write that
+  // did not reach its rename
+  if (!mine && fs::exists(tmp, ec)) fs::remove_all(tmp);
+}
+
+void checkpoint_levels_commit(const std::string& path) {
+  const std::string dir = checkpoint_levels_tmp(path);
+  if (!fs::is_directory(dir)) throw std::runtime_error("checkpoint: no levels directory " + dir);
+  crash_point("levels_tmp");
+  Commit c;
+  c.main = main_id(path + ".tmp");
+  for (const auto& e : fs::recursive_directory_iterator(dir)) {
+    if (!e.is_regular_file()) continue;
+    const std::string rel = fs::relative(e.path(), dir).generic_string();
+    if (rel == kCommitName) continue;
+    // synced and measured through one open file (a file other ranks
+    // appended to: the open revalidates the size on a network file system)
+    c.files.emplace_back(rel, sync_file(e.path().string()));
+  }
+  std::sort(c.files.begin(), c.files.end());
+  const std::string fn = dir + "/" + kCommitName;
+  {
+    std::ofstream f(fn);
+    f << kCommitTag << "\n"
+      << "main " << c.main.bytes << " " << hex16(c.main.hash) << "\n"
+      << "files " << c.files.size() << "\n";
+    for (const auto& x : c.files) f << x.second << " " << x.first << "\n";
+    f << "end\n";
+    f.flush();
+    if (!f) throw std::runtime_error("error writing " + fn);
+    f.close();
+    if (f.fail()) throw std::runtime_error("error closing " + fn);
+  }
+  sync_file(fn);
+  sync_dir(dir);
+  crash_point("committed");
+}
+
+void publish_checkpoint(const std::string& path, bool levels) {
+  const std::string tmp = path + ".tmp", ltmp = checkpoint_levels_tmp(path), cur = path + ".amr";
+  if (levels) {
+    Commit c;
+    if (!read_commit(ltmp, c) || !(c.main == main_id(tmp)))
+      throw std::runtime_error("checkpoint: " + ltmp + " has no Commit record of " + tmp);
+  }
+  // the commit point: from here on `path` is the new checkpoint
+  if (std::rename(tmp.c_str(), path.c_str()) != 0)
+    throw std::runtime_error("cannot rename " + tmp + " to " + path + ": " + std::strerror(errno));
+  sync_dir(parent_of(path));
+  crash_point("main_renamed");
+  // the directory of the checkpoint this one replaced
+  std::error_code ec;
+  if (fs::exists(cur, ec)) fs::remove_all(cur);
+  if (levels) {
+    crash_point("old_removed");
+    fs::rename(ltmp, cur);
+  } else if (fs::exists(ltmp, ec)) {
+    fs::remove_all(ltmp);
+  }
+  sync_dir(parent_of(path));
+}
+
+std::string checkpoint_levels_dir(const std::string& path, std::string* note) {
+  if (note) note->clear();
+  const std::string cur = path + ".amr", tmp = checkpoint_levels_tmp(path);
+  std::error_code ec;
+  const MainId id = main_id(path);
+  bool cur_other = false;
+  for (const std::string& dir : {cur, tmp}) {
+    Commit c;
+    if (!fs::is_directory(dir, ec) || !read_commit(dir, c)) continue;
+    if (!(c.main == id)) {
+      cur_other = cur_other || dir == cur;
+      continue;
+    }
+    for (const auto& x : c.files) {
+      const std::string f = dir + "/" + x.first;
+      const std::uintmax_t n = fs::is_regular_file(f, ec) ? fs::file_size(f, ec) : static_cast<std::uintmax_t>(-1);
+      if (ec || n != x.second)
+        throw std::runtime_error("checkpoint: the levels directory " + dir + " of " + path +
+                                 " is incomplete: " + x.first +
+                                 (n == static_cast<std::uintmax_t>(-1) ? " is missing"
+                                                                       : " has " + std::to_string(n) + " bytes, not " +
+                                                                             std::to_string(x.second)) +
+                                 ". Restart from an earlier checkpoint.");
+    }
+    if (note && dir == tmp)
+      *note = "the levels directory " + dir + " (a publication interrupted after the checkpoint file was renamed)";
+    return dir;
+  }
+  if (cur_other)
+    throw std::runtime_error(
+        "checkpoint: the levels directory " + cur + " belongs to another checkpoint file than " + path +
+        " (its Commit record names a file of another size or content), and no directory of this file exists. "
+        "Restart from an earlier checkpoint; removing the directory restarts with level 0 only, which is not "
+        "the run that wrote the checkpoint.");
+  if (fs::is_directory(cur, ec)) {
+    // written before 2026-12-27: no Commit record
+    if (note)
+      *note = "the levels directory " + cur + " has no Commit record (written before 2026-12-27): "
+              "its pairing with the checkpoint file is not verified";
+    return cur;
+  }
+  if (note && fs::exists(tmp, ec)) *note = "ignoring " + tmp + ", the levels of an interrupted write of another checkpoint";
+  return "";
+}
 
 long long checkpoint_name_step(const std::string& filename) {
   static const std::string pre = "checkpoint_", suf = ".bin";

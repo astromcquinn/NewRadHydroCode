@@ -21,8 +21,9 @@
 # the checkpoint, docs/stage_e_state.md section 4.)
 #
 # The job resumes from $RUN/restart/checkpoint.bin when it exists (a requeued
-# or resubmitted job continues the run bit-identically; checkpoint writes are
-# atomic, docs/production_run.md section 3). With restart_keep_latest = 0 it
+# or resubmitted job continues the run bit-identically; a checkpoint, with
+# its levels directory, replaces the previous one in a single rename,
+# docs/production_run.md section 3). With restart_keep_latest = 0 it
 # resumes from the newest checkpoint_NNNN.bin. With --requeue it is safe on
 # preemptible partitions (ckpt) too. When the run has reached the last zdata1
 # redshift it writes $RUN/DONE and later submissions exit at once.

@@ -1924,11 +1924,19 @@ int main(int argc, char** argv) {
       }
       // Stage F: the refined hydro levels of the checkpoint (a checkpoint
       // without them starts with level 0 only and regrids at the first step)
-      if (use_amrex_hydro(cfg) && cfg.amrex_max_level > 0 && std::filesystem::is_directory(restart_from + ".amr")) {
-        amrex_hydro_read_levels(cfg, cfg.Ngas, restart_from + ".amr");
-        // the RT's levels, their rays and fgam as they were (version 9
-        // keeps the refined levels' dr, checkpoint.cpp)
-        if (use_amrex(cfg)) amrex_rt_restore_levels(s, ckpt_version >= 9, restart_from + ".amr");
+      // The directory is the one whose Commit record names this checkpoint
+      // file (checkpoint.hpp, "Publication"): one that belongs to another
+      // file or lacks files stops the restart here.
+      if (use_amrex_hydro(cfg) && cfg.amrex_max_level > 0) {
+        std::string note;
+        const std::string levels_dir = checkpoint_levels_dir(restart_from, &note);
+        if (io && !note.empty()) std::fprintf(stderr, " radhydro: restart: %s\n", note.c_str());  // (also with --quiet)
+        if (!levels_dir.empty()) {
+          amrex_hydro_read_levels(cfg, cfg.Ngas, levels_dir);
+          // the RT's levels, their rays and fgam as they were (version 9
+          // keeps the refined levels' dr, checkpoint.cpp)
+          if (use_amrex(cfg)) amrex_rt_restore_levels(s, ckpt_version >= 9, levels_dir);
+        }
       }
       update_sched_x();  // the checkpoint's RT grid: the last step's x_HII,V
     } else {
@@ -2412,12 +2420,26 @@ int main(int argc, char** argv) {
           std::snprintf(name, sizeof name, "/restart/checkpoint.bin");
         else
           std::snprintf(name, sizeof name, "/restart/checkpoint_%04d.bin", s.clk.istep);
-        write_checkpoint(odir + name, s, hs, pm, dst);
-        // Stage F: the refined hydro levels next to it (docs/stage_f.md)
-        if (use_amrex_hydro(cfg) && cfg.amrex_max_level > 0) {
-          amrex_hydro_write_levels(odir + name + ".amr");
-          if (use_amrex(cfg)) amrex_rt_write_levels(s, odir + name + ".amr");  // the RT levels' fgam
+        // The file and (Stage F, docs/stage_f.md) the refined levels in a
+        // directory next to it are one checkpoint. Both are written under
+        // temporary names and published by the rename of the file, so the
+        // previous checkpoint stays whole until the new one is complete
+        // (checkpoint.hpp, "Publication"; docs/production_run.md section 3).
+        const std::string ck = odir + name;
+        const bool levels = use_amrex_hydro(cfg) && cfg.amrex_max_level > 0;
+        write_checkpoint(ck, s, hs, pm, dst, false);  // ck.tmp, on disk
+        if (levels) {
+          const std::string ldir = checkpoint_levels_tmp(ck);
+          if (io) checkpoint_levels_begin(ck);
+          backend_barrier();
+          amrex_hydro_write_levels(ldir);
+          if (use_amrex(cfg)) amrex_rt_write_levels(s, ldir);  // the RT levels' fgam
+          backend_barrier();
+          checkpoint_sync_tree(ldir);  // every rank: what it wrote
+          backend_barrier();
+          if (io) checkpoint_levels_commit(ck);
         }
+        if (io) publish_checkpoint(ck, levels);
         // keep the newest restart_keep numbered checkpoints (by step number)
         if (P.restart_keep > 0 && io) prune_checkpoints(odir + "/restart", P.restart_keep);
       }

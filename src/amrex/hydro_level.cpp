@@ -1697,6 +1697,10 @@ class HydroLevel {
         L.ba.writeOn(h);
         h << "\n";
       }
+      // (a full disk: the directory must not be committed with a short
+      // Header; VisMF::Write checks its own streams)
+      h.flush();
+      if (!h) throw std::runtime_error("amrex_hydro_write_levels: error writing " + dir + "/Header");
     }
     ax::ParallelDescriptor::Barrier();
     for (int lev = 1; lev <= finest; ++lev) {

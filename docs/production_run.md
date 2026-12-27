@@ -359,6 +359,81 @@ did not threaten the pool, so it was relaxed to the worst case above.)
       cmake -DRADRAY_NIGHTLY_TESTS=ON build
       ctest --test-dir build -L nightly
 
+### Publication of a checkpoint (2026-12-27)
+
+A checkpoint is the file `checkpoint.bin` (or `checkpoint_NNNN.bin`) and,
+in a run with refined levels (`amrex_max_level > 0`), the directory
+`<file>.amr` with the levels' gas, the push-down reference and the RT
+levels' data (`docs/stage_f.md`). Until 2026-12-27 the file was renamed
+into place first and the directory written after it, in place. A job that
+ended in between (time limit, node failure, full disk) left the new file
+with the previous step's directory, or, for a numbered checkpoint, with no
+directory or half of one. Both restarted without a message and gave a
+different run: on the two-level test problem a step-13 file with the
+step-12 directory, and a step-13 file without a directory (which restarts
+with level 0 only), each ran to the end with exit code 0 and fields that
+differ from the uninterrupted run from the first step on.
+
+Now (`include/radray/checkpoint.hpp`, "Publication"):
+
+1. the file is written as `<file>.tmp`, flushed, closed and synced to disk
+   (`fsync`); a failure at any of these aborts the run, as a failed write
+   did before (the flush of the last buffer and the close were not checked);
+2. the levels are written into a fresh directory `<file>.amr.tmp`; every
+   rank syncs the files in it; rank 0 then writes `<file>.amr.tmp/Commit`,
+   which holds the identity of `<file>.tmp` (its size and a hash of its
+   first and last 64 KiB: the header with the clock, and the counters) and
+   the size of every file in the directory;
+3. `<file>.tmp` is renamed to `<file>`. This one rename replaces the
+   previous checkpoint by the new one;
+4. the previous `<file>.amr` is removed and `<file>.amr.tmp` renamed to it.
+
+A run that ends before step 3 leaves the previous checkpoint untouched,
+file and directory. One that ends after it leaves the new file with its
+levels in `<file>.amr.tmp`: a restart reads them from there, and the next
+checkpoint write of the same name first completes step 4.
+
+At a restart the levels directory is the one whose `Commit` names the
+checkpoint file, and every file the record lists must be there with its
+size. A `<file>.amr` whose record names another file, with no directory of
+this file, stops the restart ("belongs to another checkpoint file"), as
+does a directory with a missing or shortened file ("is incomplete"; e.g.
+after a scratch purge). A `<file>.amr` without a `Commit` was written
+before this change: it is read as before, with a note in the log that its
+pairing cannot be verified (so an old pair left by an interrupted write is
+still not detected). A checkpoint file without any levels directory still
+restarts with level 0 only: that is how a refined run is started from an
+unrefined checkpoint, and the new write order no longer produces this state
+by itself.
+
+The checkpoint file's format and version numbers are unchanged, and it is
+byte for byte what it was. Costs: the `Commit` file (a few hundred bytes);
+during a write the new levels directory exists next to the old one (the
+file itself already needed twice its size); the `fsync` of the file and of
+the levels, which makes the write wait until the data are on disk instead
+of in the page cache (not measured on klone; on Lustre and GPFS this is
+where a quota or a full disk is reported).
+
+`restart_keep` takes `checkpoint_<step>.bin` with the digits `%04d` gives
+(four, five from step 10000) and sorts by the number. Before, only names of
+19 characters counted and were sorted as text: from step 10000 on nothing
+was removed any more, `checkpoint_abcd.bin` counted as a checkpoint, and an
+empty directory of such a name was deleted. With a checkpoint it now also
+removes what an interrupted write of that step left (`.tmp`, `.amr.tmp`).
+`tools/hyak/reion_production.slurm` picks the newest numbered checkpoint
+with `sort -V` (`sort` put `checkpoint_10000.bin` before `checkpoint_9999.bin`).
+
+Tests: `checkpoint_files` (the names, the cleanup, every state of the
+publication and the refusals, on stand-in files), `checkpoint_keep_10000`
+and `amrex_checkpoint_keep_10000` (a run continued through steps 9998 to
+10001 with `restart_keep = 2`), `checkpoint_crash` and
+`amrex_checkpoint_crash` (`tests/checkpoint_crash_check.py`: the write of a
+checkpoint killed at each point of the list above with
+`RADRAY_CKPT_CRASH=<point>[@k]`, an environment variable for these tests
+that ends the process at that point of its k-th checkpoint; the run
+continued in place is byte-identical to the uninterrupted one, final
+checkpoint included; the mismatched, incomplete and pre-change directories).
+
 ## 4. Movie frames and checkpoints in the production run
 
 `movie_dz = 0.05` writes frames `movie/frame_NNNNN_{fHI,temp}.bin`

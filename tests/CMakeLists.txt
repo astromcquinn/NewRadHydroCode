@@ -1034,12 +1034,25 @@ if(Python3_Interpreter_FOUND)
                            TIMEOUT 1800 LABELS "threads;sanitize" RUN_SERIAL TRUE
                            ENVIRONMENT "OMP_NUM_THREADS=1;ASAN_OPTIONS=detect_leaks=1:abort_on_error=1;UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
     endif()
+    # The files of a checkpoint (checkpoint.hpp, "Publication";
+    # docs/production_run.md section 3): the numbered names and
+    # restart_keep's cleanup, the publication with a levels directory and
+    # the refusals, on stand-in files
+    add_executable(test_checkpoint_files test_checkpoint_files.cpp)
+    target_link_libraries(test_checkpoint_files PRIVATE radray_pm)
+    add_test(NAME checkpoint_files COMMAND test_checkpoint_files)
     # restart_keep across steps 9999-10001 (five-digit checkpoint names)
     add_test(NAME checkpoint_keep_10000
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/checkpoint_keep_check.py
                      $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
                      ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/keep_10000)
-    set_tests_properties(checkpoint_keep_10000 PROPERTIES LABELS "restart")
+    # a checkpoint write killed before its file is renamed: the previous
+    # checkpoint restarts (the points with a levels directory: amrex_checkpoint_crash)
+    add_test(NAME checkpoint_crash
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/checkpoint_crash_check.py
+                     $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
+                     ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/crash 13 --points main_tmp)
+    set_tests_properties(checkpoint_files checkpoint_keep_10000 checkpoint_crash PROPERTIES LABELS "restart")
     # bit-identical restart: legacy, and deterministic_parallel + movie frames
     add_test(NAME restart_smoke_legacy
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
@@ -1874,6 +1887,22 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                        ${amrex_runs}/pm_gas_levels_restart 13 ${gaslev_sets})
       set_tests_properties(amrex_pm_gas_levels_restart_smoke PROPERTIES TIMEOUT 1800
                            LABELS "amrex;amrex_pm;amr;restart" ENVIRONMENT OMP_NUM_THREADS=1)
+      # The checkpoint of a refined run (the file and its levels directory)
+      # killed at every point of its publication, on 2 ranks: the newest
+      # complete checkpoint restarts bit-identically, a levels directory of
+      # another step or with missing files is refused, restart_keep past
+      # step 9999 (checkpoint.hpp "Publication", docs/production_run.md 3)
+      add_test(NAME amrex_checkpoint_crash
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/checkpoint_crash_check.py
+                       --launch "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}" ${RADRAY_MPIEXEC_NP} 2
+                       $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
+                       ${amrex_runs}/checkpoint_crash 14 ${gaslev_sets})
+      add_test(NAME amrex_checkpoint_keep_10000
+               COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/checkpoint_keep_check.py
+                       $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
+                       ${amrex_runs}/checkpoint_keep_10000 ${gaslev_sets})
+      set_tests_properties(amrex_checkpoint_crash amrex_checkpoint_keep_10000 PROPERTIES TIMEOUT 3600
+                           LABELS "amrex;amrex_pm;amr;restart" ENVIRONMENT OMP_NUM_THREADS=1 PROCESSORS 2)
     endif()
     # Stage G (pm_level_solve, docs/stage_g.md, label level_solve): a 16^3 run
     # refined everywhere to level 1 with the level solve against the uniform
