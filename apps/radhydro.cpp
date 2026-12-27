@@ -1348,7 +1348,11 @@ int main(int argc, char** argv) {
     // c_reduced_schedule: x_HII,V of the box at the end of the last step
     // (the RT grid, summed as in write_stats: write_stats' sums when it has
     // just run, else a pass of its own, e.g. after reading a checkpoint) and
-    // the speed it selects for the next step
+    // the speed it selects for the next step. The sums are rank 0's only
+    // (grid_sums), so every rank takes rank 0's x: also with the host grids
+    // on every rank (amrex_state = 0), where the other ranks used to keep
+    // x = 0 and c0, i.e. another nstep_rt than rank 0 after the first switch
+    // (docs/production_run.md section 1, "Across MPI ranks").
     double sched_x = 0;
     auto update_sched_x = [&]() {
       const bool fresh = stats_fresh;
@@ -1357,7 +1361,7 @@ int main(int argc, char** argv) {
       const GridSums g = fresh ? stats_sums : grid_sums();
       double v = 0;
       if (io) v = g.filled ? g.xv / cfg.nrtcr : 0;  // before the first RT step: c0
-      if (on_level) backend_bcast(&v, 1);
+      backend_bcast(&v, 1);  // (the identity on one rank and without MPI)
       sched_x = v;
     };
     bool sched_announced = false;
@@ -1396,6 +1400,32 @@ int main(int argc, char** argv) {
         s.cfg.c_reduced = c;
         sched_announced = true;
       }
+    };
+    // RADRAY_RANK_CHECK = 1 (a debug check, off by default; rank 0's
+    // environment decides for all): after calc_timestep every rank must hold
+    // the same step. A rank with another c_reduced or nstep_rt runs another
+    // number of collective RT substeps (a hang) or another dt (a wrong
+    // result). Collective: a min and a max over the ranks per quantity.
+    const char* rank_check_env = std::getenv("RADRAY_RANK_CHECK");
+    double rank_check_on = (io && rank_check_env && std::atoi(rank_check_env) != 0) ? 1 : 0;
+    backend_bcast(&rank_check_on, 1);
+    auto rank_check = [&]() {
+      if (rank_check_on == 0 || backend_nranks() < 2) return;
+      const char* names[] = {"istep", "sched_x", "c_reduced", "nstep_rt", "dt_sim", "da_sim", "scalefactor"};
+      const double mine[] = {static_cast<double>(s.clk.istep), sched_x, s.cfg.c_reduced,
+                             static_cast<double>(s.clk.nstep_rt), s.clk.dt_sim, s.clk.da_sim, s.clk.scalefactor};
+      std::string bad;
+      for (std::size_t i = 0; i < sizeof mine / sizeof mine[0]; ++i) {
+        double lo = mine[i], hi = mine[i];
+        backend_reduce_minmax(lo, hi);
+        if (lo == hi) continue;
+        char buf[160];
+        std::snprintf(buf, sizeof buf, " %s = %.17g (over the ranks: %.17g to %.17g);", names[i], mine[i], lo, hi);
+        bad += buf;
+      }
+      if (!bad.empty())
+        throw std::runtime_error("RADRAY_RANK_CHECK: the ranks disagree on step " + std::to_string(s.clk.istep) +
+                                 "; rank " + std::to_string(backend_rank()) + " has" + bad);
     };
 
     // The fields of fields_every / fields_at_data1 (fields: the list; empty:
@@ -2163,6 +2193,7 @@ int main(int argc, char** argv) {
       s.cfg.land_a = (cfg.land_outputs && idata1 <= Ndata1) ? adata1[idata1 - 1] : 0.0;
       const TimestepInfo ti =
           calc_timestep(cfg, s.units, TimestepMode::Original, 0.0, s.clk, out);
+      rank_check();  // RADRAY_RANK_CHECK = 1 (debug)
       // Set IO flags (calc_timestep)
       if (idata1 <= Ndata1 && ti.a2 >= adata1[idata1 - 1]) data1_out = true;
       if (idata2 <= Ndata2)
