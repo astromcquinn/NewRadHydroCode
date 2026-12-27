@@ -2418,21 +2418,8 @@ int main(int argc, char** argv) {
           amrex_hydro_write_levels(odir + name + ".amr");
           if (use_amrex(cfg)) amrex_rt_write_levels(s, odir + name + ".amr");  // the RT levels' fgam
         }
-        if (P.restart_keep > 0 && io) {
-          // keep the newest restart_keep numbered checkpoints (names sort by step)
-          std::vector<std::string> ck;
-          for (const auto& e : std::filesystem::directory_iterator(odir + "/restart")) {
-            const std::string f = e.path().filename().string();
-            if (f.size() == 19 && f.compare(0, 11, "checkpoint_") == 0 &&
-                f.compare(15, 4, ".bin") == 0)
-              ck.push_back(e.path().string());
-          }
-          std::sort(ck.begin(), ck.end());
-          for (std::size_t i = 0; i + P.restart_keep < ck.size(); ++i) {
-            std::filesystem::remove(ck[i]);
-            std::filesystem::remove_all(ck[i] + ".amr");  // its refined levels, if any
-          }
-        }
+        // keep the newest restart_keep numbered checkpoints (by step number)
+        if (P.restart_keep > 0 && io) prune_checkpoints(odir + "/restart", P.restart_keep);
       }
 
       // Stop

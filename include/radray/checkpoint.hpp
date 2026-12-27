@@ -42,4 +42,14 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
 // after read_checkpoint.
 void read_checkpoint_grids(const std::string& path, Simulation& s);
 
+// The step of a numbered checkpoint's file name, "checkpoint_NNNN.bin" as
+// apps/radhydro writes it (%04d: four digits, more from step 10000 on);
+// -1 for any other name.
+long long checkpoint_name_step(const std::string& filename);
+// Keeps the `keep` newest numbered checkpoints of `dir` (by step number)
+// and removes the older ones, each with its levels directory and the
+// leftovers of an interrupted write (<name>.amr, .amr.tmp, .tmp). Nothing
+// else in dir is touched. Returns the checkpoint files removed.
+std::vector<std::string> prune_checkpoints(const std::string& dir, int keep);
+
 }  // namespace radray

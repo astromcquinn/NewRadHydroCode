@@ -83,7 +83,8 @@ export OMP_PLACES=cores OMP_PROC_BIND=close
 ulimit -s unlimited
 if [ -e "$RUN/DONE" ]; then echo "run already finished"; exit 0; fi
 CK="$RUN/restart/checkpoint.bin"
-[ -e "$CK" ] || CK="$(ls "$RUN"/restart/checkpoint_*.bin 2>/dev/null | sort | tail -1)"
+# (sort -V: by step number; checkpoint_10000.bin sorts before checkpoint_9999.bin as text)
+[ -e "$CK" ] || CK="$(ls "$RUN"/restart/checkpoint_*.bin 2>/dev/null | sort -V | tail -1)"
 args=("$PROB" "$RUN" --quiet)
 layout="$OMP_NUM_THREADS threads"
 [ "$BACKEND" = 1 ] && layout="$RANKS ranks x $OMP_NUM_THREADS threads on ${SLURM_JOB_NUM_NODES:-1} nodes (${SLURM_JOB_NODELIST:-})"

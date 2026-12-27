@@ -1034,6 +1034,12 @@ if(Python3_Interpreter_FOUND)
                            TIMEOUT 1800 LABELS "threads;sanitize" RUN_SERIAL TRUE
                            ENVIRONMENT "OMP_NUM_THREADS=1;ASAN_OPTIONS=detect_leaks=1:abort_on_error=1;UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
     endif()
+    # restart_keep across steps 9999-10001 (five-digit checkpoint names)
+    add_test(NAME checkpoint_keep_10000
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/checkpoint_keep_check.py
+                     $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
+                     ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/keep_10000)
+    set_tests_properties(checkpoint_keep_10000 PROPERTIES LABELS "restart")
     # bit-identical restart: legacy, and deterministic_parallel + movie frames
     add_test(NAME restart_smoke_legacy
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py

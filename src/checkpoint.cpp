@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <type_traits>
@@ -424,6 +425,44 @@ void write_checkpoint(const std::string& path, const Simulation& s, const HydroS
   }
   if (std::rename(tmp.c_str(), path.c_str()) != 0)
     throw std::runtime_error("cannot rename " + tmp + " to " + path);
+}
+
+namespace fs = std::filesystem;
+
+long long checkpoint_name_step(const std::string& filename) {
+  static const std::string pre = "checkpoint_", suf = ".bin";
+  if (filename.size() < pre.size() + 4 + suf.size() || filename.size() > pre.size() + 18 + suf.size() ||
+      filename.compare(0, pre.size(), pre) != 0 ||
+      filename.compare(filename.size() - suf.size(), suf.size(), suf) != 0)
+    return -1;
+  long long n = 0;
+  for (std::size_t i = pre.size(); i < filename.size() - suf.size(); ++i) {
+    if (filename[i] < '0' || filename[i] > '9') return -1;
+    n = 10 * n + (filename[i] - '0');
+  }
+  // exactly the name %04d gives: no extra leading zeros
+  char name[64];
+  std::snprintf(name, sizeof name, "checkpoint_%04lld.bin", n);
+  return filename == name ? n : -1;
+}
+
+std::vector<std::string> prune_checkpoints(const std::string& dir, int keep) {
+  std::vector<std::pair<long long, std::string>> ck;
+  for (const auto& e : fs::directory_iterator(dir)) {
+    const long long n = checkpoint_name_step(e.path().filename().string());
+    if (n >= 0 && e.is_regular_file()) ck.emplace_back(n, e.path().string());
+  }
+  std::sort(ck.begin(), ck.end());  // by step number (the names do not sort past step 9999)
+  std::vector<std::string> removed;
+  for (std::size_t i = 0; i + static_cast<std::size_t>(std::max(keep, 0)) < ck.size(); ++i) {
+    const std::string& f = ck[i].second;
+    fs::remove(f);
+    fs::remove_all(f + ".amr");      // its refined levels, if any
+    fs::remove_all(f + ".amr.tmp");  // and what an interrupted write left
+    fs::remove(f + ".tmp");
+    removed.push_back(f);
+  }
+  return removed;
 }
 
 int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::PMState& pm,
