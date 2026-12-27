@@ -364,6 +364,23 @@ struct Config {
   int moment_order = 1;
   int otvet_tensor = 0;
   int moment_inject = 1;
+  //   moment_level_subcycle: the moment RT on the AMReX refined levels
+  //                (docs/moment_amr.md section 2.2). 0 (default, as built
+  //                2026-11-06): a level-l cell's moments are transported
+  //                moment_nsub 2^l times per coarse substep, then the
+  //                sources and the physics run once with the coarse
+  //                dtsec_rt, so light crosses 2^l of its cells between two
+  //                absorptions and a dense cell on a refined level lets
+  //                photons through that a uniform grid of its resolution
+  //                absorbs. 1: a level-l substep is 2^l blocks of
+  //                moment_nsub transport subcycles, each followed by the
+  //                level's sources and physics with dtsec_rt / 2^l, so
+  //                light crosses one of its cells between absorptions, as
+  //                on a uniform grid of that resolution (written 2026-11-16
+  //                for the refined late-end pair, which ran with 1; on
+  //                main since 2026-12-27). Not implemented with
+  //                otvet_split = 1. No effect without refined levels.
+  int moment_level_subcycle = 0;
   // Alternative OTVET tensors (otvet_closure.hpp, docs/otvet_closure.md;
   // set_otvet_closure_param). New options, not in the original; the
   // defaults keep the thin minimum-image tensor:
@@ -473,6 +490,18 @@ struct Config {
   //                sub-cycled level join the parent at the parent's next
   //                synchronisation). Rays only, amrex_max_level > 0.
   int rt_level_cells_max = 0;
+  //   rt_absorb_diag (src/amrex/rt_absorb_diag.hpp,
+  //                docs/absorbers_closures.md section 8): 1 = per hydro step
+  //                the "rt_absorb" lines on stderr: the photons absorbed,
+  //                the HI photoionisations and recombinations of the leaf
+  //                cells by level, by distance from the nearest source and
+  //                by overdensity; the neutral volume by overdensity; for
+  //                the rays what they lose by their travelled distance, for
+  //                the moments the absorption-weighted reduced flux and its
+  //                angle to the nearest source. A diagnostic: the run's
+  //                outputs are byte-identical with it on or off. 0
+  //                (default) = off. rt_backend = amrex only.
+  int rt_absorb_diag = 0;
 
   // params.txt pm_backend = serial (default) | amrex (set_pm_backend_param
   // in pm_backend.hpp; docs/stage_e_pm.md):

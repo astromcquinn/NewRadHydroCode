@@ -69,6 +69,12 @@ bool set_rt_method_param(Config& c, const std::string& key, const std::string& v
     if (c.moment_order != 1 && c.moment_order != 2) throw std::runtime_error("moment_order must be 1 or 2");
     return true;
   }
+  if (key == "moment_level_subcycle") {
+    c.moment_level_subcycle = std::stoi(val);
+    if (c.moment_level_subcycle != 0 && c.moment_level_subcycle != 1)
+      throw std::runtime_error("moment_level_subcycle must be 0 or 1");
+    return true;
+  }
   if (key == "moment_inject") {
     c.moment_inject = std::stoi(val);
     if (c.moment_inject < 0 || c.moment_inject > 2) throw std::runtime_error("moment_inject must be 0, 1 or 2");
@@ -93,6 +99,7 @@ void copy_rt_method(const Config& from, Config& to) {
   to.moment_nsub = from.moment_nsub;
   to.otvet_tensor = from.otvet_tensor;
   to.moment_inject = from.moment_inject;
+  to.moment_level_subcycle = from.moment_level_subcycle;
   to.moment_order = from.moment_order;
   to.otvet_closure = from.otvet_closure;
   to.otvet_split = from.otvet_split;
@@ -127,6 +134,7 @@ std::string rt_method_summary(const Config& c) {
       s += std::string(", otvet_tensor = ") +
            (c.otvet_tensor == 0 ? "auto" : c.otvet_tensor == 1 ? "direct" : "fft");
     if (c.moment_inject != 1) s += ", moment_inject = " + std::to_string(c.moment_inject);
+    if (c.moment_level_subcycle) s += ", moment_level_subcycle = 1";
     if (c.moment_order != 1) s += ", moment_order = " + std::to_string(c.moment_order);
     const std::string cl = otvet_closure_summary(c);  // otvet_closure.hpp
     if (!cl.empty()) s += ", " + cl;

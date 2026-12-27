@@ -420,6 +420,57 @@ RR_HD bool cast_3(RayP& ry, const RTP& P, const TFF& tf) {
   return true;
 }
 
+// rt_absorb_diag (a diagnostic, src/amrex/rt_absorb_diag.hpp): the photons
+// cast_3 will take from the ray in each cell of its path, without changing
+// the ray: obs(i, j, k, r, a) gets the cell, the ray's travelled distance at
+// the middle of the segment (its level's cells) and the photons lost there
+// (all groups; the ray's units). The same loop as cast_3; call it before.
+template <class TFF, class ObsF>
+RR_HD void cast_3_absorbed(const RayP& ry, const RTP& P, const TFF& tf, const ObsF& obs) {
+  double x0[3], dx[3], ng1[NF], ng2[NF];
+  for (int d = 0; d < 3; ++d) {
+    x0[d] = ry.x[d];
+    dx[d] = ry.dx[d];
+  }
+  for (int n = 0; n < NF; ++n) ng1[n] = ng2[n] = ry.ngam[n];
+  double dl[kNsegMax];
+  ray_segment(x0, dx, P.seg_min, P.nseg, dl, P.cells);
+  const double ngam_cut = rrf::max(P.ngam_min, rrf::sum8<NF>(ng2) * P.fgam_min);
+  const bool expo = P.deposit == 1;
+  const double L = expo ? path_length(dl, P.nseg) : 0;
+  double l = 0;
+  for (int n = 0; n < P.nseg; ++n) {
+    l = l + dl[n];
+    if (!(dl[n] >= P.seg_min && rrf::sum8<NF>(ng2) > ngam_cut)) continue;
+    double x1[3];
+    for (int d = 0; d < 3; ++d) x1[d] = rrf::mod(x0[d] + (l - dl[n] / 2) * dx[d] + P.nrtr, P.nrtr);
+    const int i = cell_of(x1[0], P.N), j = cell_of(x1[1], P.N), k = cell_of(x1[2], P.N);
+    const float* tau;
+    const float* fgam;
+    tf(i, j, k, tau, fgam);
+    double sdl = 0;
+    if (!expo)
+      for (int m = n; m < P.nseg; ++m) sdl += dl[m];
+    double a = 0;
+    for (int q = 0; q < NF; ++q) {
+      const double fabs_ = 1 - std::exp(static_cast<double>(-tau[q]) * dl[n]);
+      double dng;
+      if (expo) {
+        dng = ng1[q] * rrf::max(dl[n] / L, fabs_);
+        ng1[q] = ng1[q] - ng1[q] * fabs_;
+      } else {
+        dng = ng1[q] * (fabs_ < dl[n] / sdl ? dl[n] / sdl : fabs_);
+        ng1[q] = ng1[q] - dng;
+      }
+      const double take = dng * static_cast<double>(1.0f - fgam[q]);
+      const double took = expo ? rrf::min(take, ng2[q]) : take;
+      ng2[q] = ng2[q] - took;
+      a += took;
+    }
+    obs(i, j, k, static_cast<double>(ry.r) + l - dl[n] / 2, a);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // ray_cast_split: 4 daughters (child[0] corresponds to the parent's slot).
 // clamped (optional) reports whether the daughters' radius was clamped to
