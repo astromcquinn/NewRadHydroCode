@@ -580,3 +580,223 @@ median Γ and x_HI against δ.*
    (two levels above 8 ρ̄ and 64 ρ̄, 19.5 kpc/h cells) is the 4 pkpc
    column of §5, where M1's excess is 2.3× and the cone's 1.4× for a
    63 pkpc absorber. Option (b), 512³ in 20 Mpc/h, was not run.
+
+## 8. Is the refined M1's higher Γ an escape fraction? (2026-12-28, branch `escape-fraction-amr`)
+
+**In the 128³ refined pair the escape fraction explains all of the
+difference at z = 5, to the accuracy of the runs: 96 % of ln Γ and the
+whole of ln λ, and what is left for Wu+21's mechanism is a λ about 4 %
+_shorter_ in M1 at matched Γ (the λ fits' errors are 1–2 % each), the
+opposite sign to over-ionised absorbers.** M1 lets 13 % more of the
+sources' light out past one base cell; with f_esc lowered by 7.5 %, so
+that its escaping emissivity is within 1 % of the rays', Γ agrees to 1 %.
+This is one 10 Mpc/h box; the 512³ pair is consistent with it but cannot
+test it (§8.6).
+
+Tables: `docs/figures/escape_fraction_128_tables.md` (all epochs, all
+radii), data `docs/figures/escape_fraction_128.json`. Tools:
+`tools/analysis/escape_fraction.py`, `tools/hyak/escape_fraction_runs.sh`,
+the diagnostic `rt_absorb_diag = 1` (`src/amrex/rt_absorb_diag.hpp`).
+
+![escape fraction](figures/escape_fraction_128.png)
+
+*x_V; the light that gets past one base cell; Γ and λ at z = 5 against the
+escaping emissivity; Δ_ss against Γ.*
+
+### 8.1 The runs
+
+- **Configuration** (that of the budget runs `budget128_z5_{rays,m1}`,
+  made by `late_amr_bin/budget_runs.sh`): N = 128, 256³ particles,
+  10 Mpc/h, two levels (above 8 and 64 ρ̄; finest cell 19.5 kpc/h),
+  f_esc = 0.2 constant, sink at 3000 ρ̄, no cooling suppression, case-B
+  recombination, `sn_heating = 0`, the ĉ schedule 0.1–0.5,
+  `legacy_* = 0`; M1 with `moment_inject = 1` and
+  `moment_level_subcycle = 1` (`docs/moment_amr.md` §2.2).
+- **New runs** `$RUNS/esc128_*`, one change each: `base_rays`, `base_m1`;
+  (a) M1 at f_esc = 0.185 and 0.192; (b) rays at 0.208 and 0.216;
+  (c) M1 with `moment_inject = 2`; a control, M1 with
+  `moment_level_subcycle = 0`. The factors bracket the ratio expected from
+  the old budgets, because (a) and (b) were queued before the baselines
+  had run.
+- `base_m1` gives the old M1 run's Γ, λ and x_V to every printed digit;
+  `base_rays` has the same Γ at z = 5 and λ within
+  0.5 % (at z = 5.48, during overlap, Γ is 1 % and λ 5 % lower).
+- **The old budgets' bins do not overlap**: a source cell is counted as a
+  source cell whatever its density. The sources have emitted 1.65 photons
+  per H by z = 6 and 3.56 by z = 5, the same in both methods.
+- **M1 conserves photons well enough**: the budget closes to better than
+  0.001 % of the emission, and the realizability clamp of the reflux at
+  coarse-fine faces, which creates photons, adds 0.1–0.2 %.
+
+### 8.2 The resolved escape fraction
+
+f_esc,res(R) = 1 − (absorbed within R base cells of a source) / (emitted),
+R = 0 the source cells themselves; the steps within 0.1 of z.
+
+| z | run | R = 0 | 1 | 2 | 4 | 8 |
+|---|---|---|---|---|---|---|
+| 4.98 | rays | 0.849 | 0.571 | 0.537 | 0.521 | 0.511 |
+| 4.98 | M1 | 0.876 | 0.641 | 0.608 | 0.591 | 0.581 |
+| | **M1 / rays, ε_esc** | 1.033 | 1.126 | 1.134 | 1.138 | 1.140 |
+| 5.2 | **M1 / rays, ε_esc** | 1.033 | 1.114 | 1.122 | 1.130 | 1.140 |
+| 5.48 | **M1 / rays, ε_esc** | 1.045 | 1.126 | 1.164 | 1.334 | 1.875 |
+| 5.92 | **M1 / rays, ε_esc** | 1.030 | 1.082 | 1.086 | 1.079 | 0.899 |
+
+- The answer at z = 5 does not depend on R from 1 to 8 cells. At z ≥ 5.5
+  the large radii also contain the neutral IGM and measure the stage of
+  reionization, not the escape; R = 1 is the number to use there.
+- **Where the difference is:** in the gas above Δ = 10³. At z = 5 the rays
+  lose 0.234 of the emission there and M1 0.168. That is 0.066 of the
+  0.070 difference at R = 1: 0.026 in source cells and 0.040 in their
+  neighbours. In Δ = 10²–10³ the two absorb the same (0.161, 0.158).
+- That gas is *more* neutral in M1 (0.70 of its volume against 0.65), so
+  M1 does not absorb less there because it over-ionises it. Our reading,
+  not tested: M1's single flux vector bends the light round the dense
+  clump next to a source, where the rays run into it.
+
+### 8.3 Does Γ ∝ ε_esc λ hold?
+
+Γ: the median of the ionised cells × x_V; λ: the sightline fit
+(`igm_stats.py`); ratios to the rays at z = 4.98.
+
+| run | ε_esc, R = 1 | Γ | λ | Γ/(ε_esc λ) |
+|---|---|---|---|---|
+| M1 | 1.126 | 1.365 | 1.169 | 1.04 |
+| M1, `moment_inject = 2` (c) | 1.102 | 1.303 | 1.157 | 1.02 |
+| M1, f_esc = 0.192 | 1.060 | 1.161 | 1.065 | 1.03 |
+| **M1, f_esc = 0.185 (a)** | 1.009 | 1.012 | 0.957 | 1.05 |
+| rays, f_esc = 0.208 | 1.051 | 1.148 | 1.095 | 1.00 |
+| rays, f_esc = 0.216 (b) | 1.110 | 1.303 | 1.154 | 1.02 |
+| M1, `moment_level_subcycle = 0` | 1.339 | 2.065 | 1.021 | 1.51 |
+
+- **It holds to 5 % between the methods at z = 5** and at z = 5.92, except
+  for the control. It does not hold at z = 5.48 (0.54 for M1), where the
+  runs are finishing overlap at different times.
+- **The rays with 8 % more light look like M1**: Γ × 1.30, λ × 1.15.
+- **History of (a):** x_V = 0.99 at z = 5.37 against the rays' 5.35
+  (M1: 5.52). It is slightly late before that (x_V = 0.58 against 0.61 at
+  z = 6), because M1's excess grows from 8 % at z = 5.9 to 13 % at z = 5
+  and one constant factor cannot follow it.
+- **Self-shielding agrees:** at matched Γ, (a) and the rays have the same
+  neutral share of the Δ = 10²–10³ gas, 0.079. M1 at f_esc = 0.2 has
+  0.057 and the rays at the same Γ (0.216) 0.059.
+
+**The exponents**, from pairs of runs of one method:
+
+| z | runs | d ln Γ/d ln f_esc | d ln Γ/d ln ε_esc | ξ = d ln λ/d ln Γ |
+|---|---|---|---|---|
+| 4.98 | rays 0.208, 0.216 / 0.2 | 3.6, 3.5 | 2.8, 2.5 | 0.65, 0.54 |
+| 4.98 | M1 0.2 / 0.192, 0.185 | 3.9, 3.8 | 2.7, 2.7 | 0.58, 0.67 |
+| 5.48 | rays | 11 | 9 | 1.4 |
+| 5.48 | M1 | 13–15 | 9–11 | 1.3–1.4 |
+
+- The f6 precheck's numbers are as the hypothesis quoted them: Γ × 3.3 and
+  λ × 2.9 for f_esc × 1.35, so d ln Γ/d ln ε = 4.0 and ξ = 0.88. But
+  1/(1 − 0.88) is 8.5, not 4: that pair is not described by
+  Γ ∝ ε λ with one power law. Its low run had barely overlapped.
+- Here ξ ≈ 0.6 gives 1/(1 − ξ) ≈ 2.5, which is the measured response to
+  ε_esc. The response to f_esc is steeper (3.6) because more light also
+  raises f_esc,res itself: 8 % more emission is 11 % more escaping.
+
+**(c) The injection** is a small part: `moment_inject = 2` lowers the
+excess of ε_esc from 13 to 10 % and that of ln Γ by 15 %. It lets more
+light out of the source cells (0.89 of the emission) and loses it again
+within the next cell.
+
+### 8.4 The M1 result depends on the level's operator split
+
+With `moment_level_subcycle = 0` M1 has 1.34 times the rays' ε_esc and
+twice their Γ, and reaches x_V = 0.99 at z = 5.78. The option decides how
+often a refined cell absorbs per crossing. It moves M1's escape fraction by
+more than the M1–rays difference itself, so the 13 % is a property of M1
+*with this split at this resolution*, not a converged number. The refined
+M1 runs of November set it to 1; the default on `main` is 0
+(`docs/moment_amr.md` §2.2, open).
+
+### 8.5 Where the absorbed light came from
+
+**Rays**, the travelled distance r at absorption, in base cells; the steps
+around z = 4.98, cells that are not source cells:
+
+| cells | of the emission | r < 1 | 1–8 | 8–64 | > 64 |
+|---|---|---|---|---|---|
+| Δ > 10³ | 0.099 | 0.92 | 0.02 | 0.01 | 0.05 |
+| Δ = 10²–10³ | 0.145 | 0.49 | 0.09 | 0.06 | 0.36 |
+| Δ < 10² | 0.094 | 0.06 | 0.08 | 0.13 | 0.73 |
+
+- **The gas where M1 and the rays differ, Δ > 10³, absorbs its
+  neighbour's light.** The background (r > 64) is 5 % of it.
+- **External absorption is in Δ = 10²–10³**, a third of what that gas
+  absorbs at z = 5 (cumulatively only a tenth). This is where Wu+21's
+  effect would act, and there the methods absorb the same.
+- **How r is counted.** A level-l ray counts r in cells of its level; the
+  diagnostic divides by 2^l. A ray that crosses to another level has its r
+  converted by the code. Split rays keep the parent's r. Merged rays carry
+  the photon-weighted rms r of their parents, so a merged ray can mix near
+  and far light; merging acts on rays far from their sources, so it blurs
+  the bins beyond a few cells and not r < 1. Two thirds of what the source
+  cells absorb (0.10 of 0.15) is deposited directly at emission and is not
+  in the table.
+
+**M1**, cumulative to z = 4.98, weighted by the absorbed photons: f the
+reduced flux |F|/(ĉE), cos the angle between F and the direction from the
+nearest source.
+
+| cells | distance | of the emission | ⟨f⟩ | ⟨cos⟩ | cos < 0 |
+|---|---|---|---|---|---|
+| Δ > 10³ | ≤ 1 cell | 0.036 | 0.46 | 0.89 | 3 % |
+| Δ = 10²–10³ | ≤ 1 cell | 0.099 | 0.45 | 0.67 | 15 % |
+| Δ < 10² | 2–8 cells | 0.247 | 0.78 | 0.21 | 37 % |
+
+The flux in the dense gas next to a source points away from that source:
+M1 agrees that this is local light. In source cells f ≈ 0 and the cosine
+means nothing.
+
+### 8.6 Δ_ss against Γ, and the 512³ pair
+
+**Δ_ss** (the density above which most of the volume has x_HI > 0.5, the
+first crossing above Δ = 30) and the mean Γ₁₂ of the ionised volume:
+
+| run | z = 5.92 | 5.48 | 5.2 | 4.98 |
+|---|---|---|---|---|
+| rays | 178 (0.05) | 223 (0.10) | 440 (0.42) | 705 (0.76) |
+| M1 | 266 (0.05) | 322 (0.18) | 551 (0.63) | 696 (1.02) |
+| M1, f_esc = 0.185 | 237 (0.04) | 287 (0.08) | 419 (0.39) | 631 (0.76) |
+| rays, f_esc = 0.216 | 203 (0.06) | 292 (0.22) | 586 (0.64) | 788 (1.01) |
+
+After overlap Δ_ss ≈ 690–840 Γ₁₂^(2/3), the scaling of a fixed
+temperature, for both methods; at the same Γ M1's is 5–12 % lower. Before
+overlap Δ_ss is above that relation, and M1's is a third to a half higher
+than the rays'. The bins are 0.25 dex wide.
+
+**The 512³ refined pair** (`reion512late_amr_f13`,
+`reion512late_amr_m1_f13`; `reion512late_amr_r2` holds only its
+parameters and `reion512late_amr_m1` is gone). At z = 4.99, M1 / rays:
+Γ 1.59, λ 1.45, x_V 0.9999 / 0.9978.
+
+- *Not obtainable:* f_esc,res(R), ε_esc and Δ_ss. The logs have no
+  absorption lines and the snapshots are averaged to the base grid, where
+  most of the volume is ionised in every density bin.
+  Recombinations on that grid are 0.355 and 0.356 of the emission.
+- *Consistent:* λ ∝ Γ^ξ with ξ = 0.81 leaves no residual. The 128³ runs
+  give 0.6 well after overlap and 1.4 during it, and the 512³ rays have
+  only just overlapped. For the same reason the size of the escape excess
+  cannot be read back from Γ × 1.59.
+- **What a rerun would cost** (not made): from the November logs the rays
+  took 53 h on 3–4 nodes, about 33 000 core-hours, and M1 17 h on 4 nodes,
+  about 13 000; roughly 0.1 TB each. It would add f_esc,res and Δ_ss with
+  40 Mpc/h of sources, and whether the 13 % holds with the f_esc(z) used
+  there. The M1 rerun with matched f_esc, the actual test, would be a third
+  run of 13 000. All would start from the beginning: no checkpoints of the
+  pair are kept.
+
+### 8.7 Limits
+
+- One box of 10 Mpc/h with λ ≈ 20 pMpc at z = 5, longer than the box: the
+  exponents belong to this box, and λ's fit errors are per run, not a
+  sample variance.
+- Finest cell 19.5 kpc/h: absorbers smaller than that are not here, and
+  §5 found Wu+21's excess in M1 to be a factor 2 for a *resolved*
+  absorber. The result is that this effect does not show in the refined
+  runs, not that it is absent.
+- Γ and λ are measured at the three snapshots z = 5.92, 5.48, 4.98 only.

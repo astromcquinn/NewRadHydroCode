@@ -5,6 +5,7 @@ docs/absorbers_closures.md section 8).
 
 usage: escape_fraction.py LABEL=RUNDIR [LABEL=RUNDIR ...] [--ref LABEL]
            [--z 6,5.5,5.2,5.0] [--window 0.1] [--igm-dir DIR] [--out PREFIX]
+           [--pairs A:B,C:D] [--plot LABEL,LABEL (the figure's runs)]
 
 Per run (every number per hydrogen atom of the box, or a fraction of the
 emission):
@@ -12,14 +13,17 @@ emission):
     R = 0: the source cells themselves) / (photons emitted): cumulative to z
     and over the steps within --window of z;
   * the same absorption in cells of overdensity > 100 and > 1000;
-  * the escaping emissivity relative to --ref (the same emission: the ratio
-    of f_esc,res), beside the ratios of Gamma (the volume mean over the leaf
+  * the escaping emissivity relative to --ref (the ratio of the emissions times
+    the ratio of f_esc,res), beside the ratios of Gamma (the volume mean over the leaf
     cells with x_HI <= 0.5), of lambda (1 / (sigma <n_HI>) of the leaf cells
     below overdensity 100, a uniform-absorber proxy; igm_stats.py's median
     Gamma and sightline lambda too when --igm-dir holds igm_LABEL.json) and
     x_V;
+  * --pairs A:B (runs of one method that differ in f_esc): the exponents
+    d ln Gamma / d ln eps and xi = d ln lambda / d ln Gamma from igm_stats.py;
+  * the moments' photon conservation;
   * Delta_ss, the overdensity above which most of the volume has
-    x_HI > 0.5, against Gamma;
+    x_HI > 0.5 (the first crossing above 30), against Gamma;
   * the rays: what they lose in cells of overdensity 100-1000 and > 1000 by
     travelled distance; the moments: the absorption-weighted reduced flux
     and its cosine to the direction from the nearest source.
@@ -110,22 +114,21 @@ def derive(d, omega_b_h2=0.02242):
     for name, sel in (("lam", SS_DELTA < 1e9), ("lam100", SS_DELTA < 100)):
         nHI = (vx * SS_DELTA)[:, sel].sum(axis=1) / vol.sum(axis=1) * nH
         d[name] = 1.0 / (SIGMA_HI * np.where(nHI > 0, nHI, np.nan)) / MPC
-    # Delta_ss: from the densest populated bin down while most of the volume is neutral
+    # Delta_ss: going up in density from Delta = 30, the first crossing to a
+    # mostly neutral bin. (The densest bins hold the source cells, which stay
+    # ionised, so they are no place to start from; undefined while the gas at
+    # Delta = 30 is itself mostly neutral.)
     dss = np.full(len(d["z"]), np.nan)
+    b0 = int(np.argmax(SS_DELTA >= 30))
     for n in range(len(dss)):
         f = np.where(vol[n] > 0, vneut[n] / np.where(vol[n] > 0, vol[n], 1), np.nan)
-        pop = np.where(vol[n] > 0)[0]
-        if len(pop) == 0 or not (f[pop[-1]] > 0.5):
+        if not f[b0] <= 0.5:
             continue
-        b = pop[-1]
-        while b - 1 >= 0 and f[b - 1] > 0.5:
-            b -= 1
-        if b == 0:
-            continue  # neutral at every density: before reionization
-        # the crossing between bins b - 1 and b, linear in log Delta
-        f0, f1 = f[b - 1], f[b]
-        w = (0.5 - f0) / (f1 - f0) if f1 > f0 else 1.0
-        dss[n] = 10 ** (np.log10(SS_DELTA[b - 1]) + w * 0.25)
+        for b in range(b0 + 1, KSS):
+            if f[b] > 0.5:
+                if np.isfinite(f[b - 1]):
+                    dss[n] = 10 ** (np.log10(SS_DELTA[b - 1]) + 0.25 * (0.5 - f[b - 1]) / (f[b] - f[b - 1]))
+                break
     d["dss"] = dss
     return d
 
@@ -156,7 +159,18 @@ def fmt(x, n=3):
     return "–" if x is None or not np.isfinite(x) else f"{x:.{n}f}"
 
 
-def report(runs, ref, zs, w, igm):
+def emission_ratio(d, r, z0):
+    """the photons emitted to z0, d over r (interpolated in z: the runs' steps differ slightly)"""
+    c = [np.exp(np.interp(-z0, -q["z"], np.log(np.cumsum(q["emit"])))) for q in (d, r)]
+    return float(c[0] / c[1])
+
+
+def eps_ratio(d, r, z0, w, k):
+    """the escaping emissivity past distance class k over the steps within w of z0, d over r"""
+    return emission_ratio(d, r, z0) * (1 - fabs(d, window(d, z0, w), k)) / (1 - fabs(r, window(r, z0, w), k))
+
+
+def report(runs, ref, zs, w, igm, pairs=()):
     L = []
     labels = list(runs)
     L.append("**Emission and history** (photons per H atom emitted to z; x_V the volume-weighted ionised fraction of "
@@ -191,30 +205,56 @@ def report(runs, ref, zs, w, igm):
                          + " | ".join(fmt(fabs(d, m, k, 4), 4) for k in range(KDIST)) + " |")
     if ref in runs:
         r = runs[ref]
-        L.append(f"\n**Against {ref}:** the escaping emissivity ε_esc (the same emission, so the ratio of f_esc,res over "
+        L.append(f"\n**Against {ref}:** the escaping emissivity ε_esc (the ratio of the emissions times that of f_esc,res over "
                  f"the steps within {w:g} of z), Γ (volume mean of the cells with x_HI ≤ 0.5), λ (1/(σ⟨n_HI⟩) of the "
                  "leaf cells with Δ < 100; all cells in brackets) and Γ/(ε_esc λ), which is 1 if Γ ∝ ε_esc λ holds "
                  "between the runs." + (" med/los: igm_stats.py's median Γ of the ionised cells × x_V and its sightline λ." if igm else "") + "\n")
-        L.append("| z | run | x_V | ε_esc ratio, R = 0 | 1 | 2 | 4 | 8 | Γ ratio | λ ratio | Γ/(ε λ), R = 1 | R = 4 |"
-                 + (" Γ med | λ los |" if igm else ""))
-        L.append("|---" * (12 + (2 if igm else 0)) + "|")
+        L.append("| z | run | x_V | ε_esc ratio, R = 0 | 1 | 2 | 4 | 8 | Γ ratio, mean | λ ratio, proxy |"
+                 + (" Γ med | λ los | Γ/(ε_esc λ), R = 1 |" if igm else ""))
+        L.append("|---" * (10 + (3 if igm else 0)) + "|")
         for z in zs:
             for lb in labels:
                 if lb == ref:
                     continue
                 d = runs[lb]
-                e = [(1 - fabs(d, window(d, z, w), k)) / (1 - fabs(r, window(r, z, w), k)) for k in range(5)]
-                g = at(d, "gamma", z) / at(r, "gamma", z)
-                lm = at(d, "lam100", z) / at(r, "lam100", z)
-                la = at(d, "lam", z) / at(r, "lam", z)
+                e = [eps_ratio(d, r, z, w, k) for k in range(5)]
+                g, lm, la = (at(d, k, z) / at(r, k, z) for k in ("gamma", "lam100", "lam"))
                 row = (f"| {z:g} | {lb} | {fmt(at(d, 'xV', z), 4)} | " + " | ".join(fmt(x) for x in e)
-                       + f" | {fmt(g)} | {fmt(lm)} ({fmt(la)}) | {fmt(g / (e[1] * lm))} | {fmt(g / (e[3] * lm))} |")
+                       + f" | {fmt(g)} | {fmt(lm)} ({fmt(la)}) |")
                 if igm:
                     gi = igm_ratio(igm, lb, ref, z)
-                    row += f" {fmt(gi[0])} | {fmt(gi[1])} |"
+                    row += f" {fmt(gi[0])} | {fmt(gi[1])} | {fmt(gi[0] / (e[1] * gi[1]))} |"
                 L.append(row)
+    if igm and pairs:
+        ok_z = [z for z in zs if np.isfinite(igm_ratio(igm, *pairs[0], z)[0])]
+        L.append("\n**The exponents** between two runs of one method that differ in f_esc (Γ med and λ los of igm_stats.py; "
+                 "ε_in the emission, ε_esc past R = 1): ξ = d ln λ/d ln Γ.\n")
+        L.append("| z | runs | ε_in ratio | ε_esc ratio | Γ ratio | λ ratio | d ln Γ/d ln ε_in | d ln Γ/d ln ε_esc | ξ |")
+        L.append("|---|---|---|---|---|---|---|---|---|")
+        for z in ok_z:
+            for a, b in pairs:
+                ei, ee = emission_ratio(runs[a], runs[b], z), eps_ratio(runs[a], runs[b], z, w, 1)
+                g, lm = igm_ratio(igm, a, b, z)
+                L.append(f"| {z:g} | {a} / {b} | {fmt(ei)} | {fmt(ee)} | {fmt(g)} | {fmt(lm)} | {fmt(np.log(g) / np.log(ei), 2)} | "
+                         f"{fmt(np.log(g) / np.log(ee), 2)} | {fmt(np.log(lm) / np.log(g), 2)} |")
+    if any("F" in runs[lb] for lb in labels):
+        L.append("\n**The moments' photon conservation**, cumulative to z, in per cent of the emission: created by the "
+                 "clamp of the reflux at coarse-fine faces, redshifted below 13.6 eV, in flight, and the residual "
+                 "(emitted + clamp − absorbed − lost − in flight).\n")
+        L.append("| z | run | absorbed | clamp | lost | in flight | residual |")
+        L.append("|---|---|---|---|---|---|---|")
+        for z in zs:
+            for lb in labels:
+                d = runs[lb]
+                if "F" not in d:
+                    continue
+                m = upto(d, z)
+                E = d["emit"][m].sum() / 100
+                q = [d["absorbed"][m].sum() / E, d["clamp"][m].sum() / E, d["lost"][m].sum() / E, d["inflight"][m][-1] / E]
+                L.append(f"| {z:g} | {lb} | " + " | ".join(fmt(x, 2) for x in q)
+                         + f" | {fmt(100 + q[1] - q[0] - q[2] - q[3], 3)} |")
     L.append("\n**Self-shielding:** Δ_ss, the overdensity above which most of the leaf-cell volume has x_HI > 0.5 "
-             "(0.25 dex bins, interpolated; – if the densest gas is ionised), Γ in 10⁻¹² s⁻¹ and Δ_ss/Γ^(2/3) "
+             "(the first crossing above Δ = 30, 0.25 dex bins, interpolated), Γ in 10⁻¹² s⁻¹ and Δ_ss/Γ^(2/3) "
              "(constant for photoionisation equilibrium at a fixed temperature).\n")
     L.append("| z | run | Γ₁₂ | Δ_ss | Δ_ss / Γ₁₂^(2/3) | neutral share of the volume at Δ = 100–1000 | > 1000 |")
     L.append("|---|---|---|---|---|---|---|")
@@ -232,12 +272,11 @@ def report(runs, ref, zs, w, igm):
         d = runs[lb]
         if "R" in d:
             L.append(f"\n**{lb}: what the rays lose in dense cells by the ray's travelled distance r** (base cells; "
-                     "cumulative to z; the share of the row; 'of emitted' the row's total; 'cells' what the cells of "
+                     "cumulative to z, then the steps around z; the share of the row; 'of emitted' the row's total; 'cells' what the cells of "
                      "that class absorbed, which also holds the thick sources' direct deposits).\n")
             L.append("| z | cells | of emitted | cells' absorbed | " + " | ".join(f"r {b}" for b in RB) + " |")
             L.append("|---" * (4 + KRBIN) + "|")
-            for z in zs:
-                m = upto(d, z)
+            for z, m in [(f"{q:g}", upto(d, q)) for q in zs] + [(f"{q:g} ± {w:g}", window(d, q, w)) for q in zs]:
                 E = d["emit"][m].sum()
                 for nm, kd, sc in (("Δ 100–1000, not sources", [3], [0]), ("Δ > 1000, not sources", [4], [0]),
                                    ("source cells", list(range(KDEN)), [1]), ("Δ < 100, not sources", [0, 1, 2], [0])):
@@ -246,7 +285,7 @@ def report(runs, ref, zs, w, igm):
                         cel = d["C"][m][:, :, 0, :, 1].sum()
                     else:
                         cel = d["C"][m][:, :, 1:][:, :, :, kd, 1].sum()
-                    L.append(f"| {z:g} | {nm} | {fmt(v.sum() / E, 4)} | {fmt(cel / E, 4)} | "
+                    L.append(f"| {z} | {nm} | {fmt(v.sum() / E, 4)} | {fmt(cel / E, 4)} | "
                              + " | ".join(fmt(x / max(v.sum(), 1e-300), 3) for x in v) + " |")
         if "F" in d:
             L.append(f"\n**{lb}: the flux where the photons are absorbed** (cumulative to z, weighted by the absorbed "
@@ -302,52 +341,52 @@ def igm_ratio(igm, lb, ref, z):
     if lb not in igm or ref not in igm:
         return (np.nan, np.nan)
     a, b = igm[lb], igm[ref]
-    def iv(d, k):
-        m = np.isfinite(d[k])
-        if m.sum() < 1 or z < d["z"][m].min() - 0.05 or z > d["z"][m].max() + 0.05:
-            return np.nan
-        return float(np.interp(-z, -d["z"][m], d[k][m]))
+    def iv(d, k):  # the snapshot at z, not an interpolation: Gamma and lambda change e-fold per 0.2 in z near overlap
+        n = int(np.argmin(np.abs(d["z"] - z)))
+        return float(d[k][n]) if abs(d["z"][n] - z) <= 0.03 else np.nan
     return (iv(a, "gamma") / iv(b, "gamma"), iv(a, "lam") / iv(b, "lam"))
 
 
-def figure(runs, ref, out):
+def figure(runs, ref, out, igm=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    fig, ax = plt.subplots(2, 3, figsize=(15, 8.5))
-    cols = plt.rcParams["axes.prop_cycle"].by_key()["color"]
-    for n, (lb, d) in enumerate(runs.items()):
-        c = cols[n % len(cols)]
+    hue = {"rays": "#2166ac", "moments": "#d6604d"}
+    styles, seen = {}, {}
+    for lb, d in runs.items():
+        n = seen.get(d["tag"], 0)
+        seen[d["tag"]] = n + 1
+        styles[lb] = dict(color=hue.get(d["tag"], "0.4"), ls=["-", "--", ":", "-.", (0, (5, 1, 1, 1, 1, 1))][n % 5],
+                          lw=2 if n == 0 else 1.4)
+    fig, ax = plt.subplots(2, 2, figsize=(10.5, 7.6))
+    r = runs[ref]
+    for lb, d in runs.items():
+        z, st = d["z"], styles[lb]
+        ax[0, 0].plot(z, d["xV"], label=lb, **st)
         E = np.cumsum(d["emit"])
-        for k, ls in ((0, ":"), (1, "-"), (3, "--")):
-            a = np.cumsum(d["C"][:, :, : k + 1, :, 1].sum(axis=(1, 2, 3)))
-            ax[0, 0].plot(d["z"], 1 - a / E, ls, color=c, label=f"{lb}, R = {[0, 1, 2, 4, 8][k]}" if k < 5 else None)
-        ax[0, 1].plot(d["z"], d["xV"], color=c, label=lb)
-        ax[0, 2].semilogy(d["z"], d["gamma"] * 1e12, color=c, label=lb)
-        ax[1, 0].semilogy(d["z"], d["lam100"], color=c, label=lb)
-        ax[1, 2].loglog(d["gamma"] * 1e12, d["dss"], ".", ms=3, color=c, label=lb)
-        if ref in runs and lb != ref:
-            r = runs[ref]
-            zz = np.linspace(max(d["z"].min(), r["z"].min()), 7.0, 80)
-            def cum(q, k):
-                return np.interp(-zz, -q["z"], 1 - np.cumsum(q["C"][:, :, : k + 1, :, 1].sum(axis=(1, 2, 3))) / np.cumsum(q["emit"]))
-            ax[1, 1].plot(zz, cum(d, 1) / cum(r, 1), "-", color=c, label=f"{lb}: ε_esc (R = 1, cumulative)")
-            ax[1, 1].plot(zz, np.interp(-zz, -d["z"], d["gamma"]) / np.interp(-zz, -r["z"], r["gamma"]), "--", color=c,
-                          label=f"{lb}: Γ")
-            ax[1, 1].plot(zz, np.interp(-zz, -d["z"], d["lam100"]) / np.interp(-zz, -r["z"], r["lam100"]), ":", color=c,
-                          label=f"{lb}: λ")
-    g = np.logspace(-2, 1, 20)
-    ax[1, 2].loglog(g, 300 * g ** (2 / 3), "k:", lw=0.8, label="∝ Γ^(2/3)")
-    for a, (xl, yl) in zip(ax.flat, (("z", "f_esc,res (cumulative)"), ("z", "x_V"), ("z", "Γ_HI [10⁻¹² s⁻¹], ionised volume"),
-                                     ("z", "λ = 1/(σ⟨n_HI⟩), Δ < 100 [pMpc]"), ("z", f"ratio to {ref}"),
-                                     ("Γ_HI [10⁻¹² s⁻¹]", "Δ_ss"))):
-        a.set_xlabel(xl)
-        a.set_ylabel(yl)
-        a.legend(fontsize=6)
-        if xl == "z":
-            a.set_xlim(9, 4.9)
-    ax[1, 1].set_xlim(7, 4.9)
-    ax[1, 1].set_ylim(0.5, 2.5)
+        ax[0, 1].plot(z, 1 - np.cumsum(d["C"][:, :, :2, :, 1].sum(axis=(1, 2, 3))) / E, **st)
+        ax[1, 1].plot(d["gamma"][z < 5.4] * 1e12, d["dss"][z < 5.4], marker="os^Dv"[list(runs).index(lb) % 5], ms=4, **st)
+        if lb == ref:
+            continue
+        if igm and lb in igm and ref in igm:  # Gamma and lambda against the escaping emissivity, last snapshot
+            zl = float(igm[ref]["z"][-1])
+            e, (g, lm) = eps_ratio(d, r, zl, 0.1, 1), igm_ratio(igm, lb, ref, zl)
+            for y, m, f in ((g, "o", st["color"]), (lm, "s", "white")):
+                ax[1, 0].plot(e, y, m, ms=8, mfc=f, mec=st["color"], mew=1.5)
+            ax[1, 0].annotate(lb, (e, g), textcoords="offset points", xytext=(-7, -12 if d["tag"] == "moments" else 8),
+                              ha="right", fontsize=8)
+    ax[0, 0].set(xlabel="z", ylabel="x_V", xlim=(8, 4.9))
+    ax[0, 0].legend(fontsize=8, frameon=False)
+    ax[0, 1].set(xlabel="z", ylabel="f_esc,res past 1 base cell, cumulative", xlim=(8, 4.9))
+    ax[1, 0].plot(1, 1, "k+", ms=12)
+    ax[1, 0].set(xlabel=f"escaping emissivity / {ref}", ylabel=f"ratio to {ref} at z = 5", xlim=(0.97, None))
+    ax[1, 0].plot([], [], "o", c="0.4", label="median Γ")
+    ax[1, 0].plot([], [], "s", mfc="white", mec="0.4", c="0.4", label="sightline λ")
+    ax[1, 0].legend(fontsize=8, frameon=False)
+    ax[1, 1].set(xlabel="Γ_HI [10⁻¹² s⁻¹], mean of the ionised volume (z < 5.4)", ylabel="Δ_ss", xscale="log", yscale="log")
+    for a in ax.flat:
+        a.spines[["top", "right"]].set_visible(False)
+        a.grid(alpha=0.2)
     fig.tight_layout()
     fig.savefig(out, dpi=130)
 
@@ -378,6 +417,9 @@ def self_test():
         ok = ok and np.all((d["xV"] < 1)) and np.isfinite(d["gamma"]).all()
         txt = report({"a": d, "b": d}, "a", [6.0], 0.1, None)
         ok = ok and "| 6 | b |" in txt
+        # twice the emission with the same absorbed fraction: eps_esc doubles
+        d2 = dict(d, emit=2 * d["emit"], C=2 * d["C"])
+        ok = ok and abs(eps_ratio(d2, d, 6.0, 0.1, 1) - 2) < 1e-9
     print("escape_fraction self-test:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 
@@ -387,6 +429,7 @@ def main():
     if a and a[0] == "--self-test":
         sys.exit(self_test())
     runs, ref, zs, w, igm_dir, out = {}, None, [6.0, 5.5, 5.2, 5.0], 0.1, None, "escape_fraction"
+    pairs, plot = [], None
     while a:
         if a[0] == "--ref":
             ref, a = a[1], a[2:]
@@ -396,6 +439,10 @@ def main():
             w, a = float(a[1]), a[2:]
         elif a[0] == "--igm-dir":
             igm_dir, a = a[1], a[2:]
+        elif a[0] == "--plot":
+            plot, a = a[1].split(","), a[2:]
+        elif a[0] == "--pairs":
+            pairs, a = [tuple(x.split(":")) for x in a[1].split(",")], a[2:]
         elif a[0] == "--out":
             out, a = a[1], a[2:]
         else:
@@ -411,7 +458,7 @@ def main():
         sys.exit(__doc__)
     ref = ref or next(iter(runs))
     igm = load_igm(igm_dir, list(runs)) if igm_dir else None
-    txt = report(runs, ref, zs, w, igm)
+    txt = report(runs, ref, zs, w, igm, pairs)
     open(out + ".md", "w").write(txt)
     print(txt)
     js = {lb: {k: (v.tolist() if isinstance(v, np.ndarray) else v) for k, v in d.items() if k not in ("C", "S", "R", "F")}
@@ -423,7 +470,7 @@ def main():
         js[lb]["absorbed_dist_den"] = d["C"][..., 1].sum(axis=(0, 1)).tolist()
     json.dump(js, open(out + ".json", "w"))
     try:
-        figure(runs, ref, out + ".png")
+        figure({k: v for k, v in runs.items() if not plot or k in plot}, ref, out + ".png", igm)
     except Exception as e:  # no matplotlib: the tables stand
         print("figure skipped:", e)
 

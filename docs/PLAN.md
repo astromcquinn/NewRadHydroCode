@@ -2517,3 +2517,16 @@ dropped by the user the same day: zooms keep `pm_refine = 1`.)
      (`docs/hydro_tests.md` §13, note).
   9. One tube limit is widened for ppm (123 at N = 64) in `tolerances.py`;
      no pancake limit was changed.
+
+## Is the refined M1's higher Γ an escape fraction? (2026-12-28, branch `escape-fraction-amr`)
+
+Thread prompt of 2026-12-27: test at 128³ refined whether M1's Γ and λ
+excess is the sources' own light escaping, and what is left for Wu+21; no
+512³ rerun in the thread. Result: `docs/absorbers_closures.md` §8. Choices
+made in the thread, for the user to change:
+
+* `moment_level_subcycle` committed with default 0 (what `main` did), not
+  the worktree's 1; every run of the thread sets it.
+* The scaled-f_esc runs bracket the ratio (M1 0.192, 0.185; rays 0.208,
+  0.216) and one control (`moment_level_subcycle = 0`) was added.
+* ε_esc is quoted past R = 1 base cell.
