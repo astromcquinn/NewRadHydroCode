@@ -1,6 +1,6 @@
 # The substep carry when a hydro step holds less than one RT substep of light
 
-*2026-12-27, branch `worktree-agent-af4a938cf839ee77a`. An external audit
+*2026-12-27. An external audit
 reported that with `rt_substep_carry = 1` the radiation moves faster than
 `c_reduced` whenever the light of a hydro step is less than one RT substep,
 without a warning. This note confirms it, says where it happens in the
