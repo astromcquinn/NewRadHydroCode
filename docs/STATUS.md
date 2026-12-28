@@ -76,12 +76,16 @@ the live Fortran comparisons):
 - Fast suite: 207 of 212 passed, 4 skipped (missing Python packages), 1 failed:
   `rt_substep_carry_smoke` compared `params_effective.txt`, which names the
   flags; the script now skips it, and passes.
-- AMReX/MPI tests: still running when this was written, 184 of 376 passed.
-  `amrex_zoom_levels` failed: killed for lack of memory, as is the
-  binary from before these changes on the same command.
-- By hand on one rank: the switch-off benchmark with the AMReX backends, for
-  rays, M1 and OTVET.
-- Not run: the nightly tests.
+- AMReX/MPI tests (up to 8 ranks): 376 of 377 pass, some of them on a second
+  run after the first filled the disk. `amrex_zoom_levels` fails: its
+  `density_dlev0` run is killed for lack of memory, as is the binary from
+  before these changes on the same command. The tests that depend on it pass
+  on the problem it writes.
+- Nightly: the 9 tests outside the hydro tiers pass (the four full-loop
+  references, the pool guard, the Stromgren and recombination checks,
+  `plane_dm20`). Not run: the 14 `hydro_suite_full_*` tests (~3 h per scheme;
+  no hydro solver changed).
+- The switch-off benchmark ran on one rank only; nothing ran on klone.
 
 ## 2026-12-18: cache, TLB and NUMA locality of the RT (branch `rt-cache-locality`)
 
