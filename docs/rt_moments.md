@@ -1708,7 +1708,8 @@ threads; data: `docs/figures/ray_cost_step0.txt`).
   emission, before absorption, and before the splits for 8): ≤ 14 % and
   ≤ 28 % of the live rays at z = 10, ≤ 29 % and ≤ 58 % at z = 7, ≤ 25 % and
   ≤ 50 % at z = 5 for f = 15; ≤ 10 % and ≤ 20 % for f = 64. The share
-  itself is not in the logs; MEASURED_SHARE_PLACEHOLDER
+  itself is not in the logs and was not measured (a ray dump of a
+  restarted run, `ray_dump_at`, would give it).
 
 **Which knob can matter** (said before any run):
 
@@ -1734,6 +1735,141 @@ threads; data: `docs/figures/ray_cost_step0.txt`).
   and the angular resolution of the merged field.
 - The output is the second cost: 14 600 s against M1's 1 600 s, mostly the
   ten checkpoints of the ray pool (88 B per ray). It scales with the pool.
+
+**Step 1: the scan at 256³** (20 Mpc/h, siblings of `rtconv_N256_rays`
+with `movie_dz = 0`; every run on one whole cpu-g2 node with 192 threads
+and the same binary, `$RUNS/raycost/bin/radhydro` of 18a4d626, which has
+the ray prefetch and the threaded injection; data:
+`docs/figures/ray_cost_stats256.tsv`, `docs/figures/ray_cost_cmp256.txt`).
+"12 cones" is `nside_merge = 1`, "48 rays" and "12 rays" are
+`ray_lside_init = 1` and `0`. Cost:
+
+| run | wall [s] | wall / M1 | RT [s] | RT / M1 | photochemistry [s] | peak RSS [GB] | live rays per cell (mean) | casts [10¹¹] | guard: limited / forced substeps |
+|---|---|---|---|---|---|---|---|---|---|
+| f = 15 | 7536 | 2.14 | 6567 | 2.18 | 1338 | 60 | 7.8 | 6.30 | 0 / 0 |
+| f = 8 | 5695 | 1.62 | 4930 | 1.64 | 1156 | 55 | 5.2 | 4.16 | 1920 / 0 |
+| f = 6 | 5071 | 1.44 | 4418 | 1.47 | 1199 | 53 | 4.0 | 3.24 | 2260 / 574 |
+| f = 15, 12 cones | 6220 | 1.76 | 5395 | 1.79 | 1171 | 56 | 6.0 | 4.85 | 0 / 0 |
+| f = 15, 48 rays | 7493 | 2.13 | 6484 | 2.16 | 1180 | 59 | 7.9 | 6.37 | 0 / 0 |
+| f = 15, 12 rays | 7652 | 2.17 | 6575 | 2.19 | 1162 | 59 | 7.9 | 6.35 | 0 / 0 |
+| f = 15, `ray_per_cell` 0.5 | 8086 | 2.29 | 7083 | 2.36 | 1926 | 61 | 8.2 | 6.59 | 0 / 0 |
+| f = 15, `ray_per_cell` 0.25 | 7364 | 2.09 | 6245 | 2.08 | 1150 | 62 | 8.7 | 6.98 | 0 / 0 |
+| f = 6, 48 rays | 5673 | 1.61 | 4979 | 1.66 | 1781 | 53 | 4.1 | 3.31 | 2490 / 0 |
+| f = 5, 48 rays | 4684 | 1.33 | 4066 | 1.35 | 1195 | 52 | 3.5 | 2.83 | 2809 / 111 |
+| f = 4, 48 rays | 4352 | 1.24 | 3680 | 1.22 | 1204 | 50 | 2.9 | 2.32 | 2453 / 747 |
+| f = 4, 12 rays | 4328 | 1.23 | 3641 | 1.21 | 1167 | 50 | 2.8 | 2.29 | 3069 / 0 |
+| f = 3, 12 rays | 3867 | 1.10 | 3236 | 1.08 | 1159 | 49 | 2.2 | 1.77 | 3348 / 12 |
+| f = 8, 12 cones | 5060 | 1.44 | 4372 | 1.45 | 1186 | 53 | 3.9 | 3.18 | 0 / 0 |
+| f = 6, 12 cones | 4619 | 1.31 | 3941 | 1.31 | 1186 | 51 | 3.2 | 2.62 | 0 / 0 |
+| f = 4, 12 cones | 4109 | 1.17 | 3483 | 1.16 | 1160 | 50 | 2.5 | 2.00 | 1937 / 0 |
+| f = 4, 12 cones, 48 rays | 4040 | 1.15 | 3389 | 1.13 | 1169 | 50 | 2.4 | 1.92 | 0 / 0 |
+| f = 4, 12 cones, 12 rays | 4048 | 1.15 | 3390 | 1.13 | 1162 | 49 | 2.3 | 1.89 | 0 / 0 |
+| f = 3, 12 cones, 12 rays | 3615 | 1.03 | 3091 | 1.03 | 1178 | 49 | 1.9 | 1.50 | 0 / 0 |
+| f = 2, 12 cones, 12 rays | 3238 | 0.92 | 2736 | 0.91 | 1120 | 48 | 1.4 | 1.11 | 1181 / 0 |
+| M1, `moment_inject = 2` | 3524 | 1.00 | 3007 | 1.00 | 1231 | 48 | – | – | – |
+
+Errors against `rtconv_N256_rays_f120` at matched x_V. The first six
+columns give x_V = 0.57 / 0.79 / 0.92: the largest |P/P_ref − 1| and the
+smallest cross-correlation r over the bins with k ≤ 8 h/Mpc, for Γ and for
+x_HII; the median Γ of the ionised cells and the mean free path as ratios
+to the reference. The last four are the after-overlap snapshot (z = 4.96).
+The closures are the November runs of the series (`rtconv_N256_rays_*`);
+the M1 rerun reproduces its November run in every number, and the f = 15
+and f = 8 reruns reproduce theirs, so the prefetch changed the timing
+only.
+
+| run | max \|ΔP_Γ\|/P_Γ | min r_Γ | max \|ΔP_x\|/P_x | min r_x | median Γ | λ_mfp | after overlap: P_Γ at k = 0.3, 0.5, 1 | min r_Γ | median Γ | λ_mfp |
+|---|---|---|---|---|---|---|---|---|---|---|
+| f = 15 | 0.01 / 0.02 / 0.05 | 1.00 / 1.00 / 1.00 | 0.01 / 0.01 / 0.02 | 0.98 / 0.96 / 0.95 | 1.00 / 1.00 / 0.99 | 0.99 / 0.99 / 0.99 | 1.20, 0.89, 1.09 | 0.99 | 1.00 | 0.96 |
+| f = 8 | 0.02 / 0.03 / 0.05 | 1.00 / 1.00 / 0.99 | 0.02 / 0.02 / 0.03 | 0.96 / 0.93 / 0.92 | 0.99 / 0.99 / 0.99 | 0.97 / 0.98 / 0.98 | 1.65, 0.97, 1.37 | 0.99 | 0.86 | 0.79 |
+| f = 6 | 0.02 / 0.03 / 0.17 | 1.00 / 1.00 / 0.99 | 0.03 / 0.03 / 0.07 | 0.95 / 0.91 / 0.91 | 0.99 / 0.99 / 0.94 | 0.97 / 0.98 / 0.90 | 2.79, 0.70, 2.20 | 0.89 | 0.78 | 0.50 |
+| f = 15, 12 cones | 0.08 / 0.25 / 0.35 | 0.99 / 0.98 / 0.92 | 0.07 / 0.09 / 0.24 | 0.84 / 0.70 / 0.56 | 0.99 / 0.99 / 1.01 | 0.99 / 0.98 / 1.00 | 1.88, 0.44, 0.82 | 0.90 | 1.03 | 0.91 |
+| f = 15, 48 rays | 0.03 / 0.03 / 0.04 | 1.00 / 1.00 / 1.00 | 0.04 / 0.03 / 0.03 | 0.97 / 0.95 / 0.95 | 0.99 / 0.99 / 0.99 | 0.98 / 0.99 / 0.99 | 1.16, 0.93, 1.06 | 0.99 | 1.00 | 0.96 |
+| f = 15, 12 rays | 0.09 / 0.11 / 0.21 | 0.98 / 0.99 / 0.99 | 0.11 / 0.17 / 0.15 | 0.86 / 0.82 / 0.82 | 0.98 / 1.01 / 0.97 | 0.97 / 0.99 / 0.97 | 1.16, 0.88, 1.08 | 0.99 | 0.99 | 0.95 |
+| f = 15, `ray_per_cell` 0.5 | 0.06 / 0.02 / 0.05 | 0.98 / 1.00 / 0.99 | 0.01 / 0.02 / 0.02 | 0.98 / 0.95 / 0.93 | 1.00 / 1.00 / 0.99 | 0.99 / 0.99 / 0.99 | 1.31, 0.87, 1.16 | 0.98 | 1.00 | 0.96 |
+| f = 15, `ray_per_cell` 0.25 | 0.01 / 0.01 / 0.04 | 1.00 / 1.00 / 0.99 | 0.01 / 0.02 / 0.03 | 0.98 / 0.95 / 0.92 | 1.00 / 1.00 / 0.99 | 0.99 / 1.00 / 0.99 | 1.37, 0.90, 1.30 | 0.94 | 1.01 | 0.97 |
+| f = 6, 48 rays | 0.03 / 0.03 / 0.05 | 1.00 / 1.00 / 0.99 | 0.04 / 0.02 / 0.03 | 0.95 / 0.92 / 0.92 | 0.99 / 0.99 / 0.99 | 0.97 / 0.98 / 0.97 | 1.33, 0.92, 1.15 | 0.99 | 0.95 | 0.87 |
+| f = 5, 48 rays | 0.04 / 0.04 / 0.07 | 1.00 / 1.00 / 1.00 | 0.04 / 0.02 / 0.04 | 0.94 / 0.92 / 0.92 | 0.99 / 0.99 / 0.97 | 0.96 / 0.97 / 0.95 | 1.48, 0.76, 1.83 | 0.98 | 0.79 | 0.66 |
+| f = 4, 48 rays | 0.04 / 0.04 / 0.21 | 1.00 / 1.00 / 0.99 | 0.04 / 0.03 / 0.10 | 0.94 / 0.92 / 0.90 | 0.98 / 0.99 / 0.93 | 0.95 / 0.96 / 0.86 | 3.84, 1.52, 3.43 | 0.97 | 0.55 | 0.33 |
+| f = 4, 12 rays | 0.08 / 0.10 / 0.20 | 0.98 / 0.99 / 0.99 | 0.11 / 0.15 / 0.14 | 0.84 / 0.80 / 0.80 | 0.98 / 1.00 / 0.97 | 0.96 / 0.98 / 0.96 | 1.20, 0.84, 1.09 | 0.99 | 0.98 | 0.87 |
+| f = 3, 12 rays | 0.08 / 0.10 / 0.20 | 0.98 / 0.99 / 0.99 | 0.11 / 0.15 / 0.14 | 0.84 / 0.80 / 0.81 | 0.98 / 1.00 / 0.97 | 0.95 / 0.97 / 0.94 | 1.22, 1.17, 1.42 | 0.97 | 0.83 | 0.67 |
+| f = 8, 12 cones | 0.09 / 0.28 / 0.37 | 0.99 / 0.97 / 0.90 | 0.09 / 0.11 / 0.26 | 0.80 / 0.64 / 0.50 | 0.98 / 0.99 / 1.02 | 0.98 / 0.97 / 0.99 | 2.22, 0.41, 0.82 | 0.87 | 1.03 | 0.87 |
+| f = 6, 12 cones | 0.11 / 0.29 / 0.38 | 0.99 / 0.97 / 0.89 | 0.10 / 0.12 / 0.27 | 0.77 / 0.61 / 0.47 | 0.99 / 0.99 / 1.02 | 0.98 / 0.97 / 0.99 | 2.38, 0.40, 0.83 | 0.86 | 1.03 | 0.84 |
+| f = 4, 12 cones | 0.11 / 0.31 / 0.40 | 0.99 / 0.96 / 0.87 | 0.11 / 0.13 / 0.29 | 0.73 / 0.57 / 0.44 | 0.98 / 1.00 / 1.02 | 0.96 / 0.96 / 0.98 | 2.62, 0.38, 0.83 | 0.85 | 1.03 | 0.79 |
+| f = 4, 12 cones, 48 rays | 0.10 / 0.28 / 0.39 | 0.99 / 0.97 / 0.89 | 0.09 / 0.11 / 0.30 | 0.78 / 0.63 / 0.50 | 0.97 / 0.98 / 1.00 | 0.97 / 0.95 / 0.96 | 2.27, 0.39, 0.79 | 0.87 | 1.03 | 0.80 |
+| f = 4, 12 cones, 12 rays | 0.09 / 0.24 / 0.44 | 0.98 / 0.97 / 0.89 | 0.10 / 0.22 / 0.46 | 0.76 / 0.60 / 0.47 | 0.96 / 0.96 / 0.98 | 0.96 / 0.94 / 0.95 | 1.80, 0.36, 0.85 | 0.88 | 1.01 | 0.78 |
+| f = 3, 12 cones, 12 rays | 0.09 / 0.24 / 0.45 | 0.98 / 0.97 / 0.89 | 0.11 / 0.21 / 0.47 | 0.74 / 0.59 / 0.46 | 0.96 / 0.96 / 0.98 | 0.94 / 0.93 / 0.94 | 1.88, 0.37, 0.85 | 0.87 | 1.01 | 0.74 |
+| f = 2, 12 cones, 12 rays | 0.09 / 0.23 / 0.46 | 0.98 / 0.97 / 0.88 | 0.12 / 0.21 / 0.48 | 0.73 / 0.57 / 0.45 | 0.96 / 0.95 / 0.98 | 0.93 / 0.92 / 0.93 | 1.96, 0.38, 0.85 | 0.86 | 1.01 | 0.68 |
+| M1, `moment_inject = 2` | 0.41 / 0.53 / 0.64 | 0.85 / 0.73 / 0.62 | 0.28 / 0.41 / 0.58 | 0.49 / 0.32 / 0.19 | 0.98 / 1.02 / 0.90 | 0.97 / 1.03 / 0.98 | 0.04, 0.08, 0.19 | 0.78 | 1.07 | 0.97 |
+| OTVET, `moment_inject = 2` (November run) | 0.56 / 0.70 / 1.22 | 0.98 / 0.98 / 0.94 | 0.26 / 0.29 / 0.33 | 0.70 / 0.63 / 0.57 | 0.92 / 0.80 / 0.73 | 1.03 / 1.00 / 1.02 | 5.19, 11.08, 10.00 | 0.88 | 0.89 | 1.21 |
+| cone (November) | 1.22 / 1.12 / 1.36 | 0.98 / 0.98 / 0.97 | 0.21 / 0.21 / 0.26 | 0.80 / 0.77 / 0.68 | 0.96 / 0.93 / 0.93 | 1.06 / 1.07 / 1.11 | 1.15, 1.01, 1.27 | 0.94 | 1.07 | 1.16 |
+| screen (November) | 1.76 / 1.88 / 2.23 | 0.97 / 0.96 / 0.94 | 0.24 / 0.28 / 0.41 | 0.72 / 0.62 / 0.39 | 0.84 / 0.75 / 0.70 | 1.04 / 1.02 / 1.08 | 1.35, 1.71, 1.86 | 0.90 | 1.04 | 1.17 |
+| f = 32 (November) | 0.01 / 0.01 / 0.03 | 1.00 / 1.00 / 1.00 | 0.01 / 0.01 / 0.01 | 0.99 / 0.98 / 0.98 | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 | 1.13, 0.92, 1.06 | 1.00 | 1.00 | 0.98 |
+| f = 64 (November) | 0.01 / 0.01 / 0.01 | 1.00 / 1.00 / 1.00 | 0.00 / 0.00 / 0.01 | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 | 1.06, 0.95, 1.02 | 1.00 | 1.00 | 0.99 |
+
+- **The reruns.** With this binary the rays (f = 15) take 6 567 s of RT
+  against 7 787 s in November (16 % less, the prefetch), M1 with
+  `moment_inject = 2` 3 007 s against 3 962 s (24 % less, the threaded
+  injection). The rays cost 2.18 × M1's RT and 2.14 × its wall time. The
+  photochemistry is 1 150–1 340 s in every run (one outlier, 1 927 s in
+  the `ray_per_cell = 0.5` run, not explained; no other timer of that run
+  is off), so M1's RT is 41 % photochemistry and a ray run at M1's RT may
+  spend 1 800 s on rays, 0.36 of f = 15's.
+- **(a) The pool is the cost knob, and by itself it stops at 8.** The live
+  rays are 0.52 of the pool at f = 15 and 0.64–0.73 at f = 3–8, so the
+  casts fall more slowly than the pool. f = 8 is fine before overlap and
+  loses 14 % of the median Γ and 21 % of λ after it. f = 4, 2 and 1 with
+  nothing else changed **overflow the pool** (at x_V = 0.89, 0.47 and 0.22,
+  after 1 154, 424 and 228 substeps of forced merging): the 192 fresh
+  rays per source cell and substep fill it. f = 6 finishes with 574 forced
+  substeps and is wrong after overlap (λ 0.50 of the reference).
+- **(b) 12 merge cones are cheap and cost the most accuracy.** They cut
+  the live rays by 23 % at f = 15 and let every pool down to 2 finish
+  without a forced merge, down to 0.91 of M1's RT. But at any pool they
+  put a 25–40 % dip into P_Γ at k = 0.5 h/Mpc from x_V = 0.79 on, lower r_x
+  to 0.44–0.56 at x_V = 0.92 (OTVET 0.57, the cone 0.68) and after
+  overlap leave P_Γ at 1.8–2.6 × the reference at k = 0.3 and 0.4 × at
+  k = 0.5, with λ 9–32 % short. Those are errors of the closures' size.
+  No configuration with 12 cones passes.
+- **(c) Fewer rays per source cost nothing in casts at f = 15, as step 0
+  said, and are what lets a small pool work.** 48 rays change nothing
+  measurable (≤ 4 % in P_Γ and P_x). 12 rays cost 9–21 % in P_Γ and
+  11–17 % in P_x before overlap, with r_x 0.82–0.86: a coarser start that
+  the first splits do not fully repair. With 12 rays the pool can go to
+  4 with no forced merge and to 3 with 12 forced substeps. With 48 rays
+  the forced merges come back below 6 (111 at f = 5, 747 at f = 4), and
+  with them the after-overlap errors (λ 0.66 and 0.33 of the reference).
+- **(d) `ray_per_cell`** 0.5 and 0.25 raise the casts by 5 and 11 % at
+  f = 15 (fewer merges) and change the results by ≤ 6 % before overlap;
+  after overlap P_Γ is 31–37 % high at k = 0.3 h/Mpc (f = 15: 20 %). It
+  saves nothing and was not combined further.
+- **The forced merges are what breaks a run, not the pool size.** Every
+  run with more than a few forced substeps is wrong after overlap. Among
+  the runs with 48 cones and no forced merge, the after-overlap error
+  falls with the rays per source, not with the pool: the median Γ is 14 %
+  low at f = 8 with 192 rays, 5 % at f = 6 with 48 and 2 % at f = 4 with
+  12; λ is 21 %, 13 % and 13 % short. All three have the splits limited
+  in 1 900–3 100 of 4 745 substeps.
+- **What passes.** Taking, for each measure, the closure nearest the
+  reference (M1 for P_Γ, the median Γ and λ; OTVET or the cone for r_Γ,
+  P_x and r_x):
+  - **f = 4 with 12 rays** (RT 1.21 × M1, wall 1.23 ×, no forced merge):
+    before overlap P_Γ within 8–20 % (M1 41–64 %), r_Γ ≥ 0.98 (the cone
+    0.97–0.98), P_x within 11–15 % (the cone 21–26 %), r_x 0.80–0.84 (the
+    cone 0.68–0.80), median Γ within 3 %, λ within 4 %, the history within
+    Δz = 0.01 (M1 0.09). After overlap P_Γ is 1.20, 0.84, 1.09 at k = 0.3,
+    0.5, 1 (f = 15 itself: 1.20, 0.89, 1.09) and the median Γ is within
+    2 %. It is below the best closure in everything but the after-overlap
+    mean free path, 13 % short where M1 is 3 % short (f = 15: 4 %).
+  - **f = 6 with 48 rays** (RT 1.66 × M1 as measured, 1.4 × by its ray
+    timers: its photochemistry timer is 600 s above the others'; wall
+    1.61 ×): within 5 % of the reference in everything before overlap; the
+    same 13 % in λ after it, and 5 % in the median Γ.
+  - **f = 3 with 12 rays** (RT 1.08 × M1) is as good as f = 4 before
+    overlap and fails after it (median Γ 0.83, λ 0.67).
+  - Nothing at or below M1's RT passes: those runs all have 12 cones.
+
+STEP2_PLACEHOLDER
 
 ## 9. Second-order transport (`moment_order = 2`)
 
