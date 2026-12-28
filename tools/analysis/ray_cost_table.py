@@ -38,7 +38,9 @@ def history(run_dir):
                 d[k.strip()] = float(v)
         if len(d) == 2:
             zs.append(d["redshift"]); xs.append(d["xHII_V"])
-    return np.array(zs), np.array(xs)
+    zs, xs = np.array(zs), np.array(xs)
+    i = int(np.argmin(xs)) if len(xs) else 0  # stats before the RT starts carry x = 1
+    return zs[i:], xs[i:]
 
 
 def z_at(zs, xs, x):
@@ -124,7 +126,8 @@ def main():
                   % (lab, s["z"], s["xV"], tab, dpg, rg, dpx, rgx, med, lr))
             w = worst[lab]
             w["pg"], w["rg"] = max(w["pg"], dpg), min(w["rg"], rg)
-            w["px"], w["rx"] = max(w["px"], dpx), min(w["rx"], rgx)
+            if name != "after overlap":  # P_x of a fully ionised box is noise
+                w["px"], w["rx"] = max(w["px"], dpx), min(w["rx"], rgx)
             w["med"] = max(w["med"], abs(med - 1))
             if np.isfinite(lr):
                 w["lam"] = max(w["lam"], abs(lr - 1))

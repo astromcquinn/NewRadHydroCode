@@ -112,21 +112,21 @@ set -u
 cd "$PWD"
 unset RADRAY_FFTW; source tools/hyak/env.sh
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-mkdir -p $out/igm
+mkdir -p $out/igm8k
 # the mean free path of every run (igm_stats.py; the series' own json where it exists)
 for e in ${g//,/ }; do
-  lab="\${e%%:*}"; d="\${e#*:}"; j="$out/igm/igm_\$lab.json"
+  lab="\${e%%:*}"; d="\${e#*:}"; j="$out/igm8k/igm_\$lab.json"
   [ -s "\$j" ] && continue
   old="\$(ls $RUNS/rtconv_post/igm*/igm_\$(basename "\$d").json 2>/dev/null | head -1)"
   if [ -n "\$old" ]; then cp "\$old" "\$j"; else
-    python3 tools/analysis/igm_stats.py "\$d" --nlos 4096 --nskew 256 --jobs 8 --out "\$j" > "$out/igm/\$lab.log" 2>&1
+    python3 tools/analysis/igm_stats.py "\$d" --nlos 8192 --nskew 256 --jobs 16 --out "\$j" > "$out/igm8k/\$lab.log" 2>&1
   fi
 done
 python3 tools/analysis/rt_convergence_cmp.py --runs $RUNS --out $out/cmp256.json --res '' --rayf '' --box 20 \\
   --workers 16 --group raycost=$g
 python3 tools/analysis/ray_cost_stats.py \$(for d in $RUNS/raycost_N256_*; do [ -e \$d/run/DONE ] && echo \$d; done) \\
   --tsv $out/stats256.tsv > $out/stats256.txt
-python3 tools/analysis/ray_cost_table.py $out/cmp256.json --group raycost --runs $RUNS --igm $out/igm \\
+python3 tools/analysis/ray_cost_table.py $out/cmp256.json --group raycost --runs $RUNS --igm $out/igm8k \\
   --stats $out/stats256.tsv > $out/cmp256.txt
 JOB
   submit sbatch "$job"
