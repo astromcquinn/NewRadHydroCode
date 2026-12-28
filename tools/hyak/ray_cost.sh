@@ -16,6 +16,9 @@
 #             $RUNS/reion512late_rc_<tag>: its params.txt with only the changed
 #             lines, the same ICs link, the serial solver, the checkpoints on
 #             /gscratch/scrubbed through the run/restart symlink (CKROOT).
+#             CKROOT=none makes no symlink: for runs with restart_every=0
+#             in their CASES entry (scrubbed refused the checkpoint writes
+#             on 2026-12-28 at 98 % full).
 #             CASES is required.
 #   stats     tools/analysis/ray_cost_stats.py on every finished run of both
 #             families (login node: reads logs only).
@@ -81,7 +84,7 @@ sib512)
   [ -x "$EXE" ] || { echo "$EXE missing"; exit 1; }
   [ -n "${CASES:-}" ] || { echo "sib512 needs CASES"; exit 2; }
   for c in $CASES; do
-    make_sib "$RUNS/reion512late" "$RUNS/reion512late_rc_${c%%:*}" "512_${c%%:*}" "${c#*:}" "$SBATCH_ARGS_512" "$CKROOT/reion512late_rc_${c%%:*}"
+    make_sib "$RUNS/reion512late" "$RUNS/reion512late_rc_${c%%:*}" "512_${c%%:*}" "${c#*:}" "$SBATCH_ARGS_512" "$([ "$CKROOT" = none ] && echo none || echo "$CKROOT/reion512late_rc_${c%%:*}")"
   done
   ;;
 stats)

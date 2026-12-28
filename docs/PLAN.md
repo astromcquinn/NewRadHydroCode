@@ -2561,3 +2561,13 @@ dropped by the user the same day: zooms keep `pm_refine = 1`.)
   9. `rt_convergence_cmp.py` gets `--group` (an extra group of runs) and
      the `--workers` option its docstring names and its code reads but
      that was not defined on `main`.
+  10. Step 2 (2026-12-28): `/gscratch/scrubbed` refused the checkpoint
+      writes, so the 512³ siblings were run with `restart_every = 0`
+      rather than with their checkpoints on `/gscratch/astro`; M1 with
+      `moment_inject = 2` was rerun at 512³ with the same binary for the
+      cost ratio, which the request did not list.
+  11. "Passes step 1" was read as: for each measure, no worse than the
+      closure nearest the reference at 256³. By that reading f = 4 with 12
+      rays passed in everything but the after-overlap mean free path
+      (13 % short against M1's 3 %) and was taken to 512³ with that
+      stated.
