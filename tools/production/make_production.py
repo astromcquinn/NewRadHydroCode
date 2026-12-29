@@ -20,7 +20,8 @@ and restart after an interruption with
 The configuration: all fixes on (legacy_rt = legacy_physics = 0, which includes
 B17, photon_conserve, and P11, photon_consume_dense: dense gas consumes photons), the
 deterministic parallel ray tracing, reduced speed of light, exact total RT
-substeps (rt_substep_carry), the source-ray frame rotated every RT substep
+substeps (rt_substep_carry) with its debt limited to 1.5 substeps (rt_carry_debt_max;
+--rt-carry-debt-max), the source-ray frame rotated every RT substep
 and source (ray_rotate = 3, the B16 fix; --ray-rotate), the unsplit hydro with dual energy
 (hydro_scheme = unsplit, docs/hydro_unsplit.md; --hydro-scheme) with dual_e_self = 1 (U7; --dual-e-self), radiation redshifted per distance
 travelled (redshift_per_distance = 1; --redshift-per-distance), on-the-fly FoF sources, RT from z = 15 (the
@@ -294,9 +295,9 @@ def main():
                     help="cap on the hydro step in Myr from the turn-on (0: off; the T4 test)")
     ap.add_argument("--rt-substeps-max", type=int, default=0,
                     help="cap on the RT substeps per hydro step from the turn-on (0: off; the T4 test)")
-    ap.add_argument("--rt-carry-debt-max", type=float, default=0.0,
+    ap.add_argument("--rt-carry-debt-max", type=float, default=1.5,
                     help="rt_carry_debt_max: the substep carry's debt is at most this many substeps "
-                         "(docs/rt_substep_carry.md; 1.5 is the most one short step can leave; 0: no limit, the default)")
+                         "(docs/rt_substep_carry.md; default 1.5, the most one short step can leave, user decision 2026-12-29; 0: no limit)")
     ap.add_argument("--rt-light-diag", type=int, default=0, choices=(0, 1),
                     help="1: rt_light_diag = 1, the light travel of every RT step in timing.txt (output only)")
     a = ap.parse_args()

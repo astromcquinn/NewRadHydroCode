@@ -17,7 +17,7 @@ the original behaviour:
 | `deterministic_parallel` | 0 | 1: parallel ray tracing, thread-count independent (`docs/parallel.md`); needs `legacy_rt = 0` |
 | `threads` | 0 | OpenMP threads (0: `OMP_NUM_THREADS` / all cores) |
 | `rt_substep_carry` | 0 | 1: carry the rounding of `nstep_rt` to the next hydro step, so the total RT substeps equal the light travel at ĉ exactly (`legacy_rt = 0` only); exact only while every hydro step holds at least one substep of light (`docs/rt_substep_carry.md`) |
-| `rt_carry_debt_max` | 0 (off) | D ≥ 0.5: the carry's debt is at most D substeps, so steps that had to take one substep for less light are not repaid later by slow light (`docs/rt_substep_carry.md` §5; needs `rt_substep_carry`); also `rt_driver`; `make_production.py --rt-carry-debt-max` |
+| `rt_carry_debt_max` | 0 (off) | D ≥ 0.5: the carry's debt is at most D substeps, so steps that had to take one substep for less light are not repaid later by slow light (`docs/rt_substep_carry.md` §5; needs `rt_substep_carry`); also `rt_driver`. The production setting is 1.5, written by `make_production.py` (`--rt-carry-debt-max`; user decision, 2026-12-29) |
 | `rt_light_diag` | 0 | 1: the light travel of every hydro step with RT (requested and effective ĉ, cumulative distances, the carry) as `# rt_light_step` lines in `timing.txt`; output only. The summary line `# rt_light …` is always written (`docs/rt_substep_carry.md` §4); also `rt_driver` (stdout) |
 | `ray_rotate`, `ray_rotate_seed` | 0, 0 | rotate the HEALPix frame of emitted rays against the grid-aligned deficit B16: 1 fixed, 2 every RT substep, 3 every substep and source (the production setting, written by `make_production.py`; `docs/port_notes.md` B16); also `rt_driver` |
 | `redshift_per_distance` | 0 | 1: redshift the radiation (rays and moment RT) per distance travelled instead of per time, fscale^s with s ≈ ĉ/c (section 1, "Redshifting per time or per distance"); only acts with `c_reduced < 1`; independent of `legacy_physics`; also `rt_driver` |
@@ -76,7 +76,8 @@ bit for bit.
 max(nint(light + carry), 1)`), and the carry then holds the excess as a
 debt. Since 2026-12-27 the run warns when this happens (at the 1st, 10th,
 100th, … such step), every run writes the requested against the actual
-light travel to `timing.txt`, and `rt_carry_debt_max` limits the debt.
+light travel to `timing.txt`, and `rt_carry_debt_max` limits the debt
+(1.5 substeps in the files `make_production.py` writes).
 Where it happens (step caps below a light crossing, steps landing on
 outputs, `rt_cells_per_substep` > 1; not in the uniform cosmological
 production runs, where a hydro step holds 10–650 substeps of light), what

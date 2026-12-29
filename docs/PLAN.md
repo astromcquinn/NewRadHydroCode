@@ -2517,3 +2517,11 @@ dropped by the user the same day: zooms keep `pm_refine = 1`.)
      (`docs/hydro_tests.md` §13, note).
   9. One tube limit is widened for ppm (123 at N = 64) in `tolerances.py`;
      no pancake limit was changed.
+
+## Substep carry and steps without a source (2026-12-29)
+
+* **Decision (user):** production runs use `rt_carry_debt_max = 1.5`.
+  `make_production.py` writes it; `--rt-carry-debt-max 0` leaves it out. The
+  code's default stays 0 (`docs/rt_substep_carry.md` §6).
+* **Decision (user):** `rt_without_sources` stays 0, in the code and in
+  production (`docs/sources_off.md`).

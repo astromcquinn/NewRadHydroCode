@@ -53,16 +53,15 @@ A numerical limitation, now recorded and warned about:
 - **Hydro steps with less than one RT substep of light** move the radiation
   faster than ĉ (`docs/rt_substep_carry.md`). By estimate the uniform
   production runs are far from it; `dt_max_myr = 0.1` (T4) was in it, and the
-  zoom plan's 0.2 Myr coupling would be. `rt_carry_debt_max` (off) limits the
-  debt. The transport itself is unchanged: the proposal is a fractional
+  zoom plan's 0.2 Myr coupling would be. `rt_carry_debt_max` (off in the code,
+  1.5 in production) limits the debt. The transport itself is unchanged: the proposal is a fractional
   Courant number, first for the moments.
 
 Open:
 1. On klone: the one-line check of `docs/rt_substep_carry.md` §3.4 on the
    256³, 512³ and 1024³ C1 runs.
-2. Decide on `rt_carry_debt_max = 1.5` and `rt_without_sources = 1` for
-   production (with `xray_heating` the latter changes the preheating before the
-   first source).
+2. Decided (user, 2026-12-29): production runs use `rt_carry_debt_max = 1.5`
+   (`make_production.py` writes it) and keep `rt_without_sources = 0`.
 3. Not done: a counter of the photons dropped below `ngam_min` (at most
    5e-5 of the absorbed ones in two problems, booked as absorbed), a counter of
    cells that reach the 1000-iteration cap of the chemistry (never reached in

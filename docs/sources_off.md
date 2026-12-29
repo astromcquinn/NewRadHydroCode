@@ -33,6 +33,8 @@ only; it is a parameter and not a state, so restarts need nothing new. The
 cost is that of the chemistry in the steps without a source. The
 plane-parallel mode has its own condition and ignores the flag.
 
+**Decision (user, 2026-12-29):** production keeps `rt_without_sources = 0`.
+
 ## 3. The benchmark (`tests/source_off_check.py`)
 
 Uniform gas, 16³, 4 Mpc/h, one source from z ≈ 30 to 20 and none after, run to

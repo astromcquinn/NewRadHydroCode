@@ -356,10 +356,11 @@ and `rt_carry_debt_max = 1.5` for configurations in which the rule can act
 (plane-parallel runs with `land_outputs`, k > 1, step caps), so that a
 spell of short steps is not followed by a spell of slow light. Choose caps
 with x ≥ 1 (`make_production.py` now warns); for per-substep coupling use
-`rt_substeps_max = 1`, not `dt_max_myr` below the crossing time. Whether
-to make `rt_carry_debt_max` part of the production parameters is the
-user's decision; the uniform cosmological runs would not change by it
-(x ≫ 1), which the klone check of §3.4 should confirm first. If a run needs
+`rt_substeps_max = 1`, not `dt_max_myr` below the crossing time.
+**Decision (user, 2026-12-29):** `rt_carry_debt_max = 1.5` is a production
+parameter: `make_production.py` writes it unless `--rt-carry-debt-max 0`.
+The code's default stays 0. The uniform cosmological runs should not change
+by it (x ≫ 1); the klone check of §3.4 confirms that. If a run needs
 a coupling interval shorter than a light crossing at its ĉ (the zoom plan
 at Z3 as written), (d) is the consistent fix: first for the moment
 methods, where it is a Courant number, then for the rays behind a flag.
