@@ -1770,6 +1770,8 @@ struct MomentLevel : CellLevel {
       t.lambda[sp] = stat_v[kSLambda + sp];
     }
     t.dtau = stat_v[kSDtau];
+    s.loss.dropped_fx += static_cast<__int128>(to_fx128(stat_v[kSDrop], stat_bits(kSDrop)));
+    s.loss.capped += static_cast<std::int64_t>(stat_v[kSCap]);
   }
 
   void substep(Simulation& s) override {
@@ -1872,6 +1874,8 @@ struct MomentLevel : CellLevel {
           A[kSLambda + sp][q] = on ? st.lam[sp] / Ncell : 0.0;
         }
         A[kSDtau][q] = on ? st.dtau / Ncell : 0.0;
+        A[kSDrop][q] = std::ldexp(st.dropped, -3 * lev);
+        A[kSCap][q] = st.capped ? 1.0 : 0.0;
       }
     }
     ax::ParallelDescriptor::ReduceIntMax(err);

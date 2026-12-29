@@ -275,6 +275,7 @@ int main(int argc, char** argv) {
                 << "\n ray pool guard: split limited in " << s.rays.npool_limited
                 << " substeps, merging forced in " << s.rays.npool_forced << "\n"
                 << (use_amrex(s.cfg) ? " " + amrex_rt_timers(s) + "\n" : std::string())
+                << (s.loss.substeps > 0 ? " " + s.loss.summary(s.cfg.nrtcr) + "\n" : std::string())
                 // only when there is something to report (the output of the other runs is unchanged)
                 << (rtl.guard_steps > 0 || s.cfg.rt_light_diag ? " " + rtl.summary(s.cfg) + "\n" : std::string());
     // the outputs lost during the run: the summary and the exit code, the

@@ -688,6 +688,8 @@ if(Python3_Interpreter_FOUND)
     list(APPEND RADRAY_ALL_SRC ${PROJECT_SOURCE_DIR}/src/amrex/hydro_level_stub.cpp
                             ${PROJECT_SOURCE_DIR}/src/amrex/gas_state_stub.cpp)
     add_executable(hydro_driver_asan ${PROJECT_SOURCE_DIR}/apps/hydro_driver.cpp ${RADRAY_ALL_SRC})
+    add_dependencies(hydro_driver_asan radray_build_info)
+    target_include_directories(hydro_driver_asan PRIVATE ${RADRAY_GENERATED_DIR})
     target_include_directories(hydro_driver_asan PRIVATE ${PROJECT_SOURCE_DIR}/include
                                ${FFTW3F_INCLUDE_DIR})
     target_compile_options(hydro_driver_asan PRIVATE -fsanitize=address,undefined
@@ -820,6 +822,8 @@ if(RADRAY_HAVE_PM AND Python3_Interpreter_FOUND)
     list(APPEND RADRAY_ALL_SRC_FULL ${PROJECT_SOURCE_DIR}/src/amrex/hydro_level_stub.cpp
                             ${PROJECT_SOURCE_DIR}/src/amrex/gas_state_stub.cpp)
     add_executable(radhydro_asan ${PROJECT_SOURCE_DIR}/apps/radhydro.cpp ${RADRAY_ALL_SRC_FULL})
+    add_dependencies(radhydro_asan radray_build_info)
+    target_include_directories(radhydro_asan PRIVATE ${RADRAY_GENERATED_DIR})
     target_include_directories(radhydro_asan PRIVATE ${PROJECT_SOURCE_DIR}/include
                                ${FFTW3F_INCLUDE_DIR})
     target_compile_options(radhydro_asan PRIVATE -fsanitize=address,undefined
@@ -1026,6 +1030,8 @@ if(Python3_Interpreter_FOUND)
     list(APPEND RADRAY_ALL_SRC_RT ${PROJECT_SOURCE_DIR}/src/amrex/hydro_level_stub.cpp
                             ${PROJECT_SOURCE_DIR}/src/amrex/gas_state_stub.cpp)
       add_executable(rt_driver_asan ${PROJECT_SOURCE_DIR}/apps/rt_driver.cpp ${RADRAY_ALL_SRC_RT})
+      add_dependencies(rt_driver_asan radray_build_info)
+      target_include_directories(rt_driver_asan PRIVATE ${RADRAY_GENERATED_DIR})
       target_include_directories(rt_driver_asan PRIVATE ${PROJECT_SOURCE_DIR}/include
                                  ${FFTW3F_INCLUDE_DIR})
       target_compile_options(rt_driver_asan PRIVATE -fsanitize=address,undefined
@@ -2922,6 +2928,27 @@ endforeach()
 # Hydro accuracy test suite (docs/hydro_tests.md)
 if(RADRAY_HAVE_PM)
   add_subdirectory(hydro_suite)
+endif()
+
+# The run record (docs/production_run.md section 11): the build, the
+# checksums of the initial conditions; the RT loss counters (rt_loss)
+add_executable(test_run_record test_run_record.cpp)
+target_link_libraries(test_run_record PRIVATE radray)
+add_test(NAME run_record_unit COMMAND test_run_record)
+if(TARGET radhydro AND Python3_Interpreter_FOUND)
+  add_test(NAME run_record
+           COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run_record_check.py
+                   --rt $<TARGET_FILE:rt_driver> --radhydro $<TARGET_FILE:radhydro> --src ${PROJECT_SOURCE_DIR}
+                   --work ${CMAKE_CURRENT_BINARY_DIR}/run_record)
+  set_tests_properties(run_record PROPERTIES TIMEOUT 300 PROCESSORS 4)
+  if(RADRAY_HAVE_AMREX AND RADRAY_MPIEXEC)
+    add_test(NAME amrex_run_record
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run_record_check.py
+                     --rt $<TARGET_FILE:rt_driver> --radhydro $<TARGET_FILE:radhydro> --src ${PROJECT_SOURCE_DIR}
+                     --work ${CMAKE_CURRENT_BINARY_DIR}/amrex_run_record --amrex
+                     "--mpiexec=${RADRAY_MPIEXEC} ${RADRAY_MPIEXEC_FLAGS}")
+    set_tests_properties(amrex_run_record PROPERTIES TIMEOUT 300 PROCESSORS 4 LABELS "amrex")
+  endif()
 endif()
 
 # The moment methods hold no rays: nray_max_factor does not limit them

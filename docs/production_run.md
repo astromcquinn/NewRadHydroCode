@@ -72,6 +72,24 @@ configuration (below). The CTest `full_vs_fortran_live_smoke_legacy_rt0_c0.0001`
 runs the guard in both codes (nstep_rt = 0 in all 15 steps) and they agree
 bit for bit.
 
+**Photons dropped in the cells, and the iteration cap (2026-12-29).** A
+frequency group with less than `ngam_min` = 10⁻⁶ photons (per ⟨n_H⟩ and RT
+cell) deposited in a cell is cleared there, as in the original: these
+photons ionise nothing, travel no further, and count as absorbed. Every run
+now sums them, and counts the cells whose `photon_conserve` iteration
+stopped at its cap of 1000 before the photon limit held:
+
+    # rt_loss substeps 120 capped_cells 0 dropped_per_H 2.54e-07 absorbed_per_H 7.81e-03 dropped_over_absorbed 3.26e-05
+
+- where: the end of `timing.txt` (`radhydro`), stdout (`rt_driver`), and a
+  warning on stderr when `capped_cells` > 0;
+- units: photons and photoionisations per H atom of the box;
+- since the start of the process: a restart begins again at zero;
+- not included: rays deleted because all their groups together are below
+  `ngam_min` (or at the HEALPix cap), and the moment methods' photons lost in
+  the redshift (`ray.log`, "lost");
+- diagnostics only: no output field and no key of `stats.txt` changes.
+
 **With `rt_substep_carry = 1`** the same rule applies (`nstep_rt =
 max(nint(light + carry), 1)`), and the carry then holds the excess as a
 debt. Since 2026-12-27 the run warns when this happens (at the 1st, 10th,
@@ -1190,12 +1208,23 @@ first step, from the IO rank: `radhydro` to
 * The lines are valid `params.txt` lines (keys with an empty value apart);
   the `derived.*` entries at the end are not parameters: the ray pool
   size, the PM mesh, the directory of the ICs, the checkpoint a restart
-  read, the MPI ranks and the OpenMP threads.
+  read, the MPI ranks and the OpenMP threads, and the build:
+  `derived.git_commit` (`-dirty` when tracked files differed from the
+  commit, `unknown` without git; looked up at every build,
+  `cmake/build_info.cmake`), `derived.compiler`, `derived.build_type`,
+  `derived.cxx_flags`.
 * `radhydro` writes it into `Log/` with the other per-invocation records:
   a restart rewrites it (its `run_steps`, ranks and threads may differ,
   and `derived.restart_from` names the checkpoint), and
   `tests/restart_check.py`, which compares every file of a restarted run
   with the uninterrupted one except `Log/`, is not affected.
+* **The initial conditions** (2026-12-29): a new `radhydro` run writes the
+  XXH64 checksum of every `*.init*` and `ics_*.txt` file of its ICs to
+  `Log/ics_xxh64.txt`, in the format of `xxhsum` (`cd ICS; xxhsum -c
+  RUN/Log/ics_xxh64.txt`). A restart reads no ICs and leaves the file alone.
+  The files are read once more, by the IO rank; `ics_checksum = 0` skips it.
+  Not timed on klone: the cost is one sequential read of the files (about
+  47 GB at 1024³ with 1024³ particles).
 * The record differs between two invocations whose results are identical
   (a key given with `--set` or left at its default, another thread or
   rank count), like `timing.txt` and the logs. The tests that compare
@@ -1212,6 +1241,7 @@ first step, from the IO rank: `radhydro` to
 | test | what |
 |---|---|
 | `params_parse` (`tests/test_params.cpp`) | `param_int`/`param_double` on valid and malformed input; `set_param` recognised or not, and nothing set by a refused value; every default of the record is accepted by its key and gives the default record again; the unknown-key message; `read_params` origins and unknown keys; the record file |
+| `run_record_unit`, `run_record`, `amrex_run_record` (`tests/test_run_record.cpp`, `tests/run_record_check.py`) | the build in the record; the checksums against an independent implementation, a changed bit, a restart; the `rt_loss` counters (section 1) at 1 and 4 threads and on 1 and 2 ranks; `make_production.py --rt-method` above the ray-link limit |
 | `params_strict` (`tests/params_check.py`) | each driver: a misspelled `--set` key and malformed numbers exit with an error naming the key, before the output directory is created; `rt_driver` with `c_reduced` = `0.3`, `3d-1`, `3.D-1`, `+3.0E-1` writes the same `stats.txt`; an unknown `params.txt` key warns once and is refused with `--strict-params`; `params_effective.txt` holds exactly the keys found in the parsers' sources, with the expected values and origins |
 
 ## 12. Output files that cannot be written (2026-12-27)

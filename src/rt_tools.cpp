@@ -1042,6 +1042,7 @@ struct RPSink {
   std::vector<std::uint8_t> id;
   std::vector<double> val;
   std::int64_t ngfill = 0, nsfill = 0;
+  RtLossDiag loss;  // photons dropped, cells at the iteration cap
   // plane_parallel = 1: the photons the plane's cells absorbed (deposit
   // minus transmitted), an exact fixed-point sum (plane_parallel.hpp)
   __int128 plane_abs_fx = 0;
@@ -1091,6 +1092,8 @@ void radiative_physics(Simulation& s, int krt) {
   s.rt_stat.ngfill += sink.ngfill;
   s.rt_stat.nsfill += sink.nsfill;
   s.plane.absorbed_fx += sink.plane_abs_fx;
+  s.loss.dropped_fx += sink.loss.dropped_fx;
+  s.loss.capped += sink.loss.capped;
 }
 
 // rt_tools.f90: rt_step_2. The k-planes are independent (each touches only
@@ -1127,6 +1130,9 @@ void rt_step_2(Simulation& s) {
       sinks[b].replay(s.rt_stat);
       s.plane.absorbed_fx += sinks[b].plane_abs_fx;
       sinks[b].plane_abs_fx = 0;
+      s.loss.dropped_fx += sinks[b].loss.dropped_fx;
+      s.loss.capped += sinks[b].loss.capped;
+      sinks[b].loss = RtLossDiag{};
     }
   }
 }
@@ -1231,7 +1237,9 @@ void radiative_physics_plane(Simulation& s, int krt, RPSink& sink) {
       // Effective frequency and unit direction vector; skip neutral cells
       // without photons (not with the X-ray background, which reaches them)
       double ngam_tot = 0;
-      const bool lit = rrk::cell_radiation_prep(cr, u, ngam_tot);
+      double dropped = 0;
+      const bool lit = rrk::cell_radiation_prep(cr, u, ngam_tot, &dropped);
+      if (dropped > 0) sink.loss.add(dropped);
       if (!lit && !X.xray) {
         // The preheating floor (Config::T_min) also holds in the cells the
         // original skips; off by default (rrk::floor_gas_cell)
@@ -1292,6 +1300,7 @@ void radiative_physics_plane(Simulation& s, int krt, RPSink& sink) {
         const int err = rrk::photo_gas_cell(uu, ww, ee, cr.ngam, nu, sigma_pht, nrad, X, st);
         if (err == rrk::kPhotoBadTemperatureIndex)
           throw std::runtime_error("radiative_physics: temperature index out of table");
+        if (st.capped) sink.loss.capped += 1;
         if (s.recomb)
           recomb_count(s, c, st.nrab, s.cfg.recomb_rad_lines ? st.nrB : nullptr, st.T_in, u.vol_gas);
 
@@ -1368,6 +1377,20 @@ void rt_step_3(Simulation& s) {
   accumulate_rt_stats(s);
 }
 
+void RtLossDiag::add(double photons, int lev) {
+  dropped_fx += static_cast<__int128>(std::floor(std::ldexp(photons, kFxBits - 3 * lev) + 0.5));
+}
+
+std::string RtLossDiag::summary(double nrtcr) const {
+  const double drop = std::ldexp(static_cast<double>(dropped_fx), -kFxBits) / nrtcr;
+  char b[256];
+  std::snprintf(b, sizeof b,
+                "rt_loss substeps %lld capped_cells %lld dropped_per_H %.6e absorbed_per_H %.6e dropped_over_absorbed %.3e",
+                static_cast<long long>(substeps), static_cast<long long>(capped), drop, absorbed,
+                absorbed > 0 ? drop / absorbed : 0.0);
+  return b;
+}
+
 // rt_step_3: the per-hydro-step sums of the substep's rt_stat(1) and
 // ray_stat(1) (also called by the AMReX backend after its substep)
 void accumulate_rt_stats(Simulation& s) {
@@ -1379,6 +1402,8 @@ void accumulate_rt_stats(Simulation& s) {
   sv.lambda = {};
   RayStat& rv = s.rays.save;
   const RayStat& rs = s.rays.stat;
+  s.loss.substeps += 1;
+  s.loss.absorbed += st.nion[0] + (cp::YHe / pc::mHe_cgs) / (cp::XHy / pc::mH_cgs) * (st.nion[1] + st.nion[2]);
   rv.nfree = 0;
   rv.ncst1 = rv.ncst2 = rv.nmrg1 = rv.nmrg2 = rv.nspl1 = rv.nspl2 = rv.ndel1 = 0;
 

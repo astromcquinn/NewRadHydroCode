@@ -36,6 +36,22 @@ struct RTStat {
   std::array<double, 3> gamma{}, lambda{};
 };
 
+// What the RT physics lost or left unconverged since the start of this
+// process (docs/production_run.md section 1, "Photons dropped in the
+// cells"): diagnostics, not in the checkpoints and not in rt_stat. The
+// photons are an exact fixed-point sum, so it depends on neither the
+// threads nor the ranks.
+struct RtLossDiag {
+  static constexpr int kFxBits = 80;  // floats below ngam_min = 1e-6, sums below 1e14
+  __int128 dropped_fx = 0;     // photons of groups below ngam_min cleared in the cells (per <nH>, base RT cells)
+  std::int64_t capped = 0;     // cell-substeps whose photon_conserve iteration stopped at its cap
+  std::int64_t substeps = 0;
+  double absorbed = 0;         // photoionisations per H atom of the box
+  void add(double photons, int lev = 0);  // of a cell of AMR level lev (a volume of 8^-lev)
+  // "rt_loss substeps ... " (key value pairs)
+  std::string summary(double nrtcr) const;
+};
+
 // domain_tools.f90: RT domain decomposition (init_domain_rt).
 // indx_dom_rt(2,3,n) -> box[n] = {i1,i2,j1,j2,k1,k2} (1-based, inclusive).
 struct Domains {
@@ -74,6 +90,7 @@ struct Simulation {
   AtomicRates rates;
   RTStat rt_stat;  // rt_stat(1)  (Ncpu = 1)
   RTStat rt_save;
+  RtLossDiag loss;
   Domains dom;
   DetDomains ddom;
   RTTimers timers;

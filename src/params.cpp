@@ -13,6 +13,7 @@
 #include <fstream>
 #include <stdexcept>
 
+#include "radray/provenance.hpp"
 #include "radray/rt_moments.hpp"
 
 namespace radray {
@@ -370,6 +371,8 @@ bool write_effective_params(const std::string& path, const std::vector<std::stri
     if (!origin.empty()) f << "  # " << origin;
     f << "\n";
   }
+  if (!derived) f << "# derived quantities (not parameters)\n";
+  for (const auto& b : build_info()) f << "derived." << b.first << " = " << b.second << "\n";
   f.flush();
   f.close();
   return !f.fail();

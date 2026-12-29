@@ -62,13 +62,11 @@ Open:
    256³, 512³ and 1024³ C1 runs.
 2. Decided (user, 2026-12-29): production runs use `rt_carry_debt_max = 1.5`
    (`make_production.py` writes it) and keep `rt_without_sources = 0`.
-3. Not done: a counter of the photons dropped below `ngam_min` (at most
-   5e-5 of the absorbed ones in two problems, booked as absorbed), a counter of
-   cells that reach the 1000-iteration cap of the chemistry (never reached in
-   the test problems), the git commit and compiler in
-   `params_effective.txt`.
-4. `tools/production/make_production.py` still applies the ray-link limit to
-   every method.
+3. Done 2026-12-29: the counters of the photons dropped below `ngam_min` in
+   the cells and of the cells at the chemistry's iteration cap (`rt_loss`,
+   `docs/production_run.md` §1), the commit, compiler and IC checksums in the
+   run record (§11 there), `make_production.py --rt-method` without the
+   ray-link limit for the moments.
 
 Checks (in a 4-core, 15 GB container, without the Fortran submodule, so without
 the live Fortran comparisons):

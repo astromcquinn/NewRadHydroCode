@@ -295,6 +295,7 @@ struct PhysCtx {
   // kPhotonIterMax iterations), not only until ne converges (at most 5, the
   // original). false is the original.
   bool photon_conserve = false;
+  int iter_max = kPhotonIterMax;  // its cap (the tests lower it)
   // P11 fix (Config::photon_consume_dense, docs/port_notes.md 5b): true =
   // every photoionisation consumes its photon; false (the original) = the
   // rho_source factor below
@@ -340,20 +341,29 @@ struct PhotoStats {
   double gam[3] = {0, 0, 0}, lam[3] = {0, 0, 0};
   double dtau = 0;   // sT*ne*c*dt (physical c), before /Ncell
   double T_in = 0;   // temperature before heating/cooling (for recomb_count)
+  // Diagnostics (RtLossDiag): photon_conserve's iteration stopped at its cap
+  // before the photon limit held; physics_cell: the photons of the groups
+  // cell_radiation_prep cleared (also of a cell that is not processed)
+  bool capped = false;
+  double dropped = 0;
 };
 
 // Error codes of photo_gas_cell
 constexpr int kPhotoOK = 0, kPhotoBadTemperatureIndex = 1;
 
 // Part 1. c.ngam/c.nu/c.dx hold the deposited photon sums. Returns whether
-// the cell is processed; ngam_tot gets the photon total.
-RR_HD bool cell_radiation_prep(const CellRef& c, const radray::Units& u, double& ngam_tot) {
+// the cell is processed; ngam_tot gets the photon total and dropped (if
+// given) the photons of the groups below ngam_min, which are cleared: they
+// neither ionise nor travel on.
+RR_HD bool cell_radiation_prep(const CellRef& c, const radray::Units& u, double& ngam_tot,
+                               double* dropped = nullptr) {
   float* gng = c.ngam;
   float* gnu = c.nu;
   float* gdx = c.dx;
   // Effective frequency
   for (int n = 0; n < 5; ++n) {
     if (static_cast<double>(gng[n]) < u.ngam_min) {
+      if (dropped) *dropped += static_cast<double>(gng[n]);
       gnu[n] = static_cast<float>(rrk::freq_init(n));
       gng[n] = 0;
     } else {
@@ -544,7 +554,7 @@ RR_HD int photo_gas_cell(float* uu, float* ww, float* ee, const float gng[5], co
   double ne_prev = static_cast<double>(3.40282346638528859812e+38F);  // huge(0.)
   double nH1 = 0, nHe1 = 0, nHe2 = 0;
   bool limited = false;
-  const int nit_max = X.photon_conserve ? kPhotonIterMax : 5;
+  const int nit_max = X.photon_conserve ? X.iter_max : 5;
   while ((std::fabs(ne / ne_prev - 1) > static_cast<double>(1e-3f) || limited) && n < nit_max) {
     n = n + 1;
     limited = false;
@@ -580,6 +590,8 @@ RR_HD int photo_gas_cell(float* uu, float* ww, float* ee, const float gng[5], co
     sum_dim2(gam_pht);
   }
   // (n == 0 cannot happen: the first test is ~1 > 1e-3)
+  st.capped = X.photon_conserve && n == nit_max &&
+              (std::fabs(ne / ne_prev - 1) > static_cast<double>(1e-3f) || limited);
 
   // Update H, He number densities
   nHI = nH1;
@@ -742,7 +754,9 @@ RR_HD int physics_cell(CellData& c, const PhysCtx& X, PhotoStats* st = nullptr,
                        bool has_e = false, bool* processed = nullptr, double* ngam_tot_out = nullptr) {
   const CellRef r = cell_ref(c);
   double ngam_tot = 0;
-  const bool proc = cell_radiation_prep(r, X.u, ngam_tot);
+  double dropped = 0;
+  const bool proc = cell_radiation_prep(r, X.u, ngam_tot, &dropped);
+  if (st) st->dropped = dropped;
   if (processed) *processed = proc;
   if (ngam_tot_out) *ngam_tot_out = ngam_tot;
   if (!proc) {
@@ -769,6 +783,7 @@ RR_HD int physics_cell(CellData& c, const PhysCtx& X, PhotoStats* st = nullptr,
     c.lambda[sp] = static_cast<float>(static_cast<double>(c.lambda[sp]) + s.lam[sp] / Nc);
   }
   photo_cell_finish(r, nrad, us, ws, has_e ? static_cast<double>(c.e) : -1.0, Nc, X.u);
+  s.dropped = dropped;
   if (st) *st = s;
   return kPhotoOK;
 }

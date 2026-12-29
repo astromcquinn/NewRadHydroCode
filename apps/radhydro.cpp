@@ -69,6 +69,7 @@
 #include "radray/plane_parallel.hpp"
 #include "radray/pm.hpp"
 #include "radray/params.hpp"
+#include "radray/provenance.hpp"
 #include "radray/pm_backend.hpp"
 #include "radray/ray_dump.hpp"
 #include "radray/ray_tracing.hpp"
@@ -200,6 +201,7 @@ struct RunParams {
   XrayParams xray;
   std::string ics;          // directory of xv_dm.init/u_gas.init
   int ics_check = 1;        // 1: z_init and the cosmology must match <ics>/ics_info.txt
+  int ics_checksum = 1;     // 1: a new run writes the checksums of its ICs (Log/ics_xxh64.txt)
   // Output and control
   int fields_every = 0;     // write fields every n steps (0: never)
   // fields_levels = 1: with every field output, one plane at the finest
@@ -469,6 +471,8 @@ bool set_run_param(RunParams& P, const std::string& key_in, const std::string& v
     P.ray_quant.offbits = param_int(key, val);
   else if (key == "ics_check")
     P.ics_check = param_int(key, val);
+  else if (key == "ics_checksum")
+    P.ics_checksum = param_int(key, val);
   else if (set_cosmology_param(P.rtm, key, val)) {
     // omegam, omegab, hubble0, sigma8, ns, T_min, z_floor (cosmology.hpp)
   } else if (!set_xray_param(P.xray, key, val) && !set_halo_param(P.halo, key, val))
@@ -577,6 +581,7 @@ ParamRecord record_run_params(const RunParams& P, const Config& cfg) {
   r.put("ray_quant_struct", P.ray_quant.structural);
   r.put("ray_quant_offbits", P.ray_quant.offbits);
   r.put("ics_check", P.ics_check);
+  r.put("ics_checksum", P.ics_checksum);
   record_cosmology_params(r, cfg);
   // set_xray_param (xray_background.cpp)
   const XrayParams& x = P.xray;
@@ -1289,6 +1294,12 @@ int main(int argc, char** argv) {
         }
       } else {
         pm::read_init_conditions(ics_dir, pm, on_level ? empty_grid : s.gas.u, s.gas.w, s.units, T_init_K);
+      }
+      // the record of the initial conditions (a restart reads none and leaves
+      // the first run's file)
+      if (io && P.ics_checksum) {
+        const std::string pc = odir + "/Log/ics_xxh64.txt";
+        if (!write_ics_checksums(ics_dir, pc)) report_output_write_failure(pc);
       }
     }
     // zoom_levels = 1: the tags by particle mass class for the regrids of the
@@ -2794,6 +2805,9 @@ int main(int argc, char** argv) {
                                          static_cast<long long>(balance_moves), static_cast<long long>(s.clk.istep));
       // only when there is something to report, so that the output of the
       // other runs is the one of before
+      if (s.loss.capped > 0)
+        std::fprintf(stderr, "warning: photon_conserve reached its iteration cap (%d) in %lld cell-substeps (%s)\n",
+                     rrk::kPhotonIterMax, static_cast<long long>(s.loss.capped), s.loss.summary(cfg.nrtcr).c_str());
       if (rtl.guard_steps > 0 || cfg.rt_light_diag) std::printf(" %s\n", rtl.summary(cfg).c_str());
     }
     if (cfg.hydro_scheme == HydroScheme::Unsplit && io) {
@@ -2823,6 +2837,7 @@ int main(int argc, char** argv) {
     }
     timing << "# " << format_rt_timers(s.timers) << "\n";
     if (rtl.steps > 0) timing << "# " << rtl.summary(cfg) << "\n";
+    if (s.loss.substeps > 0) timing << "# " << s.loss.summary(cfg.nrtcr) << "\n";
     if (use_amrex_hydro(cfg)) timing << "# " << amrex_hydro_timers() << "\n";
     timing << "# total " << total << " hydro " << T.hydro << " pm " << T.pm << " pk " << T.pk
            << " halos " << T.halos << " rt " << T.rt << " summaries " << T.summaries << " io "

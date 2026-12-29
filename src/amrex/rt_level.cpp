@@ -1359,6 +1359,7 @@ struct Level : LevelBase {
       // the box averages weight a cell by its volume: 8^-lev of a base cell
       const double Ncell = s.cfg.ncellr * static_cast<double>(1 << (3 * lev));
       const double nrtcr = s.cfg.nrtcr * static_cast<double>(1 << (3 * lev));
+      const double vol_l = std::ldexp(1.0, -3 * lev);  // a cell of this level in base cells
       const Units u = units_of(s);
       const double dtsec_rt = X.dtsec_rt;
       const bool plane_on = s.plane.on;
@@ -1420,6 +1421,8 @@ struct Level : LevelBase {
           if (cp_.err) throw std::runtime_error("radiative_physics: temperature index out of table");
           if (bud_on)
             for (int b = 0; b < 3; ++b) bud[2 + b] += bud_fx(cp_.bud[b]);
+          if (cp_.st.dropped > 0) stats[kSDrop] += to_fx128(cp_.st.dropped * vol_l, stat_bits(kSDrop));
+          if (cp_.st.capped) stats[kSCap] += to_fx128(1.0, stat_bits(kSCap));
           if (!(cp_.flags & 1)) continue;
           if (cp_.flags & 2) ngfill += 1;
           if (cp_.flags & 4) {
@@ -1737,6 +1740,8 @@ struct Level : LevelBase {
         s.plane.absorbed_fx += static_cast<__int128>(stats[kSPlaneAbs]);
         s.plane.escaped_fx += static_cast<__int128>(stats[kSPlaneEsc]);
       }
+      s.loss.dropped_fx += static_cast<__int128>(stats[kSDrop]);
+      s.loss.capped += static_cast<std::int64_t>(from_fx128(stats[kSCap], stat_bits(kSCap)));
       accumulate_rt_stats(s);
     }
   }

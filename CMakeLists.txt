@@ -58,8 +58,23 @@ add_library(radray
   src/zoom_levels.cpp
   src/thermal_history.cpp
   src/params.cpp
+  src/provenance.cpp
   src/io.cpp)
 target_include_directories(radray PUBLIC include)
+
+# The git commit in the run record (Log/params_effective.txt), looked up at
+# every build: cmake/build_info.cmake
+set(RADRAY_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_custom_target(radray_build_info
+  COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DOUT=${RADRAY_GENERATED_DIR}/radray_build_info.hpp
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_info.cmake
+  BYPRODUCTS ${RADRAY_GENERATED_DIR}/radray_build_info.hpp VERBATIM)
+add_dependencies(radray radray_build_info)
+target_include_directories(radray PRIVATE ${RADRAY_GENERATED_DIR})
+string(TOUPPER "${CMAKE_BUILD_TYPE}" radray_bt)
+string(STRIP "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${radray_bt}} -ffp-contract=off -fno-fast-math" radray_flags)
+set_source_files_properties(src/provenance.cpp PROPERTIES COMPILE_DEFINITIONS
+  "RADRAY_BUILD_TYPE=\"${CMAKE_BUILD_TYPE}\";RADRAY_CXX_FLAGS=\"${radray_flags}\"")
 
 # Ray links (include/radray/rays.hpp): int32 by default, which limits the
 # serial ray pool to Nray_max < 2^31 - 1 (nray_max_factor <= 15 at 512^3).

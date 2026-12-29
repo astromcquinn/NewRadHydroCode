@@ -67,10 +67,13 @@ constexpr int kBitsNgam = 40;     // photons per ray, summed over rays: <= 1e26
 // kSPlaneAbs, kSPlaneEsc: plane_parallel = 1, the photons the cells absorbed
 // and the rays deleted at their domain's far face carried (the rays'
 // units, 2^kBitsNgam fixed point = PlaneState::kFxBits, plane_parallel.hpp)
+// kSDrop, kSCap: RtLossDiag's photons dropped in the cells (base RT cells)
+// and cell-substeps at the iteration cap
 enum { kSNgam = 0, kSNion = 3, kSNcol = 6, kSNrec = 9, kSNrab = 12, kSGamma = 15, kSLambda = 18, kSDtau = 21,
-       kSPlaneAbs = 22, kSPlaneEsc = 23, kSNstat = 24 };
+       kSPlaneAbs = 22, kSPlaneEsc = 23, kSDrop = 24, kSCap = 25, kSNstat = 26 };
 inline int stat_bits(int a) {
-  if (a >= kSPlaneAbs) return kBitsNgam;
+  if (a == kSDrop) return RtLossDiag::kFxBits;
+  if (a >= kSPlaneAbs) return kBitsNgam;  // (and the count kSCap)
   if (a >= kSGamma && a < kSLambda) return kBitsGamma;
   if (a >= kSLambda && a < kSDtau) return kBitsLambda;
   if (a == kSDtau) return kBitsTau;
