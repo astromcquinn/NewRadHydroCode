@@ -118,6 +118,9 @@ def main():
                     help="1: c_reduced_schedule_interp = 1, the schedule continuous in x_HII,V "
                          "(linear between the plateau midpoints; docs/production_run.md section 1)")
     ap.add_argument("--nray-max-factor", type=int, default=16)
+    ap.add_argument("--rt-method", default="rays", choices=("rays", "m1", "otvet"),
+                    help="rt_method (docs/rt_moments.md); m1 and otvet hold no rays: --nray-max-factor does "
+                         "not limit N (default rays; written only when it is not rays)")
     ap.add_argument("--movie-dz", type=float, default=0.05)
     ap.add_argument("--movie-fields", default="fHI,temp,rhog",
                     help="rt_grid fields per movie frame (tools/movies/make_movie.py uses "
@@ -330,7 +333,8 @@ def main():
             sys.exit("--backend amrex has no recombination radiation transport (--recomb-rad 0)")
         if a.N % 32:
             sys.exit("--backend amrex: N must be a multiple of the 32^3 boxes")
-    if a.nray_max_factor * a.N ** 3 >= 2 ** 31:
+    # the moment methods hold no rays (docs/rt_moments.md, "Ray pool")
+    if a.rt_method == "rays" and a.nray_max_factor * a.N ** 3 >= 2 ** 31:
         sys.exit(f"--nray-max-factor {a.nray_max_factor} at N = {a.N}: Nray_max >= 2^31 overflows the "
                  f"int32 ray links (rays.hpp); use at most {(2 ** 31 - 1) // a.N ** 3}")
     if float(a.zdata1.split()[0]) < 15 and not a.plane_parallel:
@@ -355,6 +359,7 @@ def main():
         f"Ndm = {ndm}",
         f"box = {a.box:g}",
         f"nray_max_factor = {a.nray_max_factor}",
+        *([] if a.rt_method == "rays" else [f"rt_method = {a.rt_method}"]),
         f"z_init = {a.z_init:g}",
         f"zdata1 = {a.zdata1}",
         "ics = ics",

@@ -3547,4 +3547,6 @@ drivers: `nray_max_factor` and the int32 link limit (`nray_max_factor`·N³ <
 virtual memory (11.5 GB at 32³ with a factor of 4000, about 17 MB resident)
 and refused to start above the limit. The results are unchanged (ctest
 `moment_pool`). A checkpoint still records `Nray_max`, so a restart needs the
-same `nray_max_factor`.
+same `nray_max_factor`. `make_production.py --rt-method m1 | otvet` writes the
+method into `params.txt` and does not apply the link limit (2026-12-29); for
+the rays it still does.
