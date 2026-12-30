@@ -169,6 +169,27 @@ struct Config {
   // the pool is crowded. params.txt key nside_merge (docs/rt_moments.md 8.6).
   int nside_merge = 2;
 
+  // The rays of a stellar emission and the rays' split radii (docs/
+  // rt_moments.md section 8.13; research keys for the cost of the ray RT,
+  // serial backend, legacy_rt = 0 and rt_method = rays only).
+  //   ray_lside_init: the HEALPix level of an emission, 12 * 4^level rays
+  //                per source cell and substep: 2 (default; the original's
+  //                lside_init, 192 rays), 1 (48) or 0 (12). The lowest
+  //                level of any ray, the original's lside_min = 2 (the
+  //                floor of the level of merged rays, lside_from_radius),
+  //                becomes min(2, ray_lside_init). With ray_per_cell = 1 a
+  //                level-0 ray splits after 1 cell and a level-1 ray after
+  //                2, so the rays are back at 192 from r = 2 cells.
+  //   ray_per_cell: rays per cell face area at which a ray splits (the
+  //                original's ray_per_cell = 1): level l has 12 * 4^l rays
+  //                and splits at r = 2^l sqrt(3 / (pi ray_per_cell)) cells.
+  //                0 < ray_per_cell <= 1; 0.25 doubles every split radius.
+  // Refused with rt_backend = amrex, recomb_rad = 1, plane_parallel = 1,
+  // ray_quant_* and legacy_rt = 1 unless both have their defaults
+  // (check_rt_backend_param, ray_quantise).
+  int ray_lside_init = 2;
+  double ray_per_cell = 1;
+
   // The deepest HEALPix level of a ray: nside <= 2^ray_lside_max. 13
   // (default; nside 8192, rayp::lside_max) is the original, whose int32
   // pixel index holds 12 nside^2 up to there; a ray that reaches the cap is

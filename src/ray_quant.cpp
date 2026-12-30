@@ -133,6 +133,8 @@ void ray_quantise(Simulation& s, const RayQuantConfig& qc) {
   // id of 30 bits, r in 1/8 cell)
   if (s.cfg.ray_lside_max > rayp::lside_max)
     throw std::runtime_error("ray_quant_* is not implemented for ray_lside_max > 13");
+  if (s.cfg.ray_lside_init != rayp::lside_init || s.cfg.ray_per_cell != rayp::ray_per_cell)
+    throw std::runtime_error("ray_quant_* is not implemented for ray_lside_init != 2 or ray_per_cell != 1");
   RTGrid& G = s.rt;
   RayState& R = s.rays;
   const std::uint64_t step_key =

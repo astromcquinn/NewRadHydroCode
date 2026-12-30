@@ -2517,3 +2517,57 @@ dropped by the user the same day: zooms keep `pm_refine = 1`.)
      (`docs/hydro_tests.md` §13, note).
   9. One tube limit is widened for ppm (123 at N = 64) in `tolerances.py`;
      no pancake limit was changed.
+
+## Cheap ray configurations: `ray_lside_init`, `ray_per_cell` (2026-12-27, branch `ray-cost-scan`)
+
+* **Asked (user, 2026-12-27):** how cheap can the uniform-grid ray RT be
+  made with more aggressive ray parameters, what does it lose, and can it
+  get near the moment methods' CPU cost with errors below the closures'
+  differences from the reference rays. Deliverable: the cost-against-error
+  table of `docs/rt_moments.md` §8.13. The paper is not changed.
+* **Given by the user:** the knobs (`nray_max_factor`, `nside_merge = 1`,
+  the rays emitted per source cell as a key with default 2, `ray_per_cell`
+  as a key only if the emission cannot save much); the defaults
+  byte-identical in every `legacy_rt` / `legacy_physics` combination; a
+  ctest per key; no Fortran mirror; 512³ runs only for configurations that
+  pass at 256³; nothing existing touched or deleted.
+* **Design choices made by the implementing agent, for the user to
+  confirm:**
+  1. The keys are `ray_lside_init` (0, 1 or 2; 12 · 4^level rays per
+     source cell and substep; default 2) and `ray_per_cell` (in (0, 1];
+     default 1).
+  2. `ray_per_cell` was built: step 0 (§8.13) found that the emission by
+     itself can save at most the 6–7 % of the casts that are fresh rays.
+  3. `lside_min` (the original's 2, the floor of the level of merged rays
+     and of `lside_from_radius`) becomes min(2, `ray_lside_init`), so
+     merged rays within the first split radius may sit at the emission
+     level. Keeping the floor at 2 would have made `nray_from_nside`
+     return 192 for the lower levels.
+  4. The geometry travels in a struct `RayGeo` inside the kernels' `RTP`;
+     the helpers take it as a defaulted last argument, so every caller
+     that does not pass it keeps the original.
+  5. Refused unless both keys have their defaults: `rt_backend = amrex`
+     (the level's ray encoding starts at `nside_min` and its sub-cycling
+     assumes the original split radii), `legacy_rt = 1`, `rt_method = m1 |
+     otvet`, `recomb_rad = 1` (its emission and pool budget use the
+     original levels), `plane_parallel = 1`, `ray_quant_*`.
+  6. The pool guard, the `nray_pdf` diagnostic and `emit_nside` (the
+     emission level with `rt_cells_per_substep` > 4) use the key's value.
+  7. No checkpoint version change: the keys are not stored; a restart with
+     other values is the user's responsibility, as for `nside_merge`.
+  8. The new runs differ from their base in the changed keys and in
+     `movie_dz = 0` (no movie frames for test runs, the standing rule of
+     2026-11-25), and are not post-processed.
+  9. `rt_convergence_cmp.py` gets `--group` (an extra group of runs) and
+     the `--workers` option its docstring names and its code reads but
+     that was not defined on `main`.
+  10. Step 2 (2026-12-28): `/gscratch/scrubbed` refused the checkpoint
+      writes, so the 512³ siblings were run with `restart_every = 0`
+      rather than with their checkpoints on `/gscratch/astro`; M1 with
+      `moment_inject = 2` was rerun at 512³ with the same binary for the
+      cost ratio, which the request did not list.
+  11. "Passes step 1" was read as: for each measure, no worse than the
+      closure nearest the reference at 256³. By that reading f = 4 with 12
+      rays passed in everything but the after-overlap mean free path
+      (13 % short against M1's 3 %) and was taken to 512³ with that
+      stated.

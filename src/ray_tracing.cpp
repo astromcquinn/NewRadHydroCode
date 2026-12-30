@@ -247,6 +247,14 @@ inline void home_cell(const Ray& ry, int Nrt, int& i, int& j, int& k) {
 
 }  // namespace
 
+rrk::RayGeo ray_geo(const Config& c) {
+  rrk::RayGeo g;
+  g.lside_init = c.ray_lside_init;
+  g.lside_min = c.ray_lside_init < rayp::lside_min ? c.ray_lside_init : rayp::lside_min;
+  g.ray_per_cell = c.ray_per_cell;
+  return g;
+}
+
 rrk::RTP rt_params(const Simulation& s) {
   rrk::RTP p;
   p.N = s.cfg.Nrt;
@@ -268,6 +276,7 @@ rrk::RTP rt_params(const Simulation& s) {
   // recomb_rad.cpp has lowered s.rays.nside_merge for a crowded pool
   p.nside_merge = (s.rays.nside_merge == 1) ? 1 : s.cfg.nside_merge;
   p.lside_max = s.cfg.ray_lside_max;  // 13 = the original
+  p.geo = ray_geo(s.cfg);             // ray_lside_init, ray_per_cell
   p.cap_keep = s.cfg.ray_cap_keep;
   p.ngam_ray16 = s.rays.ngam_ray[16 - 1];
   p.ngam_ray32 = s.rays.ngam_ray[32 - 1];
@@ -518,7 +527,7 @@ void ray_source(Simulation& s, int irt, int jrt, int krt) {
   // Generate new rays: nray_init, more with rt_cells_per_substep > 4
   // (rrk::emit_nside)
   rrk::SourceSpec spec = rrk::source_spec(irt - 1, jrt - 1, krt - 1, G.Luv[c], P);
-  const int nray = rrk::nray_from_nside(spec.nside);
+  const int nray = rrk::nray_from_nside(spec.nside, P.geo);
   static thread_local std::vector<std::int64_t> indx_buf;
   if (static_cast<int>(indx_buf.size()) < nray) indx_buf.resize(nray);
   std::int64_t* indx = indx_buf.data();
