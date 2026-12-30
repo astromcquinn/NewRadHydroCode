@@ -131,6 +131,11 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
       throw std::runtime_error("rt_level_cells_max must be 0 (off) or a power of 2 up to 16");
     return true;
   }
+  if (key == "rt_absorb_diag") {
+    c.rt_absorb_diag = std::stoi(val);
+    if (c.rt_absorb_diag != 0 && c.rt_absorb_diag != 1) throw std::runtime_error("rt_absorb_diag must be 0 or 1");
+    return true;
+  }
   if (key == "amrex_ghost_rule") {
     // by name or by the Config code (0..3)
     if (val == "sqrt" || val == "0") c.amrex_ghost_rule = 0;
@@ -169,6 +174,7 @@ void copy_rt_backend_param(const Config& from, Config& to) {
   to.amrex_split_on_entry = from.amrex_split_on_entry;
   to.amrex_ghost_rule = from.amrex_ghost_rule;
   to.rt_level_cells_max = from.rt_level_cells_max;
+  to.rt_absorb_diag = from.rt_absorb_diag;
 }
 
 // One line for the run header (rt_driver, radhydro): the values the level

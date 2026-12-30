@@ -70,6 +70,7 @@
 #include <AMReX_iMultiFab.H>
 
 #include "exact_sum.hpp"
+#include "rt_absorb_diag.hpp"
 #include "radray/constants.hpp"
 #include "radray/cosmology.hpp"
 #include "radray/kernels/moment_cell.hpp"
@@ -177,6 +178,10 @@ struct MomentLevel : CellLevel {
   std::int64_t nsrc = 0;
   // the photon budget (MomentState's, rank 0's values on every rank)
   double injected = 0, absorbed = 0, lost = 0;
+  // moment_level_subcycle = 1: the physics calls of this level per coarse
+  // substep (2^lev on a refined level) and the current one (its statistics
+  // add to the first's)
+  int phys_blocks = 1, phys_block = 0;
   double sig_init[3][5];
   // docs/moment_amr.md: this level in a MomentHierarchy (lev of CellLevel):
   // covered marks the cells under the finer level (no sources, no
@@ -470,6 +475,7 @@ struct MomentLevel : CellLevel {
     }
     ax::ParallelDescriptor::ReduceRealSum(created);
     clamp_created += created / nrtcr_l;
+    absdiag::st().clamp += created / nrtcr_l;  // (rt_absorb_diag; the same on every rank)
     RF->setVal(0);
   }
   void set_covered(const ax::BoxArray* fine_ba) {
@@ -501,6 +507,7 @@ struct MomentLevel : CellLevel {
   void prep(Simulation& s) override {
     if (s.tdiag) throw std::runtime_error("rt_backend = amrex: tensor_dump is not implemented for the moment RT");
     CellLevel::prep(s);
+    if (s.cfg.rt_absorb_diag && !in_hierarchy) absdiag::prep(s);
     if (covered) {  // the finer level has the sources of the cells it covers
       for (ax::MFIter mfi(C); mfi.isValid(); ++mfi) {
         auto c = C.array(mfi);
@@ -1410,6 +1417,7 @@ struct MomentLevel : CellLevel {
       MPI_Bcast(&inj, 1, MPI_DOUBLE, 0, comm());
     }
     injected += inj / nrtcr_l;
+    absdiag::st().injected += inj / nrtcr_l;  // (rt_absorb_diag; the same on every rank)
     // recomb_rad = 1: the ground-state recombination photons photo_cell
     // counted in the last substep, emitted isotropically where they were
     // made; the photons added by plane (moment_step_1's plane_sum)
@@ -1618,7 +1626,10 @@ struct MomentLevel : CellLevel {
   // the transport: moment_nsub GLF subcycles of Courant number 1/moment_nsub
   // per base cell of light, 2^lev times as many on a refined level (its
   // cells are 2^-lev as long)
-  void phase_transport(Simulation& s) {
+  void phase_transport(Simulation& s) { phase_transport(s, 0, s.cfg.moment_nsub << lev); }
+  // moment_level_subcycle = 1: the subcycles it0 .. it1-1 of the level's
+  // moment_nsub 2^lev (one block of moment_nsub between two physics calls)
+  void phase_transport(Simulation& s, int it0, int it1) {
     const double t0 = now();
     if (s.cfg.moment_order != 1)
       throw std::runtime_error("moment_order = 2 is not implemented for rt_backend = amrex");
@@ -1648,7 +1659,7 @@ struct MomentLevel : CellLevel {
       }
       ax::ParallelDescriptor::ReduceBoolOr(any);
       if (!any) continue;
-      for (int it = 0; it < nsub_l; ++it) {
+      for (int it = it0; it < it1; ++it) {
         if (RFup) refresh_ghosts(g, (it + 0.5) / nsub_l);
         transport_group(g, cl, Cn, qg[g]);
       }
@@ -1717,11 +1728,22 @@ struct MomentLevel : CellLevel {
   // fgam; the absorbed photons)
   void phase_physics(Simulation& s) {
     double t0 = now();
+    // moment_level_subcycle = 1, the blocks after the first: photo_cell_finish
+    // adds the transmitted photons to fgam and photo_gas_cell its rates to
+    // gamma and lambda, which calc_rt_1 zeroes once per substep; zero them
+    // again (else fgam > 1 and the block's absorbed photons stay in the
+    // moments)
+    const bool rezero = phys_block > 0;
     for (ax::MFIter mfi(C); mfi.isValid(); ++mfi) {
       auto c = C.array(mfi);
       auto m = M.const_array(mfi);
       const std::int64_t ns = comp_stride(m), gs_ = 5 * ns;
       ax::ParallelForOMP(mfi.validbox(), [=](int i, int j, int k) {
+        if (rezero) {
+          RTCell& d = c(i, j, k);
+          for (int g = 0; g < kNfreq; ++g) d.fgam[g] = 0;
+          for (int a = 0; a < 3; ++a) d.gamma[a] = d.lambda[a] = 0;
+        }
         const float* p = &m(i, j, k, 0);
         mk::deposit_cell(p, p + 4 * ns, p + ns, p + 2 * ns, p + 3 * ns, gs_,
                          rrk::cell_ref(c(i, j, k)));
@@ -1798,7 +1820,9 @@ struct MomentLevel : CellLevel {
     X.rates.gcol = s.rates.gamma_col_.data();
     X.rates.legacy_physics = s.cfg.legacy_physics;
     X.dtsec_rt = s.clk.dtsec_rt;
-    X.cells = s.cfg.rt_cells_per_substep << lev;  // the crossing speed of this level's cell
+    // the crossing speed of this level's cell: 2^lev cells per coarse
+    // substep, or one per block with moment_level_subcycle = 1
+    X.cells = (s.cfg.rt_cells_per_substep << lev) / phys_blocks;
     X.photon_conserve = s.cfg.photon_conserve;
     // as the rays' levels (rt_level.cpp) and the serial physics (rt_tools.cpp):
     // without these two the moment levels kept the defaults (200, on)
@@ -1819,11 +1843,18 @@ struct MomentLevel : CellLevel {
     const double navg[3] = {u.nH_avg, u.nHe_avg, u.nHe_avg};
     int err = 0;
     Long nsf = 0, ngf = 0;  // nsfill, ngfill
+    // rt_absorb_diag (rt_absorb_diag.hpp): reads only
+    const bool diag_on = s.cfg.rt_absorb_diag != 0;
+    if (diag_on) {
+      absdiag::ensure();
+      absdiag::add_nsub(lev);
+    }
     for (ax::MFIter mfi(C); mfi.isValid(); ++mfi) {
       const ax::Box bx = mfi.validbox();
       const int ncb = static_cast<int>(bx.numPts());
       const auto lo = ax::lbound(bx), len = ax::length(bx);
       auto c = C.array(mfi);
+      auto mm = M.const_array(mfi);
       ax::Array4<float> rb = recomb ? RB.array(mfi) : ax::Array4<float>{};
       const std::int64_t rstride = recomb ? comp_stride(rb) : 0;
       ax::Array4<int const> cov;
@@ -1860,6 +1891,38 @@ struct MomentLevel : CellLevel {
           }
         }
         const bool on = processed && !e;
+        if (diag_on && !(has_cov && cov(i, j, k))) {
+          const double sc = 1.0 / static_cast<double>(1 << lev);
+          const double pos[3] = {(i + 0.5) * sc, (j + 0.5) * sc, (k + 0.5) * sc};
+          // what phase_physics' absorb_group will take (the same arithmetic)
+          double absd = 0, Nt = 0, Fv[3] = {0, 0, 0};
+          for (int g = 0; g < kNfreq; ++g) {
+            const float n0 = mm(i, j, k, 5 * g);
+            if (n0 == 0) continue;
+            const float fg = std::min(std::max(d.fgam[g], 0.0f), 1.0f);
+            absd += static_cast<double>(n0) - static_cast<double>(n0 * fg);
+            Nt += static_cast<double>(n0);
+            for (int a = 0; a < 3; ++a) Fv[a] += static_cast<double>(mm(i, j, k, 5 * g + 1 + a));
+          }
+          const bool srcc = static_cast<double>(d.sfr) > u.sfr_min;
+          double dist = 0, dir[3] = {0, 0, 0};
+          bool hd = false;
+          const int dc = absdiag::add_cell(lev, pos, static_cast<double>(d.rhog), srcc, static_cast<double>(d.fHI),
+                                           static_cast<double>(d.gamma[0]), on ? st.nion[0] / navg[0] / Ncell : 0.0,
+                                           absd / nrtcr, on ? st.nrec[0] / navg[0] / Ncell : 0.0, 1.0 / Ncell, &dist,
+                                           dir, &hd);
+          if (absd > 0 && Nt > 0) {
+            const double fn = std::sqrt(Fv[0] * Fv[0] + Fv[1] * Fv[1] + Fv[2] * Fv[2]);
+            const bool hc = hd && fn > 0;
+            const double cosv = hc ? (Fv[0] * dir[0] + Fv[1] * dir[1] + Fv[2] * dir[2]) / fn : 0.0;
+            absdiag::add_flux(dc, static_cast<double>(d.rhog), absd / nrtcr, std::min(fn / Nt, 1.0), hc, cosv);
+          }
+          if (source) {
+            double em = 0;
+            for (int inu = 0; inu < kNfreq; ++inu) em += ngsrc[0][inu];
+            absdiag::add_emit(lev, em / nrtcr);
+          }
+        }
         for (int sp = 0; sp < 3; ++sp) {
           for (int inu = 0; inu < kNfreq; ++inu)
             A[kSNgam + sp][static_cast<std::size_t>(q) * kNfreq + inu] =
@@ -1909,9 +1972,20 @@ struct MomentLevel : CellLevel {
       allreduce_i128(fx, kSNstat);
       for (int a2 = 0; a2 < kSNstat; ++a2) v[a2] = from_fx128(fx[a2], stat_bits(a2));
     }
-    for (int a2 = 0; a2 < kSNstat; ++a2) stat_v[a2] = v[a2];
-    stat_cnt[0] = cnt[0];
-    stat_cnt[1] = cnt[1];
+    // moment_level_subcycle = 1: the counts add over the level's blocks, the
+    // mean rates and the mean optical depth are the blocks' mean
+    if (phys_blocks > 1)
+      for (int a2 = 0; a2 < kSNstat; ++a2)
+        if (a2 >= kSGamma && a2 <= kSDtau) v[a2] /= phys_blocks;
+    if (phys_block == 0) {
+      for (int a2 = 0; a2 < kSNstat; ++a2) stat_v[a2] = v[a2];
+      stat_cnt[0] = cnt[0];
+      stat_cnt[1] = cnt[1];
+    } else {
+      for (int a2 = 0; a2 < kSNstat; ++a2) stat_v[a2] += v[a2];
+      stat_cnt[0] = std::max(stat_cnt[0], cnt[0]);
+      stat_cnt[1] = std::max(stat_cnt[1], cnt[1]);
+    }
     T.sums += now() - t1;
   }
 
@@ -1932,12 +2006,14 @@ struct MomentLevel : CellLevel {
     const double fscale = redshift_fscale(s.cfg, s.clk);
     const RedshiftTable RT = make_redshift_table();
     const double ngam_min = s.units.ngam_min;
-    lost += cell_sum([&](ax::Array4<RTCell const> const&, ax::Array4<float> const& m, int i, int j, int k) {
+    const double lost_now = cell_sum([&](ax::Array4<RTCell const> const&, ax::Array4<float> const& m, int i, int j, int k) {
       const std::int64_t ns = comp_stride(m), gs_ = 5 * ns;
       float* p = &m(i, j, k, 0);
       double l = 0;
       return mk::redshift_cell(RT, fscale, ngam_min, p, p + 4 * ns, p + ns, p + 2 * ns, p + 3 * ns, gs_, l) ? l : 0.0;
     }) / nrtcr_l;
+    lost += lost_now;
+    absdiag::st().lost += lost_now;  // (rt_absorb_diag; the same on every rank)
     // the photons in flight, in cell order (level 0: a chain over the ranks
     // in z order; a refined level: fixed point)
     const double ts = now();
@@ -1964,6 +2040,7 @@ struct MomentLevel : CellLevel {
     // 8^-lev of a base cell's volume
     inflight_last = tot / std::ldexp(1.0, 3 * lev);
     if (!in_hierarchy) log_budget(s, tot, injected, absorbed, lost);
+    if (s.cfg.rt_absorb_diag && !in_hierarchy) absdiag::report("moments", s, 1, tot / s.cfg.nrtcr);
     // calc_rt_f
     const Units u = units_of(s);
     const bool he = has_e;
@@ -2197,6 +2274,9 @@ struct MomentHierarchy : LevelBase {
     if (!state) throw std::runtime_error("rt_method = m1 | otvet with amrex_max_level > 0 needs amrex_state = 1");
     if (cfg.recomb_rad)
       throw std::runtime_error("recomb_rad = 1 with the moment RT on refined levels: not implemented (docs/moment_amr.md)");
+    if (cfg.moment_level_subcycle && cfg.otvet_split)
+      throw std::runtime_error("moment_level_subcycle = 1 is not implemented with otvet_split = 1 on refined levels "
+                               "(the split's direct light per block; docs/moment_amr.md)");
     levels.push_back(std::make_unique<MomentLevel>(cfg, with_e));
     levels[0]->in_hierarchy = true;
     if (cfg.rt_method == RTMethod::OTVET) {
@@ -2502,6 +2582,65 @@ struct MomentHierarchy : LevelBase {
     place_sources(s);
     for (auto& l : levels) l->build_src_list(s);
     if (shadow) tensor_on_shadow(s);
+    if (cfg.rt_absorb_diag) absdiag::prep(s);
+  }
+
+  // moment_level_subcycle = 1 (config.hpp): a refined level's transport in
+  // 2^l blocks of moment_nsub subcycles, each followed by its sources and
+  // physics with dtsec_rt / 2^l, so that light crosses one of its cells
+  // between absorptions, as on a uniform grid of its resolution. The
+  // levels in the same order as substep(): the base transport, then each
+  // finer level on its time-interpolated ghosts (its blocks, physics
+  // included), the reflux and average-down, the base level's sources and
+  // physics, the average-down of the physics.
+  void substep_level_subcycle(Simulation& s) {
+    for (auto& l : levels) {
+      l->phys_blocks = 1 << l->lev;
+      l->phys_block = 0;
+    }
+    if (cfg.moment_inject == 0) base().inject(s);
+    for (int l = 1; l <= finest; ++l) {
+      fill_ghost_moments(l);
+      L(l).snapshot_ghosts(false);
+    }
+    base().phase_transport(s);
+    const double dt0 = s.clk.dtsec_rt;
+    const int ns = cfg.moment_nsub;
+    for (int l = 1; l <= finest; ++l) {
+      fill_ghost_moments(l);
+      L(l).snapshot_ghosts(true);
+      const int nb = 1 << l;
+      s.clk.dtsec_rt = dt0 / nb;
+      for (int b = 0; b < nb; ++b) {
+        L(l).phys_block = b;
+        if (cfg.moment_inject == 0) L(l).inject(s);
+        L(l).phase_transport(s, b * ns, (b + 1) * ns);
+        if (cfg.moment_inject >= 1) L(l).inject(s);
+        L(l).phase_physics(s);
+      }
+      s.clk.dtsec_rt = dt0;
+      L(l).phys_block = 0;
+    }
+    for (int l = finest; l >= 1; --l) {
+      L(l - 1).reflux_up(L(l));
+      L(l - 1).apply_reflux();
+      average_down_moments(l);
+    }
+    if (cfg.moment_inject >= 1) base().inject(s);
+    base().phase_physics(s);
+    for (int l = finest; l >= 1; --l) average_down_moments(l);
+    double v[kSNstat] = {};
+    Long cnt[2] = {0, 0};
+    for (auto& l : levels) {
+      for (int a = 0; a < kSNstat; ++a) v[a] += l->stat_v[a];
+      cnt[0] += l->stat_cnt[0];
+      cnt[1] += l->stat_cnt[1];
+    }
+    for (int a = 0; a < kSNstat; ++a) base().stat_v[a] = v[a];
+    base().stat_cnt[0] = cnt[0];
+    base().stat_cnt[1] = cnt[1];
+    base().publish_stats(s);
+    accumulate_rt_stats(s);
   }
 
   double photons_all() {
@@ -2513,6 +2652,11 @@ struct MomentHierarchy : LevelBase {
     s.timers.substeps += 1;
     MomentLevel::stat_reset(s);
     for (auto& l : levels) l->phase_rt1(s);
+    if (cfg.moment_level_subcycle && finest > 0) {
+      substep_level_subcycle(s);
+      return;
+    }
+    for (auto& l : levels) l->phys_blocks = 1;
     const bool dg = dbg != nullptr;
     double n0 = 0, inj0 = 0, abs0 = 0;
     if (dg) {
@@ -2593,6 +2737,7 @@ struct MomentHierarchy : LevelBase {
     }
     s.ngam_total_backend = tot;
     base().log_budget(s, tot, inj, abs_, lost);
+    if (cfg.rt_absorb_diag) absdiag::report("moments", s, finest + 1, tot / cfg.nrtcr);
     if (dbg && ax::ParallelDescriptor::IOProcessor())
       std::fprintf(stderr, "moment amr: levels %d in flight %.9e injected %.9e absorbed %.9e lost %.9e residual %.3e\n",
                    finest + 1, tot / cfg.nrtcr, inj, abs_, lost, inj - abs_ - lost - tot / cfg.nrtcr);

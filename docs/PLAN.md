@@ -2518,6 +2518,22 @@ dropped by the user the same day: zooms keep `pm_refine = 1`.)
   9. One tube limit is widened for ppm (123 at N = 64) in `tolerances.py`;
      no pancake limit was changed.
 
+## Is the refined M1's higher Γ an escape fraction? (2026-12-28, branch `escape-fraction-amr`)
+
+Thread prompt of 2026-12-27: test at 128³ refined whether M1's Γ and λ
+excess is the sources' own light escaping, and what is left for Wu+21; no
+512³ rerun in the thread. Result: `docs/absorbers_closures.md` §8. Choices
+made in the thread, for the user to change:
+
+* **User decision (2026-12-30): `moment_level_subcycle = 1` is the
+  default.** The moment RT is new code, so the ground rule that defaults
+  keep the original does not bind it. 0 keeps the level physics once per
+  coarse substep, and `otvet_split = 1` on refined levels must set it. The
+  thread's runs set the option explicitly, so they are unaffected.
+* The scaled-f_esc runs bracket the ratio (M1 0.192, 0.185; rays 0.208,
+  0.216) and one control (`moment_level_subcycle = 0`) was added.
+* ε_esc is quoted past R = 1 base cell.
+
 ## Cheap ray configurations: `ray_lside_init`, `ray_per_cell` (2026-12-27, branch `ray-cost-scan`)
 
 * **Asked (user, 2026-12-27):** how cheap can the uniform-grid ray RT be

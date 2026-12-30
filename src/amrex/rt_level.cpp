@@ -64,6 +64,8 @@
 #include <AMReX_Utility.H>
 #include <AMReX_VisMF.H>
 #include <AMReX_Scan.H>
+
+#include "rt_absorb_diag.hpp"
 #ifdef AMREX_USE_OMP
 #include <omp.h>
 
@@ -274,6 +276,11 @@ struct Level : LevelBase {
   CFab C;
   FFab TF;
   LFab A;
+  // rt_absorb_diag = 1 (rt_absorb_diag.hpp): the class code of every cell
+  // (absdiag::ray_code: density class, source cell), with TF's ghosts, for
+  // the rays' cast_3; rebuilt in every substep_phys
+  FFab DG;
+  bool dg_ready = false;  // DG holds this substep's codes (no FabArray::ok() inside an MFIter loop)
   // plane_transport = sweep (plane_parallel.hpp, src/plane_sweep.cpp): the
   // packets in flight per lit face (pfaces), kNfreq floats per cell with
   // `cells` ghost cells (the upstream packet of the advance), and the
@@ -662,6 +669,7 @@ struct Level : LevelBase {
   void prep(Simulation& s) override {
     const double t0 = now();
     if (has_e != s.gas.has_e()) throw std::runtime_error("rt_backend = amrex: the dual-energy field appeared after the level was built");
+    if (s.cfg.rt_absorb_diag && !in_hierarchy) absdiag::prep(s);  // (the hierarchy: after place_sources)
     const RTGrid& G = s.rt;
     const GasGrid& g = s.gas;
     const Units u = units_of(s);
@@ -1363,6 +1371,14 @@ struct Level : LevelBase {
       const double dtsec_rt = X.dtsec_rt;
       const bool plane_on = s.plane.on;
       const bool bud_on = budget_on;
+      const bool diag_on = s.cfg.rt_absorb_diag != 0;
+      if (diag_on) {
+        if (!DG.ok() || !(DG.boxArray() == ba) || !(DG.DistributionMap() == dm)) DG.define(ba, dm, 1, ng);
+        DG.setVal(-1.0f);
+        dg_ready = true;
+        absdiag::ensure();
+        absdiag::add_nsub(lev);
+      }
       for (ax::MFIter mfi(C); mfi.isValid(); ++mfi) {
         BoxScratch& S = scratch[mfi.LocalIndex()];
         const Box_t bx = mfi.validbox();
@@ -1370,6 +1386,8 @@ struct Level : LevelBase {
         const auto lo = ax::lbound(bx), len = ax::length(bx);
         auto c = C.array(mfi);
         auto tf = TF.array(mfi);
+        ax::Array4<float> dg;
+        if (diag_on) dg = DG.array(mfi);
         auto acc = A.const_array(mfi);
         ax::Array4<int const> cov;
         if (covered) cov = covered->const_array(mfi);
@@ -1420,6 +1438,25 @@ struct Level : LevelBase {
           if (cp_.err) throw std::runtime_error("radiative_physics: temperature index out of table");
           if (bud_on)
             for (int b = 0; b < 3; ++b) bud[2 + b] += bud_fx(cp_.bud[b]);
+          if (diag_on) {  // rt_absorb_diag: reads only (serial per box)
+            const int i = lo.x + q % len.x, j = lo.y + (q / len.x) % len.y, k = lo.z + q / (len.x * len.y);
+            const RTCell& d = c(i, j, k);
+            const bool srcc = static_cast<double>(d.sfr) > u.sfr_min;
+            dg(i, j, k) = absdiag::ray_code(static_cast<double>(d.rhog), srcc);
+            if (!(has_cov && cov(i, j, k))) {
+              const double sc = 1.0 / static_cast<double>(1 << lev);
+              const double pos[3] = {(i + 0.5) * sc, (j + 0.5) * sc, (k + 0.5) * sc};
+              const bool on = (cp_.flags & 1) != 0;
+              absdiag::add_cell(lev, pos, static_cast<double>(d.rhog), srcc, static_cast<double>(d.fHI),
+                                static_cast<double>(d.gamma[0]), on ? cp_.st.nion[0] / u.nH_avg / Ncell : 0.0,
+                                cp_.plane_abs / nrtcr, on ? cp_.st.nrec[0] / u.nH_avg / Ncell : 0.0, 1.0 / Ncell);
+              if (cp_.flags & 4) {
+                double e = 0;
+                for (int inu = 0; inu < 5; ++inu) e += cp_.ngam_src[0][inu];
+                absdiag::add_emit(lev, e / nrtcr);
+              }
+            }
+          }
           if (!(cp_.flags & 1)) continue;
           if (cp_.flags & 2) ngfill += 1;
           if (cp_.flags & 4) {
@@ -1444,6 +1481,7 @@ struct Level : LevelBase {
       }
       const double tf0 = now();
       TF.FillBoundary(5, 5, period);
+      if (diag_on) DG.FillBoundary(period);
       T.fillbnd += now() - tf0;
     }
     double t5 = now();
@@ -1567,6 +1605,13 @@ struct Level : LevelBase {
       const Long nout = S.nout;
       if (budget_on)
         for (Long r = 0; r < nout; ++r) bud[0] += bud_fx(rrk::sum_ngam(out[r]));
+      // rt_absorb_diag: what each ray is about to lose, by its travelled
+      // distance and the class of the cell (reads only)
+      const bool diag_on = s.cfg.rt_absorb_diag != 0 && dg_ready;
+      ax::Array4<float const> dga;
+      if (diag_on) dga = DG.const_array(mfi);
+      const double diag_r = 1.0 / static_cast<double>(1 << lev);
+      const double diag_n = 1.0 / (s.cfg.nrtcr * static_cast<double>(1 << (3 * lev)));
       ax::ParallelForOMP(nout + 1, [=] AMREX_GPU_DEVICE(Long r) {
         if (r == nout) {
           keep[r] = 0;
@@ -1591,6 +1636,14 @@ struct Level : LevelBase {
           tau = tb;
           fgam = fb;
         };
+        if (diag_on) {
+          rrk::cast_3_absorbed(out[r], P, tf, [&](int i, int j, int k, double rr, double a) {
+            int ii = near_image(i, hi, NN), jj = near_image(j, hj, NN), kk = near_image(k, hk, NN);
+            if (ii < glo.x || ii > ghi.x || jj < glo.y || jj > ghi.y || kk < glo.z || kk > ghi.z) return;
+            absdiag::add_ray(dga(ii, jj, kk), rr * diag_r, a * diag_n);
+          });
+          bad = false;  // (cast_3 below reports a cell outside the ghosts)
+        }
         keep[r] = rrk::cast_3(out[r], P, tf) ? 1 : 0;
         // plane_parallel = 1: a ray that crossed its domain is deleted (2:
         // its photons are counted below, then it is dropped)
@@ -1785,6 +1838,8 @@ struct Level : LevelBase {
     }
     allreduce_i128(&tot, 1);
     ax::ParallelDescriptor::ReduceLongSum(nr);
+    if (s.cfg.rt_absorb_diag && !in_hierarchy)
+      absdiag::report("rays", s, 1, from_fx128(tot, kBitsNgam) / s.cfg.nrtcr);
     if (budget_on && !in_hierarchy) {  // one level: its budget is the total (the hierarchy prints its own)
       allreduce_i128(bud, kNbud);
       if (ax::ParallelDescriptor::IOProcessor()) {
@@ -2958,6 +3013,21 @@ struct Hierarchy : LevelBase {
                                   : (parent_fgam ? v : static_cast<float>(std::sqrt(static_cast<double>(v))));
       });
     }
+    // rt_absorb_diag: with the parent's fgam its class code (the cells a
+    // ray leaving the level crosses are the parent's)
+    if (c0 == 5 && cfg.rt_absorb_diag && F.dg_ready && P.dg_ready) {
+      FFab Dc(gba, F.dm, 1, 0);
+      Dc.setVal(-1.0f);
+      Dc.ParallelCopy(P.DG, 0, 0, 1, 0, 0, P.period);
+      for (ax::MFIter mfi(F.DG); mfi.isValid(); ++mfi) {
+        auto dg = F.DG.array(mfi);
+        auto dc = Dc.const_array(mfi);
+        auto inp = F.in_patch->const_array(mfi);
+        ax::ParallelForOMP(ax::grow(mfi.validbox(), F.ng), [=] AMREX_GPU_DEVICE(int i, int j, int k) {
+          if (!inp(i, j, k)) dg(i, j, k) = dc(i >> 1, j >> 1, k >> 1);
+        });
+      }
+    }
   }
 
   // The parent's cells under a refined level take the mean of their 8
@@ -3157,6 +3227,7 @@ struct Hierarchy : LevelBase {
     sync();
     for (auto& l : levels) l->prep(s);
     place_sources(s);
+    if (cfg.rt_absorb_diag) absdiag::prep(s);
     for (auto& l : levels) l->check_cells("after prep");
   }
 
@@ -3392,6 +3463,7 @@ struct Hierarchy : LevelBase {
     s.ngam_total_backend = ngam_total;
     s.rays.Nray = nray;
     if (std::getenv("RADRAY_RT_BUDGET")) print_budget(s);
+    if (cfg.rt_absorb_diag) absdiag::report("rays", s, finest + 1, ngam_total / cfg.nrtcr);
     average_down();
     amrex_hydro_level0_is_current();  // the hydro must not push this change down again
   }

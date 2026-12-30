@@ -92,6 +92,56 @@ density: a child takes the parent's value as it is, a parent takes the
 mean of its 8 children. Every budget (injected, absorbed, lost, in
 flight) is kept in base units: a level-l total ÷ 8^l.
 
+**The level's physics per block (`moment_level_subcycle = 1`; written
+2026-11-16, committed 2026-12-27 on branch `escape-fraction-amr`).**
+As built, a level-l cell's moments are transported 2^l × nsub times and
+then absorbed once, so light crosses 2^l of its cells between two
+absorptions, against one on a uniform grid. A dense cell on a refined
+level then lets photons through that the uniform grid of its resolution
+absorbs. Found in the refined late-end runs: with P11
+(`photon_consume_dense`) dense gas consumes its photons, and the refined
+M1 reionised well ahead of the refined rays. In the 128³ late-end smoke
+problem (10 Mpc/h, the late-end physics, `late_amr_bin/budget_runs.sh` on
+klone), x_HII,V at z = 9 / 8.5:
+
+| run | uniform 256³ | whole box on level 1 (128³ base) | 128³ + 1 level | 128³ + 2 levels |
+|---|---|---|---|---|
+| rays | 0.040 / 0.050 | 0.038 / 0.048 | 0.045 / 0.058 | 0.044 / 0.057 |
+| M1, as built | 0.043 / 0.055 | 0.055 / 0.073 | 0.054 / 0.071 | 0.055 / 0.074 |
+| M1, `moment_level_subcycle = 1` | | 0.042 / 0.055 | 0.048 / 0.062 | 0.046 / 0.059 |
+
+The whole-box runs have no coarse-fine faces, so the difference is the
+level's own transport and physics. The HI photoionisations in δ = 50–1000
+cells to z = 8.4 (per H atom of the box): uniform 256³ M1 0.0092, the
+whole-box level as built 0.0032, with the flag 0.0091.
+
+With `moment_level_subcycle = 1` a level-l substep is 2^l blocks: nsub
+transport subcycles (the same ghost interpolation fractions (it + ½)/(2^l
+nsub) and refluxing), then the level's sources and physics with
+dtsec_rt / 2^l and X.cells = 1 (the same ĉ), so light crosses one cell
+between absorptions on every level. The levels run in the order of the
+table above: the base transport, each finer level's blocks, the reflux
+and average-down, the base level's sources and physics. A block after the
+first zeroes the cells' fgam, gamma and lambda first (`calc_rt_1` does it
+once per substep; `photo_cell_finish` adds the transmitted photons to fgam,
+so a second block left fgam > 1 and its absorbed photons in the moments).
+The physics statistics add over the blocks; `gammaHI_avg` adds Γ × dt / 2^l
+per block; `gammaHI` and `lambda` are the last block's. It is refused with
+`otvet_split = 1` on refined levels (the split's direct light per block is
+not implemented), so such a run must set 0. Tests: the refined moment tests
+run with 1; `amrex_moment_amr_ifront_subcycle0`,
+`amrex_moment_amr_ranks_smoke_subcycle0` and the `m1` case of
+`amrex_rt_absorb_diag` cover 0.
+
+**Default 1 since 2026-12-30 (user decision).** 0 keeps the level physics
+once per coarse substep, as `main` did before. The option was written on
+2026-11-16 and stayed uncommitted in the worktree `rt-budget` until
+2026-12-27; its binary (`late_amr_bin/build_sub/radhydro`) made
+`reion512late_amr_m1_f13` and `budget128_z5_m1*` with
+`moment_level_subcycle = 1` in their `params.txt`. Refined moment runs made
+with `main` before 2026-12-30 used what is now 0. With 0 the 128³ refined
+M1 has twice the rays' Γ at z = 5 (`docs/absorbers_closures.md` §8.4).
+
 ### 2.3 Conservation at the interface
 
 The reflux registers (`RF`, `RFup`, 2^32 fixed point per moment
