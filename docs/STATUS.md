@@ -46,6 +46,13 @@ Details: `docs/absorbers_closures.md` §8. Runs `$RUNS/esc128_*` (eight,
 - **Known:** the "Moments: injected/absorbed" totals of `Log/ray.log` are
   wrong on refined runs (0.30 injected where 3.56 were emitted); use the
   diagnostic's lines.
+- **In progress (submitted 2026-12-30):** the 512³ / 40 Mpc/h refined M1
+  with `rt_absorb_diag = 1`, `$RUNS/reion512late_amr_m1_f13_diag`
+  (`tools/hyak/escape_fraction_512.sh`; 2 nodes, chained 5 h ckpt-g2 legs,
+  jobs 44964817-44964830, about 35 h of compute). To do when it ends:
+  compare Γ, λ, x_V with `reion512late_amr_m1_f13`, add f_esc,res and Δ_ss
+  to §8.6, then ask the user before the old run is deleted. The jobs run
+  scripts from the worktree `escape-fraction`: keep it until they end.
 
 ## 2026-12-28: how cheap can the rays be made (branch `ray-cost-scan`)
 

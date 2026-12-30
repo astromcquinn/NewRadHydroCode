@@ -782,7 +782,11 @@ parameters and `reion512late_amr_m1` is gone). At z = 4.99, M1 / rays:
   give 0.6 well after overlap and 1.4 during it, and the 512³ rays have
   only just overlapped. For the same reason the size of the escape excess
   cannot be read back from Γ × 1.59.
-- **What a rerun would cost** (not made): from the November logs the rays
+- **The M1 rerun with the diagnostic** was submitted on 2026-12-30
+  (`reion512late_amr_m1_f13_diag`, `tools/hyak/escape_fraction_512.sh`; not
+  finished at this writing). It will give M1's f_esc,res and Δ_ss, but no
+  ratio to the rays, whose 512³ run has no diagnostic.
+- **What the reruns cost:** from the November logs the rays
   took 53 h on 3–4 nodes, about 33 000 core-hours, and M1 17 h on 4 nodes,
   about 13 000; roughly 0.1 TB each. It would add f_esc,res and Δ_ss with
   40 Mpc/h of sources, and whether the 13 % holds with the f_esc(z) used
