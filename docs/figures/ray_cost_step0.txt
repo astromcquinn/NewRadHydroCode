@@ -1,0 +1,52 @@
+== reion512late: /gscratch/astro/mcquinn/radhydro/runs/reion512late
+   rt_method rays, N = 512, nray_max_factor = 15, nside_merge = 2, ray_lside_init = 2, ray_per_cell = 1, moment_inject = 1
+   executable /gscratch/astro/mcquinn/radhydro/runs/rt_late512_bin2/build/radhydro, node n3465
+   wall 20:58:45 (timers' total 75523 s): rt 51230, io 14622, pm 5904, halos 2183, hydro 672, summaries 613; peak RSS 485 GB
+   RT [s]: substeps 4751; ray_tracing_1 20770 (40.5%), ray_tracing_3 18499 (36.1%), radiative_physics 8632 (16.8%), calc_ray_1 1782, calc_rt_1 418, sync 188, post_rt 597, prep 3; rest besides rays and photochemistry 1547 (3.0%)
+   pool guard: limited 0, forced 0 substeps
+   pool 2.0133e+09; live rays: mean over the 4751 substeps 8.83 per cell, over the 4751 with sources 8.83, at the end 11.44 (0.763 of the pool), high water 0.763 of the pool
+   totals: casts 5.7170e+12, merges 7.4447e+11, splits 6.3053e+11, deletions 0.0000e+00
+   ray-proportional timers (ray_tracing_1 + ray_tracing_3 + calc_ray_1) per cast: 7.18 ns wall
+   z, source cells, rays emitted per substep, live rays, emitted / live, emitted x 4 / live, x 8 / live, splits / emitted, merges / live:
+     10.00   142473 2.735e+07 7.816e+08 0.035 0.140 0.280 7.57 0.176
+      9.00   243602 4.677e+07 8.666e+08 0.054 0.216 0.432 4.49 0.183
+      8.00   367178 7.050e+07 1.002e+09 0.070 0.282 0.563 3.03 0.186
+      7.00   456016 8.756e+07 1.203e+09 0.073 0.291 0.582 2.10 0.166
+      6.50   478269 9.183e+07 1.298e+09 0.071 0.283 0.566 1.76 0.149
+      6.00   506247 9.720e+07 1.388e+09 0.070 0.280 0.560 1.39 0.134
+      5.50   492749 9.461e+07 1.470e+09 0.064 0.258 0.515 1.10 0.113
+      5.01   496666 9.536e+07 1.533e+09 0.062 0.249 0.498 0.69 0.094
+   fit over 58 steps: wall = 10.62 ns x casts + -1.46 s x substeps + 235 s per step (rms residual 18 s)
+== reion512late_f64: /gscratch/astro/mcquinn/radhydro/runs/reion512late_f64
+   rt_method rays, N = 512, nray_max_factor = 64, nside_merge = 2, ray_lside_init = 2, ray_per_cell = 1, moment_inject = 1
+   executable /gscratch/astro/mcquinn/radhydro/runs/rayf64/bin_build64/radhydro, node n3479
+   wall 45:33:15 (timers' total 163992 s): rt 115154, io 38721, pm 5964, halos 2164, hydro 673, summaries 603; peak RSS 717 GB
+   RT [s]: substeps 4750; ray_tracing_1 51214 (44.5%), ray_tracing_3 47969 (41.7%), radiative_physics 8560 (7.4%), calc_ray_1 4762, calc_rt_1 434, sync 208, post_rt 1677, prep 2; rest besides rays and photochemistry 2649 (2.3%)
+   pool guard: limited 0, forced 0 substeps
+   pool 8.5899e+09; live rays: mean over the 4750 substeps 23.35 per cell, over the 4750 with sources 23.35, at the end 28.99 (0.453 of the pool), high water 0.455 of the pool
+   totals: casts 1.5066e+13, merges 1.5987e+12, splits 1.8954e+12, deletions 0.0000e+00
+   ray-proportional timers (ray_tracing_1 + ray_tracing_3 + calc_ray_1) per cast: 6.90 ns wall
+   z, source cells, rays emitted per substep, live rays, emitted / live, emitted x 4 / live, x 8 / live, splits / emitted, merges / live:
+     10.00   142472 2.735e+07 2.650e+09 0.010 0.041 0.083 20.83 0.130
+      9.00   243607 4.677e+07 2.836e+09 0.016 0.066 0.132 13.12 0.150
+      8.00   367173 7.050e+07 2.999e+09 0.024 0.094 0.188 8.26 0.147
+      7.00   456025 8.756e+07 3.223e+09 0.027 0.109 0.217 5.42 0.124
+      6.50   478261 9.183e+07 3.375e+09 0.027 0.109 0.218 4.72 0.113
+      6.00   506270 9.720e+07 3.554e+09 0.027 0.109 0.219 4.19 0.106
+      5.50   492743 9.461e+07 3.755e+09 0.025 0.101 0.202 4.01 0.096
+      5.01   496697 9.537e+07 3.901e+09 0.024 0.098 0.196 3.52 0.087
+   fit over 61 steps: wall = 9.53 ns x casts + -6.30 s x substeps + 626 s per step (rms residual 68 s)
+== reion512late_m1: /gscratch/astro/mcquinn/radhydro/runs/reion512late_m1
+   rt_method m1, N = 512, nray_max_factor = 15, nside_merge = 2, ray_lside_init = 2, ray_per_cell = 1, moment_inject = 1
+   executable /gscratch/astro/mcquinn/radhydro/runs/rt_late512_bin2/build/radhydro, node n3478
+   wall 9:10:26 (timers' total 33024 s): rt 21894, io 1609, pm 5796, halos 2177, hydro 673, summaries 611; peak RSS 376 GB
+   RT [s]: substeps 4799; ray_tracing_1 10680 (48.8%), ray_tracing_3 814 (3.7%), radiative_physics 9232 (42.2%), calc_ray_1 0, calc_rt_1 414, sync 374, post_rt 77, prep 4; rest besides rays and photochemistry 1167 (5.3%)
+   pool guard: limited 0, forced 0 substeps
+   fit over 64 steps: wall = 4.11 s x substeps + 0.52 s x substeps x (source cells / 1e5) + -14 s per step (rms residual 17 s)
+== reion512late_m1_fc: /gscratch/astro/mcquinn/radhydro/runs/reion512late_m1_fc
+   rt_method m1, N = 512, nray_max_factor = 15, nside_merge = 2, ray_lside_init = 2, ray_per_cell = 1, moment_inject = 2
+   executable /gscratch/astro/mcquinn/radhydro/worktrees/inject2-suite/build/radhydro, node n3458
+   wall 12:16:00 (timers' total 44154 s): rt 31848, io 1682, pm 7012, halos 2117, hydro 646, summaries 594; peak RSS 376 GB
+   RT [s]: substeps 4783; ray_tracing_1 20188 (63.4%), ray_tracing_3 855 (2.7%), radiative_physics 9749 (30.6%), calc_ray_1 0, calc_rt_1 339, sync 342, post_rt 76, prep 4; rest besides rays and photochemistry 1056 (3.3%)
+   pool guard: limited 0, forced 0 substeps
+   fit over 64 steps: wall = 4.23 s x substeps + 1.01 s x substeps x (source cells / 1e5) + -10 s per step (rms residual 21 s)

@@ -48,6 +48,20 @@ bool set_rt_backend_param(Config& c, const std::string& key, const std::string& 
       throw std::runtime_error("ray_lside_max must be 13 (the original) .. 17");
     return true;
   }
+  // the level of a stellar emission and the split radii (config.hpp; 2 and
+  // 1 = the original); serial backend only (check_rt_backend_param)
+  if (key == "ray_lside_init") {
+    c.ray_lside_init = std::stoi(val);
+    if (c.ray_lside_init < 0 || c.ray_lside_init > 2)
+      throw std::runtime_error("ray_lside_init must be 0, 1 or 2 (the original)");
+    return true;
+  }
+  if (key == "ray_per_cell") {
+    c.ray_per_cell = std::stod(val);
+    if (!(c.ray_per_cell > 0 && c.ray_per_cell <= 1))
+      throw std::runtime_error("ray_per_cell must be in (0, 1] (1 = the original)");
+    return true;
+  }
   if (key == "ray_cap_keep") {
     c.ray_cap_keep = std::stoi(val);
     if (c.ray_cap_keep != 0 && c.ray_cap_keep != 1) throw std::runtime_error("ray_cap_keep must be 0 or 1");
@@ -148,6 +162,8 @@ void copy_rt_backend_param(const Config& from, Config& to) {
   to.ray_encoding = from.ray_encoding;
   to.ray_lside_max = from.ray_lside_max;
   to.ray_cap_keep = from.ray_cap_keep;
+  to.ray_lside_init = from.ray_lside_init;
+  to.ray_per_cell = from.ray_per_cell;
   to.amrex_max_grid_size = from.amrex_max_grid_size;
   to.amrex_ghosts = from.amrex_ghosts;
   to.amrex_redist_local = from.amrex_redist_local;
@@ -189,6 +205,18 @@ void check_rt_backend_param(const Config& c) {
   if (c.ray_lside_max > rayp::lside_max && c.ray_encoding != RayEncoding::Float)
     throw std::runtime_error("ray_lside_max > 13 needs ray_encoding = float (rstruct holds the pixel id in "
                              "30 bits and the radius in 16)");
+  // ray_lside_init, ray_per_cell: only where the geometry reaches every
+  // user of the rays' levels (the serial ray tracer)
+  if (c.ray_lside_init != rayp::lside_init || c.ray_per_cell != rayp::ray_per_cell) {
+    const std::string what = "ray_lside_init != 2 or ray_per_cell != 1 ";
+    if (use_amrex(c))
+      throw std::runtime_error(what + "needs rt_backend = serial (the level's ray encoding and "
+                                      "sub-cycling assume the original levels)");
+    if (c.legacy_rt) throw std::runtime_error(what + "needs legacy_rt = 0");
+    if (c.rt_method != RTMethod::Rays) throw std::runtime_error(what + "needs rt_method = rays");
+    if (c.recomb_rad) throw std::runtime_error(what + "is not implemented with recomb_rad = 1");
+    if (c.plane_parallel) throw std::runtime_error(what + "is not implemented with plane_parallel = 1");
+  }
   if (!use_amrex(c)) {
     if (c.ray_encoding != RayEncoding::Float)
       throw std::runtime_error("ray_encoding = rstruct needs rt_backend = amrex");

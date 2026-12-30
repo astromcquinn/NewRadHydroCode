@@ -377,6 +377,18 @@ if(Python3_Interpreter_FOUND)
                    ${CMAKE_CURRENT_SOURCE_DIR}/problems/lognormal_16src_smallbuf --set legacy_rt=0
                    --set legacy_physics=0 --set ray_rotate=3)
   set_tests_properties(nside_merge_key PROPERTIES TIMEOUT 900 LABELS "physics")
+  # the ray_lside_init and ray_per_cell keys (the rays of an emission, the
+  # split radii; docs/rt_moments.md section 8.13): the default = no key
+  # bitwise, the other values reach the emission and the splits, bad values
+  # and unsupported combinations are refused
+  foreach(key ray_lside_init ray_per_cell)
+    add_test(NAME ${key}_key
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_geo_check.py ${key}
+                     ${CMAKE_CURRENT_BINARY_DIR}/${key}_key $<TARGET_FILE:rt_driver>
+                     ${CMAKE_CURRENT_SOURCE_DIR}/problems/lognormal_16src_smallbuf --set legacy_rt=0
+                     --set legacy_physics=0 --set ray_rotate=3)
+    set_tests_properties(${key}_key PROPERTIES TIMEOUT 900 LABELS "physics")
+  endforeach()
 
   # Stromgren sphere: case A, case B and case A + recombination radiation
   # (docs/recomb_radiation.md section 3); ~10 min with 4 threads
@@ -2172,18 +2184,18 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/rt_amr_ifront.cmake)
       set_tests_properties(amrex_moment_amr_ifront PROPERTIES TIMEOUT 3600 LABELS "amrex;amr;moments;amrex_moments"
                            ENVIRONMENT OMP_NUM_THREADS=2 PROCESSORS 2)
-      # the same with the level's physics per block of moment_nsub
-      # subcycles (moment_level_subcycle = 1)
-      add_test(NAME amrex_moment_amr_ifront_subcycle
+      # the same with the level's physics once per coarse substep
+      # (moment_level_subcycle = 0, the default before 2026-12-30)
+      add_test(NAME amrex_moment_amr_ifront_subcycle0
                COMMAND ${CMAKE_COMMAND}
                  -DLAUNCH=${RADRAY_MPIEXEC} "-DLAUNCH_FLAGS=${RADRAY_MPIEXEC_FLAGS}"
                  -DNPFLAG=${RADRAY_MPIEXEC_NP} -DNP=2 -DNT=2
                  -DDRIVER=$<TARGET_FILE:radhydro> -DPYTHON=${Python3_EXECUTABLE}
                  -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${amrex_runs}/moment_amr_ifront_sub -DN=32 -DHALF=4
                  "-DSETS=--set;rt_method=m1" "-DSETS_UNI=--set;amrex_slab=1"
-                 "-DSETS_AMR=--set;amrex_slab=0;--set;amrex_max_grid_size=8;--set;moment_level_subcycle=1"
+                 "-DSETS_AMR=--set;amrex_slab=0;--set;amrex_max_grid_size=8;--set;moment_level_subcycle=0"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/rt_amr_ifront.cmake)
-      set_tests_properties(amrex_moment_amr_ifront_subcycle PROPERTIES TIMEOUT 3600
+      set_tests_properties(amrex_moment_amr_ifront_subcycle0 PROPERTIES TIMEOUT 3600
                            LABELS "amrex;amr;moments;amrex_moments" ENVIRONMENT OMP_NUM_THREADS=2 PROCESSORS 2)
       # the 8 sources of uniform_8src, one level over a box where fronts
       # cross the level boundary and overlap there (rt_amr_ifront8.slurm's
@@ -2473,14 +2485,15 @@ if(RADRAY_HAVE_AMREX AND Python3_Interpreter_FOUND)
                      --set restart_every=1 --set restart_keep_latest=0)
     set_tests_properties(amrex_moment_amr_ranks_smoke PROPERTIES TIMEOUT 3600
                          LABELS "amrex;amrex_state;moments;amrex_moments;amr" ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
-    # the same with the level's physics per block (moment_level_subcycle = 1)
-    add_test(NAME amrex_moment_amr_ranks_smoke_subcycle
+    # the same with the level's physics once per coarse substep
+    # (moment_level_subcycle = 0, the default before 2026-12-30)
+    add_test(NAME amrex_moment_amr_ranks_smoke_subcycle0
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/rank_check.py
                      ${amrex_runs}/moment_amr_ranks_sub "${RADRAY_MPIEXEC}" "${RADRAY_MPIEXEC_FLAGS}"
                      ${RADRAY_MPIEXEC_NP} "1 2 3" $<TARGET_FILE:radhydro>
                      ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke --quiet ${mamr_sets}
-                     --set moment_level_subcycle=1 --set restart_every=1 --set restart_keep_latest=0)
-    set_tests_properties(amrex_moment_amr_ranks_smoke_subcycle PROPERTIES TIMEOUT 3600
+                     --set moment_level_subcycle=0 --set restart_every=1 --set restart_keep_latest=0)
+    set_tests_properties(amrex_moment_amr_ranks_smoke_subcycle0 PROPERTIES TIMEOUT 3600
                          LABELS "amrex;amrex_state;moments;amrex_moments;amr" ENVIRONMENT OMP_NUM_THREADS=1 RUN_SERIAL TRUE)
     add_test(NAME amrex_moment_amr_restart_smoke
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py

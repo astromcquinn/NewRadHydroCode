@@ -4,7 +4,7 @@ docs/rt_moments.md section 8) at matched ionised fraction.
 
 usage: rt_convergence_cmp.py --runs DIR --out FILE.json [--res 128,256,512]
                              [--rayf 8,15,32,64,120] [--box 20] [--workers 16]
-                             [--ref-f120] [--merge4]
+                             [--ref-f120] [--merge4] [--group NAME=label:DIR,...]
 
 gamma_power.py pairs snapshots by redshift; here every run's snapshot is
 paired with the reference's snapshot nearest in x_HII,V (the runs differ in
@@ -141,6 +141,10 @@ def main():
     ap.add_argument("--ref-f120", "--ref256-f120", dest="ref_f120", action="store_true",
                     help="the f = 120 rays as the reference at 256^3 too")
     ap.add_argument("--merge4", action="store_true", help="add the nside_merge = 4 ray runs to the group 'rays'")
+    ap.add_argument("--workers", type=int, default=16, help="threads of the FFTs")
+    ap.add_argument("--group", action="append", default=[], metavar="NAME=label:DIR,label:DIR,...",
+                    help="an extra group of runs (problem directories), the first one its reference "
+                         "(tools/hyak/ray_cost.sh)")
     a = ap.parse_args()
     kf = 2 * np.pi / a.box
     # 4 bins per factor of 2 from the fundamental to beyond the 512^3 corner
@@ -170,6 +174,9 @@ def main():
             rr.append(("f%d_m4" % f, p4))
     if len(rr) > 1:
         groups.append(("rays", rr))
+    for gdef in a.group:
+        gname, _, lst = gdef.partition("=")
+        groups.append((gname, [tuple(t.split(":", 1)) for t in lst.split(",") if t]))
 
     res = {"box": a.box, "field": a.field, "edges": edges.tolist(), "groups": {}}
     for gname, runs in groups:

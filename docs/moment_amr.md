@@ -128,19 +128,19 @@ so a second block left fgam > 1 and its absorbed photons in the moments).
 The physics statistics add over the blocks; `gammaHI_avg` adds Γ × dt / 2^l
 per block; `gammaHI` and `lambda` are the last block's. It is refused with
 `otvet_split = 1` on refined levels (the split's direct light per block is
-not implemented). Tests: `amrex_moment_amr_ifront_subcycle`,
-`amrex_moment_amr_ranks_smoke_subcycle`, and the `m1sub` case of
-`amrex_rt_absorb_diag`.
+not implemented), so such a run must set 0. Tests: the refined moment tests
+run with 1; `amrex_moment_amr_ifront_subcycle0`,
+`amrex_moment_amr_ranks_smoke_subcycle0` and the `m1` case of
+`amrex_rt_absorb_diag` cover 0.
 
-**Default 0 on `main`, and what ran with 1.** Until 2026-12-27 the option
-existed only as uncommitted changes in the worktree `rt-budget`, whose
-binary (`late_amr_bin/build_sub/radhydro`) made the refined late-end M1
-runs of 2026-11-16 to 11-24 with `moment_level_subcycle = 1` in their
-`params.txt`: `reion512late_amr_m1_f13` (the paper's refined M1) and
-`budget128_z5_m1*`. In that worktree the default was 1 (user decision,
-2026-11-16). The committed default is 0, which is what `main` did before
-the option existed; **open (user): make 1 the default**, as decided in
-November. Runs that need it set it explicitly.
+**Default 1 since 2026-12-30 (user decision).** 0 keeps the level physics
+once per coarse substep, as `main` did before. The option was written on
+2026-11-16 and stayed uncommitted in the worktree `rt-budget` until
+2026-12-27; its binary (`late_amr_bin/build_sub/radhydro`) made
+`reion512late_amr_m1_f13` and `budget128_z5_m1*` with
+`moment_level_subcycle = 1` in their `params.txt`. Refined moment runs made
+with `main` before 2026-12-30 used what is now 0. With 0 the 128³ refined
+M1 has twice the rays' Γ at z = 5 (`docs/absorbers_closures.md` §8.4).
 
 ### 2.3 Conservation at the interface
 

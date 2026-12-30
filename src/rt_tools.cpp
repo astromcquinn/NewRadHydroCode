@@ -711,7 +711,7 @@ void post_rt(Simulation& s) {
         }
         if (static_cast<double>(G.sfr[c]) > s.units.sfr_min)
           nr = f::max<std::int64_t>(
-              nr, rrk::nray_from_nside(rrk::emit_nside(s.cfg.rt_cells_per_substep)));
+              nr, rrk::nray_from_nside(rrk::emit_nside(s.cfg.rt_cells_per_substep, ray_geo(s.cfg)), ray_geo(s.cfg)));
         int b;
         if (nr <= 8) b = static_cast<int>(nr);
         else if (nr <= 12) b = 9;
@@ -975,7 +975,7 @@ void rt_step_1(Simulation& s) {
     }
     pool_guard(spl_pdf.data(), N_pdf, L, nsrc, nrec_rays, R.Nray_max, R.ngam_ray,
                R.npool_limited, R.npool_forced, s.raylog,
-               rrk::nray_from_nside(rrk::emit_nside(s.cfg.rt_cells_per_substep)));
+               rrk::nray_from_nside(rrk::emit_nside(s.cfg.rt_cells_per_substep, ray_geo(s.cfg)), ray_geo(s.cfg)));
   }
 
   lap(s.timers.calc_ray1);

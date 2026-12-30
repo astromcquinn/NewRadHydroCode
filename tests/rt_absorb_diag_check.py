@@ -113,7 +113,7 @@ def main():
     common = ["--set", "amrex_refine_mass=1e9", "--set", "amrex_n_error_buf=0", "--set", "amrex_max_level=2",
               "--set", "amrex_refine_box=0,4,4,15,19,19,2,6,6,13,17,17", "--set", f"run_steps={nsteps}"]
     m1 = ["--set", "rt_method=m1", "--set", "amrex_slab=0", "--set", "amrex_max_grid_size=8"]
-    cases = {"rays": [], "m1": m1, "m1sub": m1 + ["--set", "moment_level_subcycle=1"]}
+    cases = {"rays": [], "m1": m1 + ["--set", "moment_level_subcycle=0"], "m1sub": m1 + ["--set", "moment_level_subcycle=1"]}
     procs = {}
     for name, sets in cases.items():
         for dg in (0, 1):

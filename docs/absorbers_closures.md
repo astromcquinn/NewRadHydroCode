@@ -710,8 +710,8 @@ twice their Γ, and reaches x_V = 0.99 at z = 5.78. The option decides how
 often a refined cell absorbs per crossing. It moves M1's escape fraction by
 more than the M1–rays difference itself, so the 13 % is a property of M1
 *with this split at this resolution*, not a converged number. The refined
-M1 runs of November set it to 1; the default on `main` is 0
-(`docs/moment_amr.md` §2.2, open).
+M1 runs of November set it to 1, which is the default since 2026-12-30
+(`docs/moment_amr.md` §2.2).
 
 ### 8.5 Where the absorbed light came from
 

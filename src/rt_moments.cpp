@@ -134,7 +134,7 @@ std::string rt_method_summary(const Config& c) {
       s += std::string(", otvet_tensor = ") +
            (c.otvet_tensor == 0 ? "auto" : c.otvet_tensor == 1 ? "direct" : "fft");
     if (c.moment_inject != 1) s += ", moment_inject = " + std::to_string(c.moment_inject);
-    if (c.moment_level_subcycle) s += ", moment_level_subcycle = 1";
+    if (!c.moment_level_subcycle) s += ", moment_level_subcycle = 0";
     if (c.moment_order != 1) s += ", moment_order = " + std::to_string(c.moment_order);
     const std::string cl = otvet_closure_summary(c);  // otvet_closure.hpp
     if (!cl.empty()) s += ", " + cl;
