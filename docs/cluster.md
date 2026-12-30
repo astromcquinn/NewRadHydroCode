@@ -11,8 +11,8 @@ klone; nothing in this thread changed the physics.*
 | Nodes | `cpu-g2`: AMD EPYC 9654 (Genoa, Zen 4), 2 sockets × 96 cores, 1 thread per core, 1.5 TB; 2 NUMA nodes (NPS1: cores 0–95 and 96–191), 32 MB L3 per CCD |
 | astro share | 992 `cpu-g2` cores and 7.8 TB of memory (about 5 nodes), shared with the rest of the group; 64-core `cpu-g2-mem2x`; 40 `compute-bigmem` cores (`hyakalloc`) |
 | OS | Rocky Linux 8.10, glibc 2.28, system gcc 8.5 |
-| Limits | no maximum time, but the **default is 1 hour** (always pass `--time`); maintenance reservations (e.g. 2026-10-13 09:00 – 10-14 09:00 on all `n*` nodes) block jobs whose time limit crosses them |
-| Disk | `/gscratch/astro` (GPFS, 39 TB, 5.3 TB free on 2026-10-08, shared by the group); `$HOME` has 10 GB: keep nothing big there |
+| Limits | no maximum time, but the **default is 1 hour** (always pass `--time`); maintenance reservations (e.g. 2026-10-13 09:00 – 10-14 09:00 on all `n*` nodes) block jobs whose time limit crosses them <br>`ckpt-g2` (account `ckpt-astro`, preemptible, requeued): a `--time` above 5 h is accepted but set to 5:05:00 (seen 2026-12-23 for 12 h requests). On 2026-12-21/22 four queued or requeued 192-core `--exclusive` ckpt jobs of the rsla256 test had their limits cut to 20 min by someone other than the user (only Slurm operators can do this to another user's job; the cause was not known when this was written). A run then cannot reach its next checkpoint: check `squeue -o "%l"` after a requeue |
+| Disk | `/gscratch/astro` (GPFS, 39 TB, 5.3 TB free on 2026-10-08 and 5.6 TB (86 %) on 2026-12-23, shared by the group; `hyakstorage /gscratch/astro` gives the quota, 17 M of 39 M files); `$HOME` has 10 GB: keep nothing big there |
 
 **Whole nodes.** `--exclusive --mem=0` asks for the whole 1.5 TB and waits
 on `AssocGrpMemLimit` whenever the group's other jobs hold more than

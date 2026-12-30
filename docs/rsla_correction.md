@@ -389,10 +389,149 @@ attenuation pass 5 s and the merge 1.3 s. Each
 correction ray crosses K cells twice per substep (deposit, attenuation), so
 its cost per substep grows as c/ĉ while the number of substeps falls as ĉ/c.
 
+### 5.1 The 256³ test (December 2026, klone)
+
+**Setup.** The 20 Mpc/h speed-of-light set of `docs/production_run.md` §1
+(256³, f_esc = 0.23, case B, abundance-matched sources from
+`data/uv_lf/am_params_128_10mpc.txt`, ICs `make_ics.py --kind zeldovich
+--seed 7`, the same ICs as October: σ_δ of the DM cells identical). The
+October runs (`$RUNS/sol`) had been deleted (2026-11-21), so all reference
+runs were redone with the current code (836adab): `rt_backend = serial`,
+`legacy_rt = legacy_physics = 0`, `deterministic_parallel = 1`,
+`redshift_per_distance = 1` (October: 0), `nray_max_factor = 16`, a constant
+`c_reduced`, `ray_rotate = 3`, 192 threads on one `ckpt-g2` node. Only
+`c_reduced` and `rsla_correction` differ between the runs. Fields (fHI,
+gamma, gammaHI_avg, temp, rhog) at every `zdata1`; the hydro steps put them
+at z = 6.82, 6.37, 5.99, 5.49 and 4.90. Run directories in
+`/gscratch/astro/mcquinn/radhydro/runs/rsla256/`: `b20_c1`, `b20_c0.1`,
+`b20_c0.1_rsla`, `b20_c0.2_rsla` (the 64³ thread check in `t64/`, the
+restart reference in `b20_c0.1_rsla_ref`, the analysis in `ana/`, made by
+`tools/analysis/rsla256_compare.py`).
+
+**Checks.** `ctest -R "rsla|restart_smoke"` on klone: 36/36 passed. A 64³
+problem with the correction gives byte-identical fields, stats and budget
+lines with 8 and 192 threads (`compare.py --rtol 0 --atol-frac 0`). The
+uncorrected 0.1c run reproduces the October run despite P11 and
+`redshift_per_distance`: z(x_V = 0.5) 6.897 (October 6.892), z(x_V = 0.99)
+5.722 (5.697), τ 0.05284 (0.05279). The full-c run gives 7.091 and 6.233
+(October 7.10 and 6.26). The corrected 0.1c run, stopped after its step-28
+checkpoint and resubmitted, printed `read_checkpoint: 59411195 correction
+rays, 660 sampling intervals closed, substep 0 of the current one` and is
+byte-identical to an uninterrupted run over steps 29–33 (every step file,
+24 movie lines, 48 slabs, the ` RSLA` lines). The preemptible partition
+interrupted all runs many times; after 2026-12-27 the remaining legs ran
+with `restart_every = 1` instead of 4 (results unchanged, only the
+checkpoint cadence).
+
+![256³: correction rays against full c](figures/rsla256.png)
+
+**Reionisation history** (table format of `docs/production_run.md` §1):
+
+| run | z(x_V = 0.5) | z(x_V = 0.99) | τ_es |
+|---|---|---|---|
+| c | 7.091 | 6.233 | 0.05463 |
+| 0.1c | 6.897 | 5.722 | 0.05284 |
+| 0.1c + correction | 7.065 | 6.207 | 0.05440 |
+| 0.2c + correction | 7.079 | 6.223 | 0.05455 |
+
+Ionised volume relative to full c at x_V(c) = 0.05 / 0.1 / 0.25 / 0.5 /
+0.75 / 0.89 / 0.97: 0.1c −5.9 / −7.8 / −11.8 / −15.7 / −19.0 / −19.1 /
+−17.7 %; 0.1c + correction −2.6 / −2.7 / −2.2 / −2.7 / −2.2 / −2.0 / −1.2 %;
+0.2c + correction −1.0 / −0.9 / −0.8 / −1.3 / −0.7 / −0.6 / −0.3 %. The
+correction removes 85–98 % of the delay; overlap is 0.026 (0.1c) and 0.010
+(0.2c) late in z instead of 0.51.
+
+**Mean Γ_HI of the ionised cells** (`movie/frames.txt`, x_HII > 0.5, the
+last RT substep), relative to full c:
+
+| z | 7.1 | 6.9 | 6.7 | 6.5 | 6.3 | 6.1 | 5.9 | 5.7 | 5.5 | 5.3 | 5.1 | 4.95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0.1c | −5 % | −11 % | −20 % | −38 % | −63 % | −82 % | −88 % | −89 % | −89 % | −88 % | −86 % | −85 % |
+| 0.1c + correction | −3 % | −2 % | −8 % | −13 % | −16 % | −15 % | −10 % | −8 % | −4 % | +9 % | +21 % | +31 % |
+| 0.2c + correction | −5 % | −3 % | −4 % | −8 % | −10 % | −9 % | −7 % | −7 % | −5 % | +6 % | +17 % | +24 % |
+
+**Cell by cell** (Γ averaged over the hydro step, `gammaHI_avg`, over the
+cells with x_HI < 0.01 in the full-c run, same hydro step): mean Γ_HI
+relative to full c | rms of log10(Γ/Γ_c) | P_Γ/P_Γ(c) at k < 1, 1–3, 3–10,
+> 10 h/Mpc | r(k < 1 h/Mpc):
+
+| z (x_V(c)) | 0.1c | 0.1c + correction | 0.2c + correction |
+|---|---|---|---|
+| 7.40 (0.37) | −17 % \| 1.05 dex \| 1.3 1.4 1.5 1.5 \| 1.00 | −3.4 % \| 0.24 \| 1.0 1.1 1.1 1.1 \| 1.00 | −1.3 % \| 0.09 \| 1.0 1.0 1.0 1.0 \| 1.00 |
+| 6.82 (0.65) | −26 % \| 1.35 \| 1.6 1.8 1.8 1.8 \| 0.99 | −4.8 % \| 0.26 \| 1.1 1.1 1.1 1.1 \| 1.00 | −2.9 % \| 0.11 \| 1.0 1.0 1.1 1.1 \| 1.00 |
+| 6.37 (0.94) | −53 % \| 1.52 \| 4.5 4.3 4.3 4.3 \| 0.96 | −15 % \| 0.27 \| 1.2 1.3 1.4 1.4 \| 0.99 | −9.1 % \| 0.13 \| 1.1 1.2 1.2 1.2 \| 1.00 |
+| 5.99 (1.00) | −85 % \| 1.11 \| 39 39 41 41 \| 0.93 | −14 % \| 0.067 \| 1.0 1.3 1.4 1.5 \| 0.60 | −8.7 % \| 0.053 \| 0.9 1.1 1.2 1.3 \| 0.94 |
+| 5.49 (1.00) | −89 % \| 0.12 \| 86 70 77 77 \| 0.92 | −4.9 % \| 0.072 \| 6.4 1.3 1.3 2.0 \| −0.04 | −5.2 % \| 0.049 \| 0.9 1.0 1.3 2.0 \| 0.14 |
+| 4.90 (1.00) | −85 % \| 0.067 \| 32 38 42 41 \| 0.93 | +30 % \| 0.089 \| 5.5 0.8 1.1 2.3 \| −0.13 | +24 % \| 0.066 \| 1.2 0.7 1.2 2.4 \| −0.10 |
+
+(k < 1 h/Mpc holds only a handful of modes in a 20 Mpc/h box.)
+
+**What this shows.**
+* **Before and through overlap the correction works at 256³.** The
+  ionised volume is within 3 % (0.1c) and 1.3 % (0.2c) throughout, against
+  up to −19 % uncorrected; the reionisation redshifts are within 0.03 in z.
+  The mean Γ_HI before x_V ≈ 0.7 is within 2–5 %.
+* **Around overlap the corrected Γ_HI is 10–16 % low** (0.1c) and
+  7–10 % low (0.2c), at x_V(c) between 0.75 and 1 (z = 6.7–5.7). The 32³
+  problem B ended at x_V = 0.62 with Γ_HI 2.6 % low; at 256³ at the same
+  x_V the deficit is 2–5 %, so the 2–3 % seen at 32³ is there, but it is not
+  the largest error: the deficit grows to 15 % as the bubbles merge.
+* **After overlap the corrected Γ_HI overshoots, by the same amount at
+  0.1c and 0.2c**: it crosses full c at z ≈ 5.4 and is +21/+17 % at
+  z = 5.1 and +30/+24 % at z = 4.9. The uncorrected 0.1c run is 85–89 % low
+  over the same range. The correction is closer, but **not right after
+  overlap.**
+* **Noise.** Cell by cell the corrected runs scatter by 0.24–0.27 dex
+  (0.1c) and 0.09–0.13 dex (0.2c) before overlap and by 0.05–0.09 dex
+  after (uncorrected 0.1c: 1.0–1.5 dex before, 0.07–0.12 dex after, with
+  the large mean offset). P_Γ is 2–2.4 times full c at k > 10 h/Mpc after
+  overlap in both corrected runs, a white-noise floor from the correction
+  rays, and at 0.1c 5–6 times full c at the largest scales with no
+  correlation with the full-c field (r ≈ 0). No full-c run with other ray
+  orientations was made, so the ray noise of the full-c run itself at
+  256³ is not known; these numbers are against a single full-c run.
+* **The budget closes** (residual/cast 1e-9 to 1e-10 throughout, nothing
+  clipped), but after overlap it is dominated by cancellation:
+  |cast|/cast = 100 (0.1c) and 205 (0.2c) at the end, 72 % (0.1c) and 79 %
+  (0.2c) of the net cast is still in flight, and the carried negative cell
+  sums (`debt`) grow from −1e6 at overlap to −8.1e6 (0.1c) and −1.86e7
+  (0.2c) at z = 4.9, larger than all the correction photons ever absorbed
+  (8.1e6 and 3.3e6; at 0.2c the cumulative absorption even falls after
+  overlap). At 32³ the debt was 0.2 % of the absorption. A negative cell
+  sum that is carried and never repaid is exposure the physics never sees,
+  so a growing debt biases Γ_HI high; this is my leading candidate for the
+  overshoot, not yet tested (for example with `rsla_debt = 0`, which drops
+  the negative sums and would bias it further, or a run that applies the
+  carried sums).
+* The correction rays saturate the pool: 11.4 per cell at the end (cap
+  12), 1.9e8 rays.
+
+**Cost** (one 192-core node; compute time summed over the hydro steps,
+so the work lost to preemptions is left out):
+
+| run | compute time | RT time | peak RSS |
+|---|---|---|---|
+| c | 6.95 h | 6.80 h | 31.6 GB |
+| 0.1c | 0.85 h | 0.70 h | 31.6 GB |
+| 0.1c + correction | 3.06 h | 2.92 h | 75.3 GB |
+| 0.2c + correction | 4.13 h | 3.97 h | 75.5 GB |
+
+The corrected 0.1c run costs 3.6 times the uncorrected one and is 2.3
+times cheaper than full c; at 0.2c 1.7 times cheaper. At the end of the
+0.1c run the correction's own timers were deposit 2568 s, trace 1288 s,
+merge 510 s, sample 9 s (of 10 503 s of RT); at 0.2c 898, 504, 376 and
+6 s. Memory is 2.4 times the uncorrected run: about 6 GB of cell arrays,
+16 GB of rays and a second copy during the merge.
+
+**Not run:** 0.05c with the correction (the plan was to run it only if
+the 0.1c and 0.2c runs looked right; after overlap they do not). No
+parameter was tuned.
+
 ## 6. Limits, and what is not done
 
-* **Prototype.** Tested at 32³ only. No production-size run, no measurement
-  of the noise the correction adds to Γ_HI after overlap in a cosmological
+* **Prototype.** Tested at 32³ and at 256³ (§5.1: the history within 3 %,
+  Γ_HI 10–16 % low around overlap and 20–30 % high by z = 4.9 at both
+  0.1c and 0.2c). Earlier note on the noise after overlap in a cosmological
   run (the preprint finds that single-step sampling biases Γ_HI low there;
   my estimate before implementing was σ_D/σ_B ≈ 2 (1 − ĉ/c) √(λ/6Δx)
   N_s^(−3/2), with the prefactor uncertain).
@@ -403,6 +542,8 @@ its cost per substep grows as c/ĉ while the number of substeps falls as ĉ/c.
   (1 − ĉ/c) u_B with the ĉ of each substep, but no test changes ĉ during a
   run: use a constant `c_reduced` for a first production-size run.
 * **The 2–3 % low Γ_HI at 0.1c in problem B** is not understood (§5).
+* **The post-overlap overshoot at 256³** (§5.1) is not understood; the
+  growing carried deficit (`debt`) is the leading candidate.
 * **Serial/threaded ray tracing only**: refused with `rt_backend = amrex`
   (so no MPI and no refined levels), `rt_method = m1 | otvet`,
   `plane_parallel = 1` and `legacy_rt = 1`.
