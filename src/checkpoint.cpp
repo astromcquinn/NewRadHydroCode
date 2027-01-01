@@ -2,6 +2,7 @@
 #include "radray/checkpoint.hpp"
 
 #include "radray/amrex_state.hpp"
+#include "radray/ray_tracing.hpp"
 #include "radray/recomb_rad.hpp"
 #include "radray/rt.hpp"
 #include "radray/rt_backend.hpp"
@@ -571,6 +572,22 @@ int read_checkpoint(const std::string& path, Simulation& s, HydroState& hs, pm::
           r.ngam[n] = o.ngam[n];
         }
       }
+    }
+  }
+  // ray_lside_init is not stored (docs/rt_moments.md section 8.13): a ray
+  // below this run's lowest level was written with a smaller ray_lside_init
+  // than this run has. (plane_parallel: its face markers have nside = 1;
+  // recomb_rad: its emissions start below the stellar level. Both refuse
+  // the key.)
+  if (!skip_rays && !s.cfg.plane_parallel && !s.cfg.recomb_rad) {
+    const int nside_lo = 1 << ray_geo(s.cfg).lside_min;
+    for (std::int64_t ir = 1; ir <= hwm; ++ir) {
+      const int n = R.ray[ir].nside();
+      if (n > 0 && n < nside_lo)
+        throw std::runtime_error("checkpoint holds rays of nside " + std::to_string(n) +
+                                 ", below this run's lowest (" + std::to_string(nside_lo) +
+                                 "): it was written with a smaller ray_lside_init; restart with the "
+                                 "same value: " + path);
     }
   }
   R.det_set_hwm(hwm);

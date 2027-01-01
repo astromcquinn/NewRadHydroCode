@@ -2571,3 +2571,21 @@ dropped by the user the same day: zooms keep `pm_refine = 1`.)
       rays passed in everything but the after-overlap mean free path
       (13 % short against M1's 3 %) and was taken to 512³ with that
       stated.
+* **Confirmed (user, 2026-12-30):** the choices above. The user left three
+  of them to the implementing agent, decided 2026-12-31:
+  - Choice 7: the keys stay out of the checkpoint (no version change), but
+    a restart now refuses a checkpoint that holds rays below the run's
+    lowest level, i.e. one written with a smaller `ray_lside_init`
+    (`read_checkpoint`; ctest `restart_smoke_ray_lside_init`). The other
+    mismatches (a larger `ray_lside_init` in the file's run, another
+    `ray_per_cell`) leave only rays the run can hold and change the
+    emission and the split radii from the restart on, as a changed
+    `nside_merge` does; they are not detected.
+  - Choice 3: the floor of the merged rays keeps moving with
+    `ray_lside_init`; no second key. The 12- and 48-ray runs of §8.13
+    therefore change the emission and the floor together, which §8.13
+    says. A key for the floor is worth adding only if the cheap-ray
+    configurations are taken further.
+  - Choice 2: `ray_per_cell` stays, although the scan found no use for it:
+    the runs of §8.13 need it to be reproducible, and it is refused
+    wherever it is not implemented.

@@ -1953,8 +1953,8 @@ checkpoints on scrubbed as asked, failed in all three runs at the first
 checkpoint (step 10: "error writing … checkpoint_0010.bin.tmp"; scrubbed
 refused the write). The runs were resubmitted with `restart_every = 0`,
 so their params.txt differs from `reion512late`'s in the ray keys,
-`movie_dz = 0` and `restart_every = 0`. The failed directories are kept as
-`reion512late_rc_<tag>.ckfail`. The comparison is `ray_cost_cmp512.sh`,
+`movie_dz = 0` and `restart_every = 0`. The failed directories were kept as
+`reion512late_rc_<tag>.ckfail` and deleted on 2026-12-31 (user). The comparison is `ray_cost_cmp512.sh`,
 the script of §8.12 with the two runs added. The results are in the tables
 at the top of this subsection.
 
@@ -1976,8 +1976,24 @@ at the top of this subsection.
 - One timer is unexplained: 1 927 s of photochemistry in the 256³
   `ray_per_cell = 0.5` run and about 600 s extra in f = 6 with 48 rays,
   against 1 150–1 340 s elsewhere.
-- The 24 finished 256³ runs keep their last checkpoint (8–21 GB each,
-  about 0.3 TB on `/gscratch/astro`); nothing was deleted.
+- The 24 finished 256³ runs kept their last checkpoint (8–21 GB each,
+  about 0.3 TB on `/gscratch/astro`); the checkpoints were deleted on
+  2026-12-31 (user), the runs' other outputs are kept.
+
+**Restart (2026-12-31).** The two keys are not stored in the checkpoint.
+A restart refuses a checkpoint that holds rays below the run's lowest
+level, which is one written with a smaller `ray_lside_init`
+(`read_checkpoint`; ctest `restart_smoke_ray_lside_init`, which also
+requires the restart with the same value to be bit-identical). A
+checkpoint of a run with a larger `ray_lside_init`, or with another
+`ray_per_cell`, holds only rays the restarted run can carry, and is read
+without a message: the emission and the split radii change from the
+restart on. `plane_parallel = 1` and `recomb_rad = 1` are exempt from
+the check (face markers of nside = 1, recombination emissions below the
+stellar level; both refuse the keys anyway). The fewer rays per
+source of the scan change two things together, the emission and the
+floor of the level of merged rays (`lside_min` = min(2,
+`ray_lside_init`)); the scan does not separate them.
 
 ## 9. Second-order transport (`moment_order = 2`)
 
