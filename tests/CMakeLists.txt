@@ -1045,6 +1045,15 @@ if(Python3_Interpreter_FOUND)
                      ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/det 14 --set legacy_rt=0
                      --set legacy_physics=0 --set deterministic_parallel=1 --set movie_dz=0.5
                      --set movie_z0=25)
+    # ray_lside_init (not stored in the checkpoint; docs/rt_moments.md section
+    # 8.13): identical restart with the same value, refused with another
+    add_test(NAME restart_smoke_ray_lside_init
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ray_geo_restart_check.py
+                     ${CMAKE_CURRENT_SOURCE_DIR}/restart_check.py
+                     $<TARGET_FILE:radhydro> ${CMAKE_CURRENT_SOURCE_DIR}/problems_full/smoke
+                     ${CMAKE_CURRENT_BINARY_DIR}/restart_runs/ray_lside_init 14 --set legacy_rt=0
+                     --set legacy_physics=0)
+    set_tests_properties(restart_smoke_ray_lside_init PROPERTIES TIMEOUT 600 LABELS "restart")
     # the unsplit hydro scheme: the internal-energy field through the
     # checkpoint and the RT coupling (docs/hydro_unsplit.md)
     add_test(NAME restart_smoke_unsplit

@@ -186,7 +186,10 @@ struct Config {
   //                0 < ray_per_cell <= 1; 0.25 doubles every split radius.
   // Refused with rt_backend = amrex, recomb_rad = 1, plane_parallel = 1,
   // ray_quant_* and legacy_rt = 1 unless both have their defaults
-  // (check_rt_backend_param, ray_quantise).
+  // (check_rt_backend_param, ray_quantise). Not stored in the checkpoint: a
+  // restart refuses a file with rays below its lowest level (one written
+  // with a smaller ray_lside_init; read_checkpoint), other changes of the
+  // two keys at a restart are not detected.
   int ray_lside_init = 2;
   double ray_per_cell = 1;
 
